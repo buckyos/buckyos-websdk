@@ -9,6 +9,7 @@ import {
   requiredInputString,
   splitServices,
 } from '../core/service.ts'
+import { gatewayOrigin } from './share.ts'
 
 const AICC = 'aicc'
 const OBJECT_OUTPUT: JsonSchema = { type: 'object', additionalProperties: true }
@@ -28,12 +29,14 @@ const GROUPS = [
 const ON_UNAVAILABLE = ['none', 'same_model', 'not_pricier', 'next_model']
 const USECASE_FIELDS = ['model', 'on_unavailable']
 const GROUP_ACTIONS = ['list', 'create', 'delete', 'bind', 'unbind']
+const TOKEN_ACTIONS = ['create', 'list', 'revoke']
+const DURATION_MS: Record<string, number> = { h: 3_600_000, d: 86_400_000, w: 7 * 86_400_000 }
 
 // The AICC service (/kapi/aicc): read views, the usecase table and routing groups; provider changes stay in Control Panel.
 export function createAiModule(): CommandModule {
   return {
     name: 'ai',
-    summary: 'Read AI providers, usecase routing and usage; set usecase models and routing groups; read AI policies and Credit; recharge Credit',
+    summary: 'Read AI providers, usecase routing and usage; set usecase models and routing groups; read AI policies and Credit; recharge Credit; issue API Tokens',
     commands: [
       readCommand({
         verb: 'providers',
@@ -47,6 +50,7 @@ export function createAiModule(): CommandModule {
       routingGroupCommand(),
       usageCommand(),
       ...policyCommands(),
+      tokenCommand(),
     ],
   }
 }
@@ -210,6 +214,115 @@ function policyCommands(): CommandDefinition[] {
       examples: ["buckyos ai credit-adjust --user bob --amount=-2.5 --id refund-1001 --note 'refund order 1001'"],
     }),
   ]
+}
+
+// API Tokens: AICC's own keys for other software and other Zones' AICC (notepads/aicc-zone-aicc-provider-todo.md §4.3).
+function tokenCommand(): CommandDefinition {
+  return {
+    verb: 'token',
+    summary: 'Issue, list and revoke AICC API Tokens (bkai_… keys) for other software or another Zone\'s AICC',
+    description:
+      'create --name <name> issues a token and prints its key once: save it, it is never shown again. Without --group it is a sub-account token of yours (or of --user, administrators): it charges that account and needs "Allow use from outside" (provider_access) in the account\'s policy. --group <id> issues a group token (administrators): an independent user that follows the group\'s policy and has its own AI Credit account token:<id> (recharge it with credit-recharge --user token:<id>). --expires takes 30d, 12h, 2w, an RFC 3339 time or Unix milliseconds. Other software uses base_url (OpenAI compatible, non-streaming, exact model names only); another BuckyOS AICC adds aicc_endpoint as a "BuckyOS AICC" Provider. list shows yours, or with administrators every token (--group, --user filter; --include-revoked); revoke <token_id> stops it at once. Narrow a token with a policy on subject token:<id> (Desktop AI Center › Policies).',
+    positionals: [
+      { name: 'action', description: TOKEN_ACTIONS.join(' | '), required: true },
+      { name: 'token_id', description: 'revoke: the token id (16 hex digits)', required: false },
+    ],
+    options: [
+      { name: 'name', description: 'create: what the token is for, such as the other Zone or the software', type: 'string' },
+      { name: 'group', description: 'create: a group token for this user group (administrators); list: only its tokens', type: 'string' },
+      { name: 'user', description: 'create: a sub-account token of this user (administrators; default: you); list: only this user\'s', type: 'string' },
+      { name: 'expires', description: 'create: 30d, 12h, 2w, RFC 3339 or Unix ms (default: never)', type: 'string' },
+      { name: 'include-revoked', description: 'list: also revoked tokens', type: 'boolean' },
+    ],
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: TOKEN_ACTIONS },
+        token_id: { type: 'string', minLength: 1 },
+        name: { type: 'string', minLength: 1 },
+        group: { type: 'string', minLength: 1 },
+        user: { type: 'string', minLength: 1 },
+        expires: { type: 'string', minLength: 1 },
+        include_revoked: { type: 'boolean' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+    outputSchema: OBJECT_OUTPUT,
+    resultSchemaVersion: 1,
+    access: { mode: 'operation', operationIdField: 'action', possibleLevels: ['read', 'write', 'destructive'] },
+    asyncMode: 'sync',
+    requiresSession: true,
+    examples: [
+      "buckyos ai token create --name 'my scripts' --expires 90d",
+      "buckyos ai token create --group peers --name zone-a",
+      'buckyos --output table ai token list',
+      'buckyos ai token revoke 0123456789abcdef',
+    ],
+    handler: async (ctx, input) => {
+      const call = async (method: string, params: Record<string, unknown>) =>
+        expectObject(await callService(ctx, AICC, method, params), method)
+      const group = inputString(input, 'group')
+      const user = inputString(input, 'user')
+      if (input.action === 'list') {
+        const listed = await call('api_token.list', {
+          ...(group ? { group_id: group } : {}),
+          ...(user ? { user_id: user } : {}),
+          ...(input.include_revoked === true ? { include_revoked: true } : {}),
+        })
+        const tokens = Array.isArray(listed.tokens) ? listed.tokens as Record<string, unknown>[] : []
+        return { tokens: tokens.map(tokenRow) }
+      }
+      if (input.action === 'revoke') {
+        const tokenId = inputString(input, 'token_id')
+        if (!tokenId) throw new UsageError('MISSING_ARGUMENT', 'revoke requires a token id')
+        return call('api_token.revoke', { token_id: tokenId })
+      }
+      if (group && user) throw new UsageError('ARGUMENT_CONFLICT', '--group cannot be combined with --user')
+      const name = inputString(input, 'name')
+      if (!name) throw new UsageError('MISSING_ARGUMENT', 'create requires --name')
+      const expires = expiresAt(inputString(input, 'expires'))
+      const created = await call('api_token.create', {
+        name,
+        ...(expires !== undefined ? { expires_at_ms: expires } : {}),
+        ...(group ? { group_id: group } : {}),
+        ...(user ? { user_id: user } : {}),
+      })
+      const warning = 'Save this API key now: it is shown only this once and cannot be retrieved later.'
+      await ctx.io.stderr(`warning: ${warning}\n`)
+      const origin = gatewayOrigin(ctx.connection.endpoint)
+      return {
+        api_key: created.api_key,
+        warning,
+        base_url: `${origin}/kapi/aicc/openai/v1`,
+        aicc_endpoint: `${origin}/kapi/aicc`,
+        token: created.token,
+      }
+    },
+  }
+}
+
+function tokenRow(token: Record<string, unknown>): Record<string, unknown> {
+  const time = (value: unknown) => typeof value === 'number' ? new Date(value).toISOString() : ''
+  return {
+    token_id: token.token_id,
+    name: token.name,
+    kind: token.kind,
+    for: token.kind === 'group' ? `group:${token.group_id ?? ''}` : `user:${token.owner_user_id ?? ''}`,
+    state: token.state,
+    balance: token.balance ?? '',
+    last_used: time(token.last_used_at_ms),
+    expires: time(token.expires_at_ms),
+    created: time(token.created_at_ms),
+  }
+}
+
+function expiresAt(text: string | undefined): number | undefined {
+  if (!text) return undefined
+  const duration = text.match(/^(\d+)([hdw])$/)
+  const at = duration ? Date.now() + Number(duration[1]) * DURATION_MS[duration[2]] : parseTimestamp(text, 'expires')
+  if (at === undefined || at <= Date.now()) throw new UsageError('INVALID_ARGUMENT', '--expires must be in the future')
+  return at
 }
 
 function readCommand(options: {

@@ -47,6 +47,7 @@ Deno.test('admin verbs are registered and describable', () => {
     assertEquals(described.access, { mode: 'fixed', level })
     assertEquals(described.requires_session, true)
   }
+  assertEquals(registry.describe('ai', 'token').access, { mode: 'operation', operationIdField: 'action', possibleLevels: ['read', 'write', 'destructive'] })
 })
 
 Deno.test('system info reads buckyos_info and status carries the version', async () => {
@@ -298,6 +299,43 @@ Deno.test('ai usecase set reads the revision of the layer it changes; routing-gr
   await assertRejects(() => run('ai', 'routing-group', { action: 'delete', target: 'rg_9' }, clients), 'RESOURCE_NOT_FOUND')
   await assertRejects(() => run('ai', 'routing-group', { action: 'bind', target: 'rg_1' }, clients), 'MISSING_ARGUMENT')
   await assertRejects(() => run('ai', 'routing-group', { action: 'create' }, clients), 'MISSING_ARGUMENT')
+})
+
+Deno.test('ai token create shows the key once with the base URLs; list is a table row per token; revoke by id', async () => {
+  const calls: RecordedCall[] = []
+  const token = { token_id: '0123456789abcdef', kind: 'group', group_id: 'peers', name: 'zone-a', created_by: 'alice', created_at_ms: 0, state: 'active', balance: '10' }
+  const clients = clientsFor(calls, (method) => {
+    if (method === 'api_token.create') return { token, api_key: `bkai_0123456789abcdef_${'ab'.repeat(32)}` }
+    if (method === 'api_token.list') return { tokens: [token, { ...token, token_id: 'fedcba9876543210', kind: 'sub_account', group_id: undefined, owner_user_id: 'bob', balance: undefined, last_used_at_ms: 1000 }] }
+    if (method === 'api_token.revoke') return { token: { ...token, state: 'revoked' } }
+    throw new Error(`unexpected method ${method}`)
+  })
+  const created = await run('ai', 'token', { action: 'create', name: 'zone-a', group: 'peers', expires: '30d' }, clients)
+  assertEquals(created.api_key, `bkai_0123456789abcdef_${'ab'.repeat(32)}`)
+  assertEquals(created.base_url, 'https://test.example.com/kapi/aicc/openai/v1')
+  assertEquals(created.aicc_endpoint, 'https://test.example.com/kapi/aicc')
+  assertEquals(String(created.warning).includes('only this once'), true)
+  const sent = calls.pop()!
+  assertEquals([sent.method, sent.params.name, sent.params.group_id], ['api_token.create', 'zone-a', 'peers'])
+  const expires = sent.params.expires_at_ms as number
+  assertEquals(Math.abs(expires - (Date.now() + 30 * 86_400_000)) < 60_000, true)
+  await run('ai', 'token', { action: 'create', name: 'scripts' }, clients)
+  assertEquals(calls.pop()!.params, { name: 'scripts' })
+
+  const listed = await run('ai', 'token', { action: 'list', include_revoked: true }, clients)
+  assertEquals(calls.pop()!.params, { include_revoked: true })
+  assertEquals((listed.tokens as Record<string, unknown>[]).map((row) => [row.token_id, row.for, row.balance, row.last_used]), [
+    ['0123456789abcdef', 'group:peers', '10', ''],
+    ['fedcba9876543210', 'user:bob', '', '1970-01-01T00:00:01.000Z'],
+  ])
+  await run('ai', 'token', { action: 'revoke', token_id: '0123456789abcdef' }, clients)
+  assertEquals(calls.pop(), { service: 'aicc', method: 'api_token.revoke', params: { token_id: '0123456789abcdef' } })
+
+  await assertRejects(() => run('ai', 'token', { action: 'create' }, clients), 'MISSING_ARGUMENT')
+  await assertRejects(() => run('ai', 'token', { action: 'create', name: 'x', group: 'peers', user: 'bob' }, clients), 'ARGUMENT_CONFLICT')
+  await assertRejects(() => run('ai', 'token', { action: 'create', name: 'x', expires: '2001-01-01T00:00:00Z' }, clients), 'INVALID_ARGUMENT')
+  await assertRejects(() => run('ai', 'token', { action: 'revoke' }, clients), 'MISSING_ARGUMENT')
+  assertEquals(calls, [])
 })
 
 function clientsFor(

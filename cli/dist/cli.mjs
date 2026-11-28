@@ -1697,7 +1697,7 @@ class AuthenticationSession {
   }
   status() {
     const session = this.current();
-    const expiresAt = session.principal.tokenExpiresAt;
+    const expiresAt2 = session.principal.tokenExpiresAt;
     const exp = numberClaim(session.claims.exp);
     const remainingSeconds = exp === void 0 ? null : Math.max(0, exp - Math.floor(this.#now() / 1e3));
     return {
@@ -1707,7 +1707,7 @@ class AuthenticationSession {
       app_instance_id: session.principal.appInstanceId ?? null,
       authentication: session.principal.authentication,
       renewable: session.renewable,
-      expires_at: expiresAt ?? null,
+      expires_at: expiresAt2 ?? null,
       remaining_seconds: remainingSeconds,
       developer_mode: this.#developmentMode?.state ?? null,
       identity_attempts: this.#identityAttempts
@@ -12337,8 +12337,352 @@ async function callAgent(ctx, method, params) {
     throw error;
   }
 }
-const AICC = "aicc";
 const OBJECT_OUTPUT$6 = { type: "object", additionalProperties: true };
+const DAY_MS$1 = 864e5;
+const EXPIRES_HELP = "1d, 7d (default), 30d, none, or an RFC 3339 time";
+function createShareModule() {
+  return {
+    name: "share",
+    summary: "Share files and folders as links, and manage what you have shared",
+    commands: [
+      createCommand(),
+      listCommand(),
+      getCommand$1(),
+      updateCommand(),
+      stopCommand(),
+      statsCommand()
+    ]
+  };
+}
+async function openNfsp(ctx) {
+  const session = ctx.session;
+  if (!session)
+    throw new ToolError("AUTH_REQUIRED", "authenticated session is required", 3);
+  const token = (await session.ensureValid()).token;
+  const base = gatewayOrigin$2(ctx.connection.endpoint);
+  let seq = 0;
+  const post = async (method, body) => {
+    const response = await fetch(`${base}/nfs/v1/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+      signal: ctx.signal
+    });
+    let parsed;
+    try {
+      parsed = await response.json();
+    } catch {
+      throw new ToolError("INVALID_SERVICE_RESPONSE", `file service answered HTTP ${response.status}`, EXIT_INTERNAL);
+    }
+    if (parsed.ok !== true) {
+      const error = parsed.error ?? {};
+      const reason = typeof error.reason === "string" ? error.reason.toUpperCase() : String(error.code ?? "INTERNAL");
+      throw new ToolError(`SHARE_${reason}`, String(error.message ?? "share request failed"));
+    }
+    return expectObject$4(parsed.result, `${method} result`);
+  };
+  const hello = await post("hello", { args: { versions: ["nfsp/0"] } });
+  const sessionId = String(hello.session ?? "");
+  if (!Array.isArray(hello.features) || !hello.features.includes("share")) {
+    throw new ToolError("SHARE_UNSUPPORTED", "the file service of this Zone does not support sharing");
+  }
+  return {
+    call: (method, args, write = false) => post(method, { session: sessionId, args: { ...args, source_hint: "cli" }, ...write ? { seq: ++seq } : {} })
+  };
+}
+function gatewayOrigin$2(endpoint) {
+  const url = new URL(endpoint);
+  const marker = url.pathname.indexOf("/kapi");
+  url.pathname = marker >= 0 ? url.pathname.slice(0, marker) || "/" : "/";
+  url.search = "";
+  url.hash = "";
+  return url.toString().replace(/\/$/, "");
+}
+function parseExpires(value) {
+  if (value === void 0)
+    return void 0;
+  const text2 = String(value).trim().toLowerCase();
+  if (text2 === "none" || text2 === "never")
+    return null;
+  const days = text2.match(/^(\d+)d$/);
+  if (days)
+    return Math.floor((Date.now() + Number(days[1]) * DAY_MS$1) / 1e3);
+  const at = parseTimestamp(value, "expires");
+  if (at === void 0)
+    return void 0;
+  if (at <= Date.now())
+    throw new UsageError("INVALID_ARGUMENT", "expires must be in the future");
+  return Math.floor(at / 1e3);
+}
+function sourceLocator(path) {
+  if (path.startsWith("cyfs://"))
+    return { uri: path };
+  return { path: path.startsWith("/") ? path : `/${path}` };
+}
+function summary(share) {
+  const keep = ["share_id", "kind", "title", "status", "access", "expires_at", "url", "target_app", "delivery_state", "source_path", "revision", "created_at", "stats"];
+  return Object.fromEntries(keep.filter((key) => share[key] !== void 0).map((key) => [key, share[key]]));
+}
+function createCommand() {
+  return {
+    verb: "create",
+    summary: "Share a file or folder as a link (a snapshot of its current content)",
+    positionals: [{ name: "path", description: "File or folder, e.g. /home/alice/report.pdf or cyfs:///home/alice/report.pdf", required: true }],
+    options: [
+      { name: "expires", description: `Link expiry: ${EXPIRES_HELP}`, type: "string" },
+      { name: "password", description: "Require this password to open the link", type: "string" },
+      { name: "title", description: "Title shown to visitors", type: "string" },
+      { name: "no-download", property: "no_download", description: "Preview only, no download button", type: "boolean" },
+      { name: "wait", description: "Wait for a large snapshot to finish", type: "boolean" }
+    ],
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", minLength: 1 },
+        expires: { type: "string", minLength: 1 },
+        password: { type: "string", minLength: 1 },
+        title: { type: "string", minLength: 1 },
+        no_download: { type: "boolean" },
+        wait: { type: "boolean" }
+      },
+      required: ["path"],
+      additionalProperties: false
+    },
+    outputSchema: OBJECT_OUTPUT$6,
+    resultSchemaVersion: 1,
+    access: { mode: "fixed", level: "write" },
+    asyncMode: "either",
+    requiresSession: true,
+    examples: [
+      "buckyos share create /home/alice/report.pdf",
+      "buckyos share create /home/alice/photos --expires 30d --password s3cret"
+    ],
+    handler: async (ctx, input) => {
+      const nfsp = await openNfsp(ctx);
+      const expires = parseExpires(input.expires);
+      const password = inputString(input, "password");
+      const policy2 = {
+        access: password ? "password" : "holder",
+        allow_download: input.no_download !== true,
+        ...password ? { password } : {},
+        ...expires !== void 0 ? { expires_at: expires } : {}
+      };
+      let op = await nfsp.call("share.create", {
+        source: sourceLocator(requiredInputString(input, "path")),
+        policy: policy2,
+        title: inputString(input, "title"),
+        idempotency_key: ctx.idempotencyKey ?? crypto.randomUUID()
+      }, true);
+      while (input.wait === true && (op.state === "running" || op.state === "preparing")) {
+        await new Promise((resolve2) => setTimeout(resolve2, 1e3));
+        ctx.signal.throwIfAborted();
+        op = await nfsp.call("share.operation", { operation_id: op.operation_id });
+      }
+      if (op.state === "failed" || op.state === "canceled") {
+        const error = op.error ?? {};
+        throw new ToolError(`SHARE_${String(error.reason ?? op.state).toUpperCase()}`, String(error.message ?? `share ${op.state}`));
+      }
+      return {
+        operation_id: op.operation_id,
+        state: op.state,
+        share_id: op.share_id ?? null,
+        url: op.url ?? null,
+        source_changed: op.source_changed ?? false,
+        ...op.share ? { share: summary(op.share) } : {}
+      };
+    }
+  };
+}
+function listCommand() {
+  return {
+    verb: "list",
+    summary: "List your shares",
+    options: [
+      { name: "kind", description: "link or app_delivery", type: "string", enum: ["link", "app_delivery"] },
+      { name: "status", description: "active, stopped, expired, ...", type: "string" },
+      { name: "q", description: "Search title and path", type: "string" },
+      { name: "include-hidden", property: "include_hidden", description: "Include hidden shares", type: "boolean" },
+      { name: "cursor", description: "Page cursor", type: "string" },
+      { name: "limit", description: "Page size, at most 200", type: "integer" }
+    ],
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["link", "app_delivery"] },
+        status: { type: "string", minLength: 1 },
+        q: { type: "string", minLength: 1 },
+        include_hidden: { type: "boolean" },
+        cursor: { type: "string", minLength: 1 },
+        limit: { type: "integer", minimum: 1 }
+      },
+      additionalProperties: false
+    },
+    outputSchema: OBJECT_OUTPUT$6,
+    resultSchemaVersion: 1,
+    access: { mode: "fixed", level: "read" },
+    asyncMode: "sync",
+    requiresSession: true,
+    examples: ["buckyos share list --kind link --status active"],
+    handler: async (ctx, input) => {
+      const nfsp = await openNfsp(ctx);
+      const page = await nfsp.call("share.list", {
+        kind: input.kind,
+        status: input.status,
+        q: input.q,
+        include_hidden: input.include_hidden === true,
+        cursor: input.cursor,
+        limit: input.limit
+      });
+      const items = Array.isArray(page.items) ? page.items : [];
+      return { items: items.map(summary), next_cursor: page.next_cursor ?? null };
+    }
+  };
+}
+function getCommand$1() {
+  return {
+    verb: "get",
+    summary: "Show one share: link, policy, snapshot, delivery, statistics and history",
+    positionals: [{ name: "share_id", description: "Share ID (sh_…)", required: true }],
+    inputSchema: {
+      type: "object",
+      properties: { share_id: { type: "string", minLength: 1 } },
+      required: ["share_id"],
+      additionalProperties: false
+    },
+    outputSchema: OBJECT_OUTPUT$6,
+    resultSchemaVersion: 1,
+    access: { mode: "fixed", level: "read" },
+    asyncMode: "sync",
+    requiresSession: true,
+    examples: ["buckyos share get sh_0123456789abcdef"],
+    handler: async (ctx, input) => {
+      const nfsp = await openNfsp(ctx);
+      return await nfsp.call("share.get", { share_id: requiredInputString(input, "share_id") });
+    }
+  };
+}
+function updateCommand() {
+  return {
+    verb: "update",
+    summary: "Change a link's expiry, password, title or download setting",
+    positionals: [{ name: "share_id", description: "Share ID (sh_…)", required: true }],
+    options: [
+      { name: "expires", description: `New expiry: ${EXPIRES_HELP}`, type: "string" },
+      { name: "password", description: "Set or change the password", type: "string" },
+      { name: "no-password", property: "no_password", description: "Remove the password", type: "boolean" },
+      { name: "title", description: "New title", type: "string" },
+      { name: "download", description: "Allow (true) or forbid (false) downloading", type: "boolean" }
+    ],
+    inputSchema: {
+      type: "object",
+      properties: {
+        share_id: { type: "string", minLength: 1 },
+        expires: { type: "string", minLength: 1 },
+        password: { type: "string", minLength: 1 },
+        no_password: { type: "boolean" },
+        title: { type: "string", minLength: 1 },
+        download: { type: "boolean" }
+      },
+      required: ["share_id"],
+      additionalProperties: false
+    },
+    outputSchema: OBJECT_OUTPUT$6,
+    resultSchemaVersion: 1,
+    access: { mode: "fixed", level: "write" },
+    asyncMode: "sync",
+    requiresSession: true,
+    examples: ["buckyos share update sh_0123456789abcdef --expires none", "buckyos share update sh_0123456789abcdef --password n3w"],
+    handler: async (ctx, input) => {
+      if (input.password !== void 0 && input.no_password === true) {
+        throw new UsageError("INVALID_ARGUMENT", "use either --password or --no-password");
+      }
+      const changes = {};
+      const expires = parseExpires(input.expires);
+      if (expires !== void 0)
+        changes.expires_at = expires;
+      if (input.password !== void 0)
+        changes.password = String(input.password);
+      if (input.no_password === true)
+        changes.password = null;
+      if (input.title !== void 0)
+        changes.title = String(input.title);
+      if (input.download !== void 0)
+        changes.allow_download = input.download === true;
+      if (!Object.keys(changes).length)
+        throw new UsageError("INVALID_ARGUMENT", "nothing to change");
+      const nfsp = await openNfsp(ctx);
+      const shareId = requiredInputString(input, "share_id");
+      const current = await nfsp.call("share.get", { share_id: shareId });
+      const result = await nfsp.call("share.update", { share_id: shareId, revision: current.revision, changes }, true);
+      return { revision: result.revision, share: summary(expectObject$4(result.share, "share.update share")) };
+    }
+  };
+}
+function stopCommand() {
+  return {
+    verb: "stop",
+    summary: "Stop a share: the link stops working and the kept snapshot is released",
+    positionals: [{ name: "share_id", description: "Share ID (sh_…)", required: true }],
+    options: [{ name: "reason", description: "Recorded in the share history", type: "string" }],
+    inputSchema: {
+      type: "object",
+      properties: { share_id: { type: "string", minLength: 1 }, reason: { type: "string", minLength: 1 } },
+      required: ["share_id"],
+      additionalProperties: false
+    },
+    outputSchema: OBJECT_OUTPUT$6,
+    resultSchemaVersion: 1,
+    access: { mode: "fixed", level: "destructive" },
+    asyncMode: "sync",
+    requiresSession: true,
+    examples: ['buckyos share stop sh_0123456789abcdef --reason "sent by mistake"'],
+    handler: async (ctx, input) => {
+      const nfsp = await openNfsp(ctx);
+      const shareId = requiredInputString(input, "share_id");
+      const current = await nfsp.call("share.get", { share_id: shareId });
+      return await nfsp.call("share.stop", { share_id: shareId, revision: current.revision, reason: inputString(input, "reason") }, true);
+    }
+  };
+}
+function statsCommand() {
+  return {
+    verb: "stats",
+    summary: "Views, downloads, traffic and visitors of one share or all of yours",
+    options: [
+      { name: "share-id", property: "share_id", description: "One share instead of all", type: "string" },
+      { name: "days", description: "How many days back (default 30)", type: "integer" },
+      { name: "granularity", description: "day or hour", type: "string", enum: ["day", "hour"] }
+    ],
+    inputSchema: {
+      type: "object",
+      properties: {
+        share_id: { type: "string", minLength: 1 },
+        days: { type: "integer", minimum: 1 },
+        granularity: { type: "string", enum: ["day", "hour"] }
+      },
+      additionalProperties: false
+    },
+    outputSchema: OBJECT_OUTPUT$6,
+    resultSchemaVersion: 1,
+    access: { mode: "fixed", level: "read" },
+    asyncMode: "sync",
+    requiresSession: true,
+    examples: ["buckyos share stats --days 7", "buckyos share stats --share-id sh_0123456789abcdef --granularity hour --days 2"],
+    handler: async (ctx, input) => {
+      const nfsp = await openNfsp(ctx);
+      const to = Math.floor(Date.now() / 1e3) + 1;
+      const days = typeof input.days === "number" ? input.days : 30;
+      return await nfsp.call("share.stats", {
+        share_id: inputString(input, "share_id"),
+        from: to - days * 86400,
+        to,
+        granularity: input.granularity ?? "day"
+      });
+    }
+  };
+}
+const AICC = "aicc";
+const OBJECT_OUTPUT$5 = { type: "object", additionalProperties: true };
 const EMPTY_INPUT = { type: "object", properties: {}, additionalProperties: false };
 const RANGES = ["last1d", "last7d", "last30d"];
 const GROUPS = [
@@ -12355,10 +12699,12 @@ const GROUPS = [
 const ON_UNAVAILABLE = ["none", "same_model", "not_pricier", "next_model"];
 const USECASE_FIELDS = ["model", "on_unavailable"];
 const GROUP_ACTIONS = ["list", "create", "delete", "bind", "unbind"];
+const TOKEN_ACTIONS = ["create", "list", "revoke"];
+const DURATION_MS = { h: 36e5, d: 864e5, w: 7 * 864e5 };
 function createAiModule() {
   return {
     name: "ai",
-    summary: "Read AI providers, usecase routing and usage; set usecase models and routing groups; read AI policies and Credit; recharge Credit",
+    summary: "Read AI providers, usecase routing and usage; set usecase models and routing groups; read AI policies and Credit; recharge Credit; issue API Tokens",
     commands: [
       readCommand$2({
         verb: "providers",
@@ -12370,7 +12716,8 @@ function createAiModule() {
       usecaseCommand(),
       routingGroupCommand(),
       usageCommand(),
-      ...policyCommands()
+      ...policyCommands(),
+      tokenCommand()
     ]
   };
 }
@@ -12390,7 +12737,7 @@ function aiccCommand(command2) {
       required: options.filter((option) => option.required).map((option) => option.name.replaceAll("-", "_")),
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$6,
+    outputSchema: OBJECT_OUTPUT$5,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: command2.level },
     asyncMode: "sync",
@@ -12525,13 +12872,122 @@ function policyCommands() {
     })
   ];
 }
+function tokenCommand() {
+  return {
+    verb: "token",
+    summary: "Issue, list and revoke AICC API Tokens (bkai_… keys) for other software or another Zone's AICC",
+    description: `create --name <name> issues a token and prints its key once: save it, it is never shown again. Without --group it is a sub-account token of yours (or of --user, administrators): it charges that account and needs "Allow use from outside" (provider_access) in the account's policy. --group <id> issues a group token (administrators): an independent user that follows the group's policy and has its own AI Credit account token:<id> (recharge it with credit-recharge --user token:<id>). --expires takes 30d, 12h, 2w, an RFC 3339 time or Unix milliseconds. Other software uses base_url (OpenAI compatible, non-streaming, exact model names only); another BuckyOS AICC adds aicc_endpoint as a "BuckyOS AICC" Provider. list shows yours, or with administrators every token (--group, --user filter; --include-revoked); revoke <token_id> stops it at once. Narrow a token with a policy on subject token:<id> (Desktop AI Center › Policies).`,
+    positionals: [
+      { name: "action", description: TOKEN_ACTIONS.join(" | "), required: true },
+      { name: "token_id", description: "revoke: the token id (16 hex digits)", required: false }
+    ],
+    options: [
+      { name: "name", description: "create: what the token is for, such as the other Zone or the software", type: "string" },
+      { name: "group", description: "create: a group token for this user group (administrators); list: only its tokens", type: "string" },
+      { name: "user", description: "create: a sub-account token of this user (administrators; default: you); list: only this user's", type: "string" },
+      { name: "expires", description: "create: 30d, 12h, 2w, RFC 3339 or Unix ms (default: never)", type: "string" },
+      { name: "include-revoked", description: "list: also revoked tokens", type: "boolean" }
+    ],
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: TOKEN_ACTIONS },
+        token_id: { type: "string", minLength: 1 },
+        name: { type: "string", minLength: 1 },
+        group: { type: "string", minLength: 1 },
+        user: { type: "string", minLength: 1 },
+        expires: { type: "string", minLength: 1 },
+        include_revoked: { type: "boolean" }
+      },
+      required: ["action"],
+      additionalProperties: false
+    },
+    outputSchema: OBJECT_OUTPUT$5,
+    resultSchemaVersion: 1,
+    access: { mode: "operation", operationIdField: "action", possibleLevels: ["read", "write", "destructive"] },
+    asyncMode: "sync",
+    requiresSession: true,
+    examples: [
+      "buckyos ai token create --name 'my scripts' --expires 90d",
+      "buckyos ai token create --group peers --name zone-a",
+      "buckyos --output table ai token list",
+      "buckyos ai token revoke 0123456789abcdef"
+    ],
+    handler: async (ctx, input) => {
+      const call2 = async (method, params) => expectObject$4(await callService(ctx, AICC, method, params), method);
+      const group = inputString(input, "group");
+      const user = inputString(input, "user");
+      if (input.action === "list") {
+        const listed = await call2("api_token.list", {
+          ...group ? { group_id: group } : {},
+          ...user ? { user_id: user } : {},
+          ...input.include_revoked === true ? { include_revoked: true } : {}
+        });
+        const tokens = Array.isArray(listed.tokens) ? listed.tokens : [];
+        return { tokens: tokens.map(tokenRow) };
+      }
+      if (input.action === "revoke") {
+        const tokenId = inputString(input, "token_id");
+        if (!tokenId)
+          throw new UsageError("MISSING_ARGUMENT", "revoke requires a token id");
+        return call2("api_token.revoke", { token_id: tokenId });
+      }
+      if (group && user)
+        throw new UsageError("ARGUMENT_CONFLICT", "--group cannot be combined with --user");
+      const name = inputString(input, "name");
+      if (!name)
+        throw new UsageError("MISSING_ARGUMENT", "create requires --name");
+      const expires = expiresAt(inputString(input, "expires"));
+      const created = await call2("api_token.create", {
+        name,
+        ...expires !== void 0 ? { expires_at_ms: expires } : {},
+        ...group ? { group_id: group } : {},
+        ...user ? { user_id: user } : {}
+      });
+      const warning = "Save this API key now: it is shown only this once and cannot be retrieved later.";
+      await ctx.io.stderr(`warning: ${warning}
+`);
+      const origin = gatewayOrigin$2(ctx.connection.endpoint);
+      return {
+        api_key: created.api_key,
+        warning,
+        base_url: `${origin}/kapi/aicc/openai/v1`,
+        aicc_endpoint: `${origin}/kapi/aicc`,
+        token: created.token
+      };
+    }
+  };
+}
+function tokenRow(token) {
+  const time2 = (value) => typeof value === "number" ? new Date(value).toISOString() : "";
+  return {
+    token_id: token.token_id,
+    name: token.name,
+    kind: token.kind,
+    for: token.kind === "group" ? `group:${token.group_id ?? ""}` : `user:${token.owner_user_id ?? ""}`,
+    state: token.state,
+    balance: token.balance ?? "",
+    last_used: time2(token.last_used_at_ms),
+    expires: time2(token.expires_at_ms),
+    created: time2(token.created_at_ms)
+  };
+}
+function expiresAt(text2) {
+  if (!text2)
+    return void 0;
+  const duration = text2.match(/^(\d+)([hdw])$/);
+  const at = duration ? Date.now() + Number(duration[1]) * DURATION_MS[duration[2]] : parseTimestamp(text2, "expires");
+  if (at === void 0 || at <= Date.now())
+    throw new UsageError("INVALID_ARGUMENT", "--expires must be in the future");
+  return at;
+}
 function readCommand$2(options) {
   return {
     verb: options.verb,
     summary: options.summary,
     description: options.description,
     inputSchema: EMPTY_INPUT,
-    outputSchema: OBJECT_OUTPUT$6,
+    outputSchema: OBJECT_OUTPUT$5,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "sync",
@@ -12554,7 +13010,7 @@ function routingCommand() {
       properties: { view: { type: "string", minLength: 1 }, json: { type: "boolean" } },
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$6,
+    outputSchema: OBJECT_OUTPUT$5,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "sync",
@@ -12619,7 +13075,7 @@ function usecaseCommand() {
       required: ["action", "usecase"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$6,
+    outputSchema: OBJECT_OUTPUT$5,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "write" },
     asyncMode: "sync",
@@ -12685,7 +13141,7 @@ function routingGroupCommand() {
       required: ["action"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$6,
+    outputSchema: OBJECT_OUTPUT$5,
     resultSchemaVersion: 1,
     access: { mode: "operation", operationIdField: "action", possibleLevels: ["read", "write", "destructive"] },
     asyncMode: "sync",
@@ -12767,7 +13223,7 @@ function usageCommand() {
       },
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$6,
+    outputSchema: OBJECT_OUTPUT$5,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "sync",
@@ -12811,350 +13267,6 @@ function timeRange(input) {
     throw new UsageError("ARGUMENT_CONFLICT", "--range cannot be combined with --since");
   }
   return { kind: "explicit", start_time_ms: since, end_time_ms: until ?? Date.now() };
-}
-const OBJECT_OUTPUT$5 = { type: "object", additionalProperties: true };
-const DAY_MS$1 = 864e5;
-const EXPIRES_HELP = "1d, 7d (default), 30d, none, or an RFC 3339 time";
-function createShareModule() {
-  return {
-    name: "share",
-    summary: "Share files and folders as links, and manage what you have shared",
-    commands: [
-      createCommand(),
-      listCommand(),
-      getCommand$1(),
-      updateCommand(),
-      stopCommand(),
-      statsCommand()
-    ]
-  };
-}
-async function openNfsp(ctx) {
-  const session = ctx.session;
-  if (!session)
-    throw new ToolError("AUTH_REQUIRED", "authenticated session is required", 3);
-  const token = (await session.ensureValid()).token;
-  const base = gatewayOrigin$2(ctx.connection.endpoint);
-  let seq = 0;
-  const post = async (method, body) => {
-    const response = await fetch(`${base}/nfs/v1/${method}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify(body),
-      signal: ctx.signal
-    });
-    let parsed;
-    try {
-      parsed = await response.json();
-    } catch {
-      throw new ToolError("INVALID_SERVICE_RESPONSE", `file service answered HTTP ${response.status}`, EXIT_INTERNAL);
-    }
-    if (parsed.ok !== true) {
-      const error = parsed.error ?? {};
-      const reason = typeof error.reason === "string" ? error.reason.toUpperCase() : String(error.code ?? "INTERNAL");
-      throw new ToolError(`SHARE_${reason}`, String(error.message ?? "share request failed"));
-    }
-    return expectObject$4(parsed.result, `${method} result`);
-  };
-  const hello = await post("hello", { args: { versions: ["nfsp/0"] } });
-  const sessionId = String(hello.session ?? "");
-  if (!Array.isArray(hello.features) || !hello.features.includes("share")) {
-    throw new ToolError("SHARE_UNSUPPORTED", "the file service of this Zone does not support sharing");
-  }
-  return {
-    call: (method, args, write = false) => post(method, { session: sessionId, args: { ...args, source_hint: "cli" }, ...write ? { seq: ++seq } : {} })
-  };
-}
-function gatewayOrigin$2(endpoint) {
-  const url = new URL(endpoint);
-  const marker = url.pathname.indexOf("/kapi");
-  url.pathname = marker >= 0 ? url.pathname.slice(0, marker) || "/" : "/";
-  url.search = "";
-  url.hash = "";
-  return url.toString().replace(/\/$/, "");
-}
-function parseExpires(value) {
-  if (value === void 0)
-    return void 0;
-  const text2 = String(value).trim().toLowerCase();
-  if (text2 === "none" || text2 === "never")
-    return null;
-  const days = text2.match(/^(\d+)d$/);
-  if (days)
-    return Math.floor((Date.now() + Number(days[1]) * DAY_MS$1) / 1e3);
-  const at = parseTimestamp(value, "expires");
-  if (at === void 0)
-    return void 0;
-  if (at <= Date.now())
-    throw new UsageError("INVALID_ARGUMENT", "expires must be in the future");
-  return Math.floor(at / 1e3);
-}
-function sourceLocator(path) {
-  if (path.startsWith("cyfs://"))
-    return { uri: path };
-  return { path: path.startsWith("/") ? path : `/${path}` };
-}
-function summary(share) {
-  const keep = ["share_id", "kind", "title", "status", "access", "expires_at", "url", "target_app", "delivery_state", "source_path", "revision", "created_at", "stats"];
-  return Object.fromEntries(keep.filter((key) => share[key] !== void 0).map((key) => [key, share[key]]));
-}
-function createCommand() {
-  return {
-    verb: "create",
-    summary: "Share a file or folder as a link (a snapshot of its current content)",
-    positionals: [{ name: "path", description: "File or folder, e.g. /home/alice/report.pdf or cyfs:///home/alice/report.pdf", required: true }],
-    options: [
-      { name: "expires", description: `Link expiry: ${EXPIRES_HELP}`, type: "string" },
-      { name: "password", description: "Require this password to open the link", type: "string" },
-      { name: "title", description: "Title shown to visitors", type: "string" },
-      { name: "no-download", property: "no_download", description: "Preview only, no download button", type: "boolean" },
-      { name: "wait", description: "Wait for a large snapshot to finish", type: "boolean" }
-    ],
-    inputSchema: {
-      type: "object",
-      properties: {
-        path: { type: "string", minLength: 1 },
-        expires: { type: "string", minLength: 1 },
-        password: { type: "string", minLength: 1 },
-        title: { type: "string", minLength: 1 },
-        no_download: { type: "boolean" },
-        wait: { type: "boolean" }
-      },
-      required: ["path"],
-      additionalProperties: false
-    },
-    outputSchema: OBJECT_OUTPUT$5,
-    resultSchemaVersion: 1,
-    access: { mode: "fixed", level: "write" },
-    asyncMode: "either",
-    requiresSession: true,
-    examples: [
-      "buckyos share create /home/alice/report.pdf",
-      "buckyos share create /home/alice/photos --expires 30d --password s3cret"
-    ],
-    handler: async (ctx, input) => {
-      const nfsp = await openNfsp(ctx);
-      const expires = parseExpires(input.expires);
-      const password = inputString(input, "password");
-      const policy2 = {
-        access: password ? "password" : "holder",
-        allow_download: input.no_download !== true,
-        ...password ? { password } : {},
-        ...expires !== void 0 ? { expires_at: expires } : {}
-      };
-      let op = await nfsp.call("share.create", {
-        source: sourceLocator(requiredInputString(input, "path")),
-        policy: policy2,
-        title: inputString(input, "title"),
-        idempotency_key: ctx.idempotencyKey ?? crypto.randomUUID()
-      }, true);
-      while (input.wait === true && (op.state === "running" || op.state === "preparing")) {
-        await new Promise((resolve2) => setTimeout(resolve2, 1e3));
-        ctx.signal.throwIfAborted();
-        op = await nfsp.call("share.operation", { operation_id: op.operation_id });
-      }
-      if (op.state === "failed" || op.state === "canceled") {
-        const error = op.error ?? {};
-        throw new ToolError(`SHARE_${String(error.reason ?? op.state).toUpperCase()}`, String(error.message ?? `share ${op.state}`));
-      }
-      return {
-        operation_id: op.operation_id,
-        state: op.state,
-        share_id: op.share_id ?? null,
-        url: op.url ?? null,
-        source_changed: op.source_changed ?? false,
-        ...op.share ? { share: summary(op.share) } : {}
-      };
-    }
-  };
-}
-function listCommand() {
-  return {
-    verb: "list",
-    summary: "List your shares",
-    options: [
-      { name: "kind", description: "link or app_delivery", type: "string", enum: ["link", "app_delivery"] },
-      { name: "status", description: "active, stopped, expired, ...", type: "string" },
-      { name: "q", description: "Search title and path", type: "string" },
-      { name: "include-hidden", property: "include_hidden", description: "Include hidden shares", type: "boolean" },
-      { name: "cursor", description: "Page cursor", type: "string" },
-      { name: "limit", description: "Page size, at most 200", type: "integer" }
-    ],
-    inputSchema: {
-      type: "object",
-      properties: {
-        kind: { type: "string", enum: ["link", "app_delivery"] },
-        status: { type: "string", minLength: 1 },
-        q: { type: "string", minLength: 1 },
-        include_hidden: { type: "boolean" },
-        cursor: { type: "string", minLength: 1 },
-        limit: { type: "integer", minimum: 1 }
-      },
-      additionalProperties: false
-    },
-    outputSchema: OBJECT_OUTPUT$5,
-    resultSchemaVersion: 1,
-    access: { mode: "fixed", level: "read" },
-    asyncMode: "sync",
-    requiresSession: true,
-    examples: ["buckyos share list --kind link --status active"],
-    handler: async (ctx, input) => {
-      const nfsp = await openNfsp(ctx);
-      const page = await nfsp.call("share.list", {
-        kind: input.kind,
-        status: input.status,
-        q: input.q,
-        include_hidden: input.include_hidden === true,
-        cursor: input.cursor,
-        limit: input.limit
-      });
-      const items = Array.isArray(page.items) ? page.items : [];
-      return { items: items.map(summary), next_cursor: page.next_cursor ?? null };
-    }
-  };
-}
-function getCommand$1() {
-  return {
-    verb: "get",
-    summary: "Show one share: link, policy, snapshot, delivery, statistics and history",
-    positionals: [{ name: "share_id", description: "Share ID (sh_…)", required: true }],
-    inputSchema: {
-      type: "object",
-      properties: { share_id: { type: "string", minLength: 1 } },
-      required: ["share_id"],
-      additionalProperties: false
-    },
-    outputSchema: OBJECT_OUTPUT$5,
-    resultSchemaVersion: 1,
-    access: { mode: "fixed", level: "read" },
-    asyncMode: "sync",
-    requiresSession: true,
-    examples: ["buckyos share get sh_0123456789abcdef"],
-    handler: async (ctx, input) => {
-      const nfsp = await openNfsp(ctx);
-      return await nfsp.call("share.get", { share_id: requiredInputString(input, "share_id") });
-    }
-  };
-}
-function updateCommand() {
-  return {
-    verb: "update",
-    summary: "Change a link's expiry, password, title or download setting",
-    positionals: [{ name: "share_id", description: "Share ID (sh_…)", required: true }],
-    options: [
-      { name: "expires", description: `New expiry: ${EXPIRES_HELP}`, type: "string" },
-      { name: "password", description: "Set or change the password", type: "string" },
-      { name: "no-password", property: "no_password", description: "Remove the password", type: "boolean" },
-      { name: "title", description: "New title", type: "string" },
-      { name: "download", description: "Allow (true) or forbid (false) downloading", type: "boolean" }
-    ],
-    inputSchema: {
-      type: "object",
-      properties: {
-        share_id: { type: "string", minLength: 1 },
-        expires: { type: "string", minLength: 1 },
-        password: { type: "string", minLength: 1 },
-        no_password: { type: "boolean" },
-        title: { type: "string", minLength: 1 },
-        download: { type: "boolean" }
-      },
-      required: ["share_id"],
-      additionalProperties: false
-    },
-    outputSchema: OBJECT_OUTPUT$5,
-    resultSchemaVersion: 1,
-    access: { mode: "fixed", level: "write" },
-    asyncMode: "sync",
-    requiresSession: true,
-    examples: ["buckyos share update sh_0123456789abcdef --expires none", "buckyos share update sh_0123456789abcdef --password n3w"],
-    handler: async (ctx, input) => {
-      if (input.password !== void 0 && input.no_password === true) {
-        throw new UsageError("INVALID_ARGUMENT", "use either --password or --no-password");
-      }
-      const changes = {};
-      const expires = parseExpires(input.expires);
-      if (expires !== void 0)
-        changes.expires_at = expires;
-      if (input.password !== void 0)
-        changes.password = String(input.password);
-      if (input.no_password === true)
-        changes.password = null;
-      if (input.title !== void 0)
-        changes.title = String(input.title);
-      if (input.download !== void 0)
-        changes.allow_download = input.download === true;
-      if (!Object.keys(changes).length)
-        throw new UsageError("INVALID_ARGUMENT", "nothing to change");
-      const nfsp = await openNfsp(ctx);
-      const shareId = requiredInputString(input, "share_id");
-      const current = await nfsp.call("share.get", { share_id: shareId });
-      const result = await nfsp.call("share.update", { share_id: shareId, revision: current.revision, changes }, true);
-      return { revision: result.revision, share: summary(expectObject$4(result.share, "share.update share")) };
-    }
-  };
-}
-function stopCommand() {
-  return {
-    verb: "stop",
-    summary: "Stop a share: the link stops working and the kept snapshot is released",
-    positionals: [{ name: "share_id", description: "Share ID (sh_…)", required: true }],
-    options: [{ name: "reason", description: "Recorded in the share history", type: "string" }],
-    inputSchema: {
-      type: "object",
-      properties: { share_id: { type: "string", minLength: 1 }, reason: { type: "string", minLength: 1 } },
-      required: ["share_id"],
-      additionalProperties: false
-    },
-    outputSchema: OBJECT_OUTPUT$5,
-    resultSchemaVersion: 1,
-    access: { mode: "fixed", level: "destructive" },
-    asyncMode: "sync",
-    requiresSession: true,
-    examples: ['buckyos share stop sh_0123456789abcdef --reason "sent by mistake"'],
-    handler: async (ctx, input) => {
-      const nfsp = await openNfsp(ctx);
-      const shareId = requiredInputString(input, "share_id");
-      const current = await nfsp.call("share.get", { share_id: shareId });
-      return await nfsp.call("share.stop", { share_id: shareId, revision: current.revision, reason: inputString(input, "reason") }, true);
-    }
-  };
-}
-function statsCommand() {
-  return {
-    verb: "stats",
-    summary: "Views, downloads, traffic and visitors of one share or all of yours",
-    options: [
-      { name: "share-id", property: "share_id", description: "One share instead of all", type: "string" },
-      { name: "days", description: "How many days back (default 30)", type: "integer" },
-      { name: "granularity", description: "day or hour", type: "string", enum: ["day", "hour"] }
-    ],
-    inputSchema: {
-      type: "object",
-      properties: {
-        share_id: { type: "string", minLength: 1 },
-        days: { type: "integer", minimum: 1 },
-        granularity: { type: "string", enum: ["day", "hour"] }
-      },
-      additionalProperties: false
-    },
-    outputSchema: OBJECT_OUTPUT$5,
-    resultSchemaVersion: 1,
-    access: { mode: "fixed", level: "read" },
-    asyncMode: "sync",
-    requiresSession: true,
-    examples: ["buckyos share stats --days 7", "buckyos share stats --share-id sh_0123456789abcdef --granularity hour --days 2"],
-    handler: async (ctx, input) => {
-      const nfsp = await openNfsp(ctx);
-      const to = Math.floor(Date.now() / 1e3) + 1;
-      const days = typeof input.days === "number" ? input.days : 30;
-      return await nfsp.call("share.stats", {
-        share_id: inputString(input, "share_id"),
-        from: to - days * 86400,
-        to,
-        granularity: input.granularity ?? "day"
-      });
-    }
-  };
 }
 const OBJECT_OUTPUT$4 = { type: "object", additionalProperties: true };
 const SERVICE$2 = "nfs-server";
@@ -13463,14 +13575,14 @@ function linkCommand() {
       const target = parseBucketTarget(requiredInputString(input, "target"), true);
       const text2 = inputString(input, "expires") ?? "1d";
       const days = text2.match(/^(\d+)d$/);
-      const expiresAt = days ? Date.now() + Number(days[1]) * DAY_MS : parseTimestamp(text2, "expires");
-      if (expiresAt === void 0)
+      const expiresAt2 = days ? Date.now() + Number(days[1]) * DAY_MS : parseTimestamp(text2, "expires");
+      if (expiresAt2 === void 0)
         throw new UsageError("INVALID_ARGUMENT", "expires is required");
       const issued = await call$3(ctx, "bucket.create_access_token", {
         bucket_id: target.bucketId,
         key: target.key,
         actions: ["read"],
-        expires_at: expiresAt,
+        expires_at: expiresAt2,
         max_uses: input.max_uses
       });
       return { ...issued, url: `${gatewayOrigin$1(ctx.connection.endpoint)}${String(issued.path)}` };
@@ -13515,12 +13627,12 @@ function s3KeyCreateCommand() {
     handler: async (ctx, input) => {
       const text2 = inputString(input, "expires");
       const days = text2?.match(/^(\d+)d$/);
-      const expiresAt = !text2 ? void 0 : days ? Date.now() + Number(days[1]) * DAY_MS : parseTimestamp(text2, "expires");
+      const expiresAt2 = !text2 ? void 0 : days ? Date.now() + Number(days[1]) * DAY_MS : parseTimestamp(text2, "expires");
       const prefix = inputString(input, "prefix");
       const key = await call$3(ctx, "bucket.create_s3_key", {
         appid: requiredInputString(input, "app"),
         scope: prefix ? { prefix } : void 0,
-        expires_at: expiresAt
+        expires_at: expiresAt2
       });
       return { ...key, endpoint: `${gatewayOrigin$1(ctx.connection.endpoint)}/s3`, region: "us-east-1", path_style: true };
     }

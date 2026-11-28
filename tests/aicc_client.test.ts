@@ -1,6 +1,7 @@
 import { kRPCClient } from '../src/krpc_client'
 import {
   AICC_AI_METHODS,
+  AICC_API_TOKEN_METHODS,
   AICC_CORE_METHODS,
   AICC_EXECUTION_MODES,
   AICC_MANAGEMENT_METHODS,
@@ -24,6 +25,7 @@ import {
   aiccMessageTextContent,
   aiccTextMessage,
   isAiccAiMethod,
+  isAiccApiTokenId,
   parseVideoPrompt,
   validateVideoGeneration,
   VideoGenerateRequest,
@@ -232,10 +234,13 @@ describe('canonical AICC contract', () => {
       [AICC_ROUTING_METHODS.ROUTING_BINDINGS_LIST, () => client.listRoutingBindings()],
       [AICC_ROUTING_METHODS.ROUTING_BINDINGS_SET, () => client.setRoutingBinding('writer', 'rg_1')],
       [AICC_ROUTING_METHODS.ROUTING_BINDINGS_REMOVE, () => client.removeRoutingBinding('writer')],
+      [AICC_API_TOKEN_METHODS.API_TOKEN_CREATE, () => client.apiTokenCreate({ name: 'zone-a', group_id: 'peers', expires_at_ms: 1 })],
+      [AICC_API_TOKEN_METHODS.API_TOKEN_LIST, () => client.apiTokenList({ include_revoked: true })],
+      [AICC_API_TOKEN_METHODS.API_TOKEN_REVOKE, () => client.apiTokenRevoke('0123456789abcdef')],
     )
     expect(coreAndManagementCases.map(([method]) => method)).toEqual([
       ...Object.values(AICC_CORE_METHODS), ...Object.values(AICC_MANAGEMENT_METHODS), ...Object.values(AICC_POLICY_METHODS),
-      ...Object.values(AICC_ROUTING_METHODS),
+      ...Object.values(AICC_ROUTING_METHODS), ...Object.values(AICC_API_TOKEN_METHODS),
     ])
     for (const [method, invoke] of coreAndManagementCases) {
       await invoke()
@@ -245,6 +250,11 @@ describe('canonical AICC contract', () => {
       }
     }
     expect(new Set(Object.values(AICC_METHODS)).size).toBe(Object.values(AICC_METHODS).length)
+    await client.apiTokenRevoke('0123456789abcdef')
+    expect(lastSent(fetcher).params).toEqual({ token_id: '0123456789abcdef' })
+    await client.providerView()
+    expect(lastSent(fetcher)).toMatchObject({ method: AICC_MANAGEMENT_METHODS.MODELS_LIST, params: { view: 'provider' } })
+    expect(['0123456789abcdef', '0123456789ABCDEF', '0123456789abcde', 'token:0123456789abcdef'].map(isAiccApiTokenId)).toEqual([true, false, false, false])
   })
 
   it('exposes quota refusals by their wire code', async () => {

@@ -1513,7 +1513,12 @@ const AICC_ROUTING_METHODS = {
   ROUTING_BINDINGS_SET: "routing.bindings.set",
   ROUTING_BINDINGS_REMOVE: "routing.bindings.remove"
 };
-const AICC_METHODS = { ...AICC_AI_METHODS, ...AICC_CORE_METHODS, ...AICC_MANAGEMENT_METHODS, ...AICC_POLICY_METHODS, ...AICC_ROUTING_METHODS };
+const AICC_API_TOKEN_METHODS = {
+  API_TOKEN_CREATE: "api_token.create",
+  API_TOKEN_LIST: "api_token.list",
+  API_TOKEN_REVOKE: "api_token.revoke"
+};
+const AICC_METHODS = { ...AICC_AI_METHODS, ...AICC_CORE_METHODS, ...AICC_MANAGEMENT_METHODS, ...AICC_POLICY_METHODS, ...AICC_ROUTING_METHODS, ...AICC_API_TOKEN_METHODS };
 const AICC_FEATURES = {
   PLAN: "plan",
   TOOL_CALL: "tool_call",
@@ -1531,6 +1536,13 @@ function aiccRefusalOf(error) {
     return void 0;
   const data = error.data;
   return { code: error.code, message: (data == null ? void 0 : data.message) ?? error.message, retriable: data == null ? void 0 : data.retriable, details: data == null ? void 0 : data.details };
+}
+const PROVIDER_ACCESS_DISABLED_REASON = "provider_access_disabled";
+const AICC_CONTRACT_VERSION = 1;
+const AICC_CONTRACT_VERSION_PARAM = "aicc_contract_version";
+const AICC_API_TOKEN_PREFIX = "bkai_";
+function isAiccApiTokenId(value) {
+  return /^[0-9a-f]{16}$/.test(value);
 }
 const AI_METHOD_SET = new Set(Object.values(AICC_AI_METHODS));
 function isAiccAiMethod(method) {
@@ -1847,6 +1859,19 @@ class AiccClient {
   }
   adjustCredit(r) {
     return this.call(AICC_POLICY_METHODS.CREDIT_ADJUST, r);
+  }
+  apiTokenCreate(r) {
+    return this.call(AICC_API_TOKEN_METHODS.API_TOKEN_CREATE, r);
+  }
+  apiTokenList(r = {}) {
+    return this.call(AICC_API_TOKEN_METHODS.API_TOKEN_LIST, r);
+  }
+  apiTokenRevoke(tokenId) {
+    return this.call(AICC_API_TOKEN_METHODS.API_TOKEN_REVOKE, { token_id: tokenId });
+  }
+  /** What another AICC lists as this AICC's models (`models.list` with `view: 'provider'`). */
+  providerView() {
+    return this.call(AICC_MANAGEMENT_METHODS.MODELS_LIST, { view: "provider" });
   }
   getRoutingUsecases(r = {}) {
     return this.call(AICC_ROUTING_METHODS.ROUTING_USECASES, r);
@@ -32612,7 +32637,7 @@ export {
   TASK_MANAGER_SERVICE_UNIQUE_ID as ay,
   TASK_MANAGER_SERVICE_NAME as az,
   bns_client as b,
-  validateDecisionAnswers as b$,
+  aiccMessageTextContent as b$,
   TASK_ERR_STALE_RUNNER_EPOCH as b0,
   TASK_ERR_INVALID_PHASE as b1,
   TASK_ERR_CONTROL_NOT_AVAILABLE as b2,
@@ -32637,19 +32662,19 @@ export {
   AICC_MANAGEMENT_METHODS as bL,
   AICC_POLICY_METHODS as bM,
   AICC_ROUTING_METHODS as bN,
-  AICC_METHODS as bO,
-  AICC_FEATURES as bP,
-  AICC_EXECUTION_MODES as bQ,
-  AICC_POLICY_REFUSAL_CODES as bR,
-  aiccRefusalOf as bS,
-  isAiccAiMethod as bT,
-  aiccTextMessage as bU,
-  aiccMessageTextContent as bV,
-  aiccMessageFirstText as bW,
-  validateAiccMessage as bX,
-  AiccClient as bY,
-  decisionRequirements as bZ,
-  validateDecisionRequest as b_,
+  AICC_API_TOKEN_METHODS as bO,
+  AICC_METHODS as bP,
+  AICC_FEATURES as bQ,
+  AICC_EXECUTION_MODES as bR,
+  AICC_POLICY_REFUSAL_CODES as bS,
+  aiccRefusalOf as bT,
+  PROVIDER_ACCESS_DISABLED_REASON as bU,
+  AICC_CONTRACT_VERSION as bV,
+  AICC_CONTRACT_VERSION_PARAM as bW,
+  AICC_API_TOKEN_PREFIX as bX,
+  isAiccApiTokenId as bY,
+  isAiccAiMethod as bZ,
+  aiccTextMessage as b_,
   taskMgrTaskEventPath as ba,
   taskMgrTreeEventPath as bb,
   taskMgrErrorCode as bc,
@@ -32677,70 +32702,76 @@ export {
   WorkflowDefinitionStatus as by,
   WorkflowRunStatus as bz,
   createSDKModule as c,
-  parseVideoPrompt as c0,
-  validateVideoOutput as c1,
-  validateVideoGeneration as c2,
-  validateVideoEdit as c3,
-  videoGenerationRequirement as c4,
-  KEventReader as c5,
-  KEventClient as c6,
-  appIdFromDid as c7,
-  parseAppId as c8,
-  appDidFromId as c9,
-  onRecordingState as cA,
-  COMPUTER_SEMANTIC_FORMAT as cB,
-  COMPUTER_ROLES as cC,
-  COMPUTER_ELEMENT_STATES as cD,
-  COMPUTER_ELEMENT_ACTIONS as cE,
-  ExecutorClient as cF,
-  ExecutorStreamError as cG,
-  encodeExecutorControl as cH,
-  ExecutorCommandStream as cI,
-  fieldNamed as cJ,
-  cellValue as cK,
-  tableInsert as cL,
-  tableSet as cM,
-  tableDelete as cN,
-  fieldAdd as cO,
-  optionAdd as cP,
-  textAppend as cQ,
-  textReplaceBlock as cR,
-  textDeleteBlocks as cS,
-  rename as cT,
-  move as cU,
-  setProps as cV,
-  commitOps as cW,
-  markdownToBlocks as cX,
-  importFiles as cY,
-  ensureUploaded as cZ,
-  releaseImportSession as c_,
-  createAppInstanceId as ca,
-  parseAppInstanceId as cb,
-  BNS_EVM_DEFAULT_GAS_LIMIT as cc,
-  BNS_EVM_DEFAULT_MAX_FEE_PER_GAS as cd,
-  BNS_EVM_DEFAULT_MAX_PRIORITY_FEE_PER_GAS as ce,
-  BNS_MAX_INLINE_DOCUMENT_BYTES as cf,
-  BNS_DNS_TXT_DEFAULT_TTL as cg,
-  BNS_DNS_TXT_DOC_TYPE as ch,
-  BNS_PUBLISH_DOCUMENT_ABI as ci,
-  BnsEvmTxError as cj,
-  BnsEvmTxBuilder as ck,
-  decodeBnsPublishDocumentCalldata as cl,
-  BnsTxExecutorError as cm,
-  walletUserHasSnAccount as cn,
-  BnsTxExecutor as co,
-  audioCapabilities as cp,
-  AudioError as cq,
-  acquireBackgroundAudio as cr,
-  startRecording as cs,
-  pauseRecording as ct,
-  resumeRecording as cu,
-  stopRecording as cv,
-  getRecordingStatus as cw,
-  listRecordings as cx,
-  getRecording as cy,
-  deleteRecording as cz,
+  setProps as c$,
+  aiccMessageFirstText as c0,
+  validateAiccMessage as c1,
+  AiccClient as c2,
+  decisionRequirements as c3,
+  validateDecisionRequest as c4,
+  validateDecisionAnswers as c5,
+  parseVideoPrompt as c6,
+  validateVideoOutput as c7,
+  validateVideoGeneration as c8,
+  validateVideoEdit as c9,
+  resumeRecording as cA,
+  stopRecording as cB,
+  getRecordingStatus as cC,
+  listRecordings as cD,
+  getRecording as cE,
+  deleteRecording as cF,
+  onRecordingState as cG,
+  COMPUTER_SEMANTIC_FORMAT as cH,
+  COMPUTER_ROLES as cI,
+  COMPUTER_ELEMENT_STATES as cJ,
+  COMPUTER_ELEMENT_ACTIONS as cK,
+  ExecutorClient as cL,
+  ExecutorStreamError as cM,
+  encodeExecutorControl as cN,
+  ExecutorCommandStream as cO,
+  fieldNamed as cP,
+  cellValue as cQ,
+  tableInsert as cR,
+  tableSet as cS,
+  tableDelete as cT,
+  fieldAdd as cU,
+  optionAdd as cV,
+  textAppend as cW,
+  textReplaceBlock as cX,
+  textDeleteBlocks as cY,
+  rename as cZ,
+  move as c_,
+  videoGenerationRequirement as ca,
+  KEventReader as cb,
+  KEventClient as cc,
+  appIdFromDid as cd,
+  parseAppId as ce,
+  appDidFromId as cf,
+  createAppInstanceId as cg,
+  parseAppInstanceId as ch,
+  BNS_EVM_DEFAULT_GAS_LIMIT as ci,
+  BNS_EVM_DEFAULT_MAX_FEE_PER_GAS as cj,
+  BNS_EVM_DEFAULT_MAX_PRIORITY_FEE_PER_GAS as ck,
+  BNS_MAX_INLINE_DOCUMENT_BYTES as cl,
+  BNS_DNS_TXT_DEFAULT_TTL as cm,
+  BNS_DNS_TXT_DOC_TYPE as cn,
+  BNS_PUBLISH_DOCUMENT_ABI as co,
+  BnsEvmTxError as cp,
+  BnsEvmTxBuilder as cq,
+  decodeBnsPublishDocumentCalldata as cr,
+  BnsTxExecutorError as cs,
+  walletUserHasSnAccount as ct,
+  BnsTxExecutor as cu,
+  audioCapabilities as cv,
+  AudioError as cw,
+  acquireBackgroundAudio as cx,
+  startRecording as cy,
+  pauseRecording as cz,
   ndm_proxy as d,
+  commitOps as d0,
+  markdownToBlocks as d1,
+  importFiles as d2,
+  ensureUploaded as d3,
+  releaseImportSession as d4,
   createZoneClients as e,
   bucket_client as f,
   BS_SERVICE_TASK_MANAGER as g,
@@ -32764,4 +32795,4 @@ export {
   NOTIFY_SESSION_PREFIX as y,
   NOTIFY_CHOICE_CONTROL_ID as z
 };
-//# sourceMappingURL=aiws_write-9d2c689c.mjs.map
+//# sourceMappingURL=aiws_write-5b542439.mjs.map

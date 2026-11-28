@@ -91,7 +91,14 @@ export const AICC_ROUTING_METHODS = {
   ROUTING_BINDINGS_REMOVE: 'routing.bindings.remove',
 } as const
 
-export const AICC_METHODS = { ...AICC_AI_METHODS, ...AICC_CORE_METHODS, ...AICC_MANAGEMENT_METHODS, ...AICC_POLICY_METHODS, ...AICC_ROUTING_METHODS } as const
+/** API Tokens (buckyos doc/aicc/aicc_user_policy.md, notepads/aicc-zone-aicc-provider-todo.md §4.3). */
+export const AICC_API_TOKEN_METHODS = {
+  API_TOKEN_CREATE: 'api_token.create',
+  API_TOKEN_LIST: 'api_token.list',
+  API_TOKEN_REVOKE: 'api_token.revoke',
+} as const
+
+export const AICC_METHODS = { ...AICC_AI_METHODS, ...AICC_CORE_METHODS, ...AICC_MANAGEMENT_METHODS, ...AICC_POLICY_METHODS, ...AICC_ROUTING_METHODS, ...AICC_API_TOKEN_METHODS } as const
 export type AiccAiMethod = typeof AICC_AI_METHODS[keyof typeof AICC_AI_METHODS]
 export type AiccMethod = typeof AICC_METHODS[keyof typeof AICC_METHODS]
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
@@ -407,8 +414,9 @@ export interface ComputerUseResponse extends InferenceResponse { actions?: Compu
 export type EmptyRequest = Record<string, never>
 export type ServiceReloadSettingsRequest = EmptyRequest
 export type RoutingGetRequest = EmptyRequest
-/** `use` (default): what the caller may use; `manage` (admin): the whole inventory, each model marked `accessible`. */
-export type AiccListView = 'use' | 'manage'
+/** `use` (default): what the caller may use; `manage` (admin): the whole inventory, each model marked `accessible`;
+ * `provider`: what another AICC needs to add this one as a Provider (`AiccProviderView`). */
+export type AiccListView = 'use' | 'manage' | 'provider'
 export interface ListModelsRequest { view?: AiccListView }
 export type ProviderCatalogRequest = EmptyRequest
 export type ProtocolAdapterListRequest = EmptyRequest
@@ -417,7 +425,8 @@ export interface CancelRequest { task_id: string }
 export interface ServiceReloadSettingsResponse { ok: boolean; settings_revision: number }
 export type PolicySource = 'admin' | 'user'
 /** `type:admin|user|limited`, `group:<id>`, `user:<id>` (user side: the more specific overrides), `app:<id>`,
- * `user_app:<user>/<app>` (App side: only narrows). */
+ * `user_app:<user>/<app>` (App side: only narrows), `token:<id>` (an API Token: the most specific layer of a group
+ * token, a narrowing layer of a sub-account token). */
 export type PolicySubject = string
 export type LimitPeriod = '5h' | '24h' | '7d'
 export type LimitUnit = 'credit' | 'token'
@@ -428,7 +437,9 @@ export interface ProviderPolicy { visible?: ProviderVisibility; price_coefficien
 export interface ModelPolicy { visible?: boolean; price_coefficient?: number; limits?: PolicyLimit[] }
 /** Every field is optional: an absent field has no opinion. */
 export interface PolicyBody { all_providers?: boolean; price_coefficient?: number; limits?: PolicyLimit[];
-  providers?: Record<string, ProviderPolicy>; models?: Record<string, ModelPolicy> }
+  providers?: Record<string, ProviderPolicy>; models?: Record<string, ModelPolicy>;
+  /** The account may issue sub-account API Tokens and may be used by another Zone's AICC (user side layers only). */
+  provider_access?: boolean }
 export interface AiccPolicy { policy_id: string; source: PolicySource; subject: PolicySubject; enabled: boolean; body: PolicyBody;
   version: number; created_by: string; created_at_ms: number; updated_by: string; updated_at_ms: number }
 export interface AiccPolicyView { policy: AiccPolicy; editable: boolean; unavailable_resources?: string[] }
@@ -439,8 +450,9 @@ export interface PolicyAuditRecord { audit_id: string; target_type: string; targ
   before?: JsonValue; after?: JsonValue; created_at_ms: number }
 export interface PolicyGetResponse { policy: AiccPolicyView; audit?: PolicyAuditRecord[] }
 export interface PolicyUpsertRequest { draft: PolicyDraft; expected_version?: number }
+/** `user`: the charged user (a group API Token is its own user `token:<id>`); `token`: a sub-account API Token's own limits. */
 export type LimitCounter = { type: 'user'; user_id: string } | { type: 'app'; app_id: string } |
-  { type: 'user_app'; user_id: string; app_id: string }
+  { type: 'user_app'; user_id: string; app_id: string } | { type: 'token'; token_id: string }
 export type LimitResource = { type: 'all' } | { type: 'provider'; provider_instance_name: string } |
   { type: 'model'; exact_model: string } | { type: 'hidden' }
 export type LimitStatus = 'normal' | 'near_limit' | 'exhausted' | 'forbidden'
@@ -458,7 +470,10 @@ export interface EffectiveModel { exact_model: string; provider_instance_name: s
 export interface PolicyEffectiveRequest { user_id?: string; app_id?: string; draft?: PolicyDraft }
 export interface PolicyEffectiveResponse { user_id: string; app_id?: string; balance: string; models: EffectiveModel[];
   limits: EffectiveLimit[]; unpriced_models?: string[]; added?: string[]; removed?: string[]; affected_users?: string[];
-  caller_loses?: string[] }
+  caller_loses?: string[];
+  /** The user may issue sub-account API Tokens and may be used by another Zone's AICC; `provider_access_from` is
+   * the policy (subject) it comes from. */
+  provider_access: boolean; provider_access_from?: string }
 export interface PolicyStatusRequest { app_id?: string }
 export interface PolicyStatusResponse { user_id: string; balance: string; limits: EffectiveLimit[]; near_limit_count: number;
   exhausted_count: number }
@@ -469,7 +484,8 @@ export interface PriceEntryInput { entry_key: string; pricing: JsonValue; note?:
 export interface PriceGetResponse { revision: number; entries: PriceEntry[]; credit_rates?: Record<string, number>; unpriced_models?: string[] }
 export interface PriceUpdateRequest { expected_revision: number; upserts?: PriceEntryInput[]; deletes?: string[];
   credit_rates?: Record<string, number> }
-export interface CreditAccount { user_id: string; balance: string; updated_at_ms: number }
+/** `user_id`: an account of the Zone, or `token:<id>` for a group API Token (`label`: its name). */
+export interface CreditAccount { user_id: string; balance: string; updated_at_ms: number; label?: string }
 export interface CreditEntry { entry_id: string; user_id: string; kind: 'recharge' | 'adjust'; amount: string; balance_after: string;
   recharge_id?: string; external_ref?: JsonValue; operator: string; note?: string; created_at_ms: number }
 export type CreditChargeStatus = 'charged' | 'free' | 'unpriced' | 'unknown_usage'
@@ -490,6 +506,45 @@ export interface QuotaDenialDetails { provider_instance_name: string; exact_mode
   reset_at_ms: number | null }
 /** `details` of `credit_insufficient`. */
 export interface CreditInsufficientDetails { balance: string; provider_instance_name: string; exact_model: string }
+/** `details.reason` of `resource_not_permitted` when a sub-account API Token or a cross-Zone login is used while the
+ * account's `provider_access` is off. */
+export const PROVIDER_ACCESS_DISABLED_REASON = 'provider_access_disabled'
+export interface ProviderAccessDeniedDetails { reason: typeof PROVIDER_ACCESS_DISABLED_REASON }
+/** Version of the AICC contract another AICC relies on (inference methods, Provider view, `artifact/open`, protocol
+ * servers); 1 is the 0.7.0 interface. Sent by a calling AICC in the reserved kRPC parameter `aicc_contract_version`. */
+export const AICC_CONTRACT_VERSION = 1
+export const AICC_CONTRACT_VERSION_PARAM = 'aicc_contract_version'
+/** API keys are `bkai_<16 lowercase hex token id>_<64 hex secret>`. */
+export const AICC_API_TOKEN_PREFIX = 'bkai_'
+export function isAiccApiTokenId(value: string): boolean { return /^[0-9a-f]{16}$/.test(value) }
+/** `group`: issued by an administrator for a user group, its own Credit account `token:<id>`; `sub_account`: issued
+ * under a user's name, charges that user and only narrows the user's policy. */
+export type ApiTokenKind = 'group' | 'sub_account'
+/** `suspended`: the group of a group token no longer exists, or the account of a sub-account token is not active or
+ * has `provider_access` off. */
+export type ApiTokenState = 'active' | 'expired' | 'revoked' | 'suspended'
+/** An API Token as listed; never carries the secret. `balance`: Credit of a group token. */
+export interface ApiTokenView { token_id: string; kind: ApiTokenKind; group_id?: string; owner_user_id?: string; name: string;
+  created_by: string; created_at_ms: number; expires_at_ms?: number; revoked_at_ms?: number; last_used_at_ms?: number;
+  state: ApiTokenState; balance?: string }
+/** `group_id`: a group token (administrators only); otherwise a sub-account token of `user_id` (default: the caller). */
+export interface ApiTokenCreateRequest { name: string; expires_at_ms?: number; group_id?: string; user_id?: string }
+/** `api_key`: the full `bkai_…` key, returned this once; AICC keeps only its hash. */
+export interface ApiTokenCreateResponse { token: ApiTokenView; api_key: string }
+export interface ApiTokenListRequest { group_id?: string; user_id?: string; include_revoked?: boolean }
+export interface ApiTokenListResponse { tokens: ApiTokenView[] }
+export interface ApiTokenRevokeRequest { token_id: string }
+export interface ApiTokenRevokeResponse { token: ApiTokenView }
+/** One execution path of a model in the Provider view; an external caller may use `immediate` only. */
+export interface AiccProviderViewOperation { api_type: ApiType; execution_modes: ProtocolExecutionMode[] }
+export type AiccProviderViewAvailability = 'available' | 'unavailable'
+/** One exact model an external caller may use, with the Model Driver identity the downstream matches. */
+export interface AiccProviderViewModel { exact_model: string; provider_instance_name: string; provider_model_id: string;
+  variant?: string; model_driver_id: string; origin_model_id: string; api_types: ApiType[]; operations: AiccProviderViewOperation[];
+  capabilities?: Record<string, JsonValue>; canonical_fields?: Record<string, JsonValue>; video?: JsonValue;
+  credit_price: ModelCreditPrice; availability: AiccProviderViewAvailability }
+/** `models.list` with `view: 'provider'`. `revision` changes whenever the listed models or their prices change. */
+export interface AiccProviderView { contract_version: number; revision: string; models: AiccProviderViewModel[] }
 export interface ProviderCatalogEntry { provider_profile_id: string; display_name: string; base_url: string;
   protocol_adapter_id: string; extra_protocol_adapters?: string[]; state_namespace?: string; provider_rules_id?: string; rules_catalog?: JsonValue; model_driver_overrides?: Record<string, string>; ui_hints?: Record<string, JsonValue> }
 export interface ProviderRulesPreviewRequest { provider_instance_name: string; rules_catalog: JsonValue; model_ids: string[] }
@@ -770,6 +825,11 @@ export class AiccClient {
   rechargeCredit(r: CreditRechargeRequest) { return this.call<CreditEntryResponse, CreditRechargeRequest>(AICC_POLICY_METHODS.CREDIT_RECHARGE, r) }
   getCreditRecharge(rechargeId: string) { return this.call<{ entry?: CreditEntry; account?: CreditAccount }, { recharge_id: string }>(AICC_POLICY_METHODS.CREDIT_RECHARGE_GET, { recharge_id: rechargeId }) }
   adjustCredit(r: CreditAdjustRequest) { return this.call<CreditEntryResponse, CreditAdjustRequest>(AICC_POLICY_METHODS.CREDIT_ADJUST, r) }
+  apiTokenCreate(r: ApiTokenCreateRequest) { return this.call<ApiTokenCreateResponse, ApiTokenCreateRequest>(AICC_API_TOKEN_METHODS.API_TOKEN_CREATE, r) }
+  apiTokenList(r: ApiTokenListRequest = {}) { return this.call<ApiTokenListResponse, ApiTokenListRequest>(AICC_API_TOKEN_METHODS.API_TOKEN_LIST, r) }
+  apiTokenRevoke(tokenId: string) { return this.call<ApiTokenRevokeResponse, ApiTokenRevokeRequest>(AICC_API_TOKEN_METHODS.API_TOKEN_REVOKE, { token_id: tokenId }) }
+  /** What another AICC lists as this AICC's models (`models.list` with `view: 'provider'`). */
+  providerView() { return this.call<AiccProviderView, ListModelsRequest>(AICC_MANAGEMENT_METHODS.MODELS_LIST, { view: 'provider' }) }
   getRoutingUsecases(r: RoutingUsecasesRequest = {}) { return this.call<RoutingUsecasesResponse, RoutingUsecasesRequest>(AICC_ROUTING_METHODS.ROUTING_USECASES, r) }
   setRoutingUsecase(r: RoutingUsecaseSetRequest) { return this.call<RoutingUsecaseSetResponse, RoutingUsecaseSetRequest>(AICC_ROUTING_METHODS.ROUTING_USECASE_SET, r) }
   listRoutingGroups() { return this.call<RoutingGroupsListResponse, EmptyRequest>(AICC_ROUTING_METHODS.ROUTING_GROUPS_LIST, {}) }
