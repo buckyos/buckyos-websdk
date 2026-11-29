@@ -56,8 +56,9 @@ export const AICC_MANAGEMENT_METHODS = {
   PROVIDER_DELETE: 'provider.delete',
   PROVIDER_REFRESH_MODELS: 'provider.refresh_models',
   MODELS_LIST: 'models.list',
-  DRIVER_METADATA_UPDATE_GET: 'driver_metadata_update.get',
-  DRIVER_METADATA_UPDATE_SET: 'driver_metadata_update.set',
+  METADATA_FEED_STATUS: 'metadata_feed.status',
+  METADATA_FEED_CHECK_NOW: 'metadata_feed.check_now',
+  METADATA_ITEMS_LIST: 'metadata_items.list',
 } as const
 
 /** User policy, Credit price list and Credit accounts (buckyos doc/aicc/aicc_user_policy.md). */
@@ -263,13 +264,17 @@ export interface UsecaseLayerValue { layer: string; model?: string; model_locked
  * administrators; `enabled`: the row of `llm.fallback`. */
 export interface UsecaseRow { usecase: string; api_type: string; model?: string; model_source?: string; on_unavailable: OnUnavailable;
   on_unavailable_source: string; model_locked?: boolean; on_unavailable_locked?: boolean; layers?: UsecaseLayerValue[];
-  fallback_to?: string; fallback_note?: string; coverage: UsecaseCoverage; coverage_reason?: string; detail?: string; enabled?: boolean }
+  fallback_to?: string; fallback_note?: string; coverage: UsecaseCoverage; coverage_reason?: string; detail?: string; enabled?: boolean;
+  /** The usecase is no longer in the logical tree; the layers keep their settings. */
+  removed?: boolean }
 /** `view`: `self` (default), `zone` (administrators), `group:<id>`, `app:<app_id>`. `without_provider` (administrators): the table
  * as if that Provider were deleted or disabled. */
 export interface RoutingUsecasesRequest { view?: string; without_provider?: string }
 /** `revision`: what `routing.usecase.set` of this view's layer passes. */
+/** Where the default layer (the logical tree) came from: `kind` is `preinstalled`, `publisher` or `local`; `iat` its release time. */
+export interface DefaultTreeSource { kind: 'preinstalled' | 'publisher' | 'local'; publisher?: string; layer?: string; iat: number }
 export interface RoutingUsecasesResponse { view: string; revision: number; settings_revision: number; fallback_llm_enabled: boolean;
-  can_edit: boolean; rows: UsecaseRow[] }
+  can_edit: boolean; rows: UsecaseRow[]; default_tree?: DefaultTreeSource }
 export type UsecaseField = 'model' | 'on_unavailable'
 /** `target`: `zone`, `user` or `group:<id>`; `locked` only for `zone`; `enabled` only for `llm.fallback` in `zone`. A stale
  * `revision` fails with `settings_revision_conflict`. */
@@ -452,7 +457,6 @@ export type AiccListView = 'use' | 'manage' | 'provider'
 export interface ListModelsRequest { view?: AiccListView }
 export type ProviderCatalogRequest = EmptyRequest
 export type ProtocolAdapterListRequest = EmptyRequest
-export type DriverMetadataUpdateGetReq = EmptyRequest
 export interface CancelRequest { task_id: string }
 export interface ServiceReloadSettingsResponse { ok: boolean; settings_revision: number }
 export type PolicySource = 'admin' | 'user'
@@ -581,7 +585,7 @@ export interface ProviderCatalogEntry { provider_profile_id: string; display_nam
   protocol_adapter_id: string; extra_protocol_adapters?: string[]; state_namespace?: string; provider_rules_id?: string; rules_catalog?: JsonValue; model_driver_overrides?: Record<string, string>; ui_hints?: Record<string, JsonValue> }
 export interface ProviderRulesPreviewRequest { provider_instance_name: string; rules_catalog: JsonValue; model_ids: string[] }
 export interface ProviderRulesPreviewResponse { resolved_model_rules: Record<string, JsonValue> }
-export interface ProviderCatalogResponse { catalog_revision: number; providers: ProviderCatalogEntry[] }
+export interface ProviderCatalogResponse { generation: number; providers: ProviderCatalogEntry[] }
 export type ProtocolAdapterStatus = 'stable' | 'preview' | 'deprecated'
 export type ProtocolExecutionMode = 'immediate' | 'stream' | 'native_task'
 export interface ProtocolAdapterOperation { operation_id: string; api_types: ApiType[]; capabilities: Capability[];
@@ -702,16 +706,13 @@ export interface RoutingGetResponse { settings_revision: number; routing: AiccRo
 export interface RoutingUpdateRequest { settings_revision: number; provider_weights?: Record<string, number>;
   routing_commands?: AiccRoutingCommand[] }
 export interface RoutingUpdateResponse { ok: boolean; settings_revision: number; routing: AiccRouteOverlay }
-export interface DriverMetadataUpdateSetReq { enabled: boolean; source_url?: string; interval_secs?: number }
-export type DriverMetadataUpdateStatus = 'disabled' | 'idle' | 'updating' | 'healthy' | 'degraded' | 'error'
-export interface DriverMetadataProviderStatus { provider_instance_name: string; metadata_applied_seq: number }
-export interface DriverMetadataUpdateView { enabled: boolean; source_url?: string | null; source_configured: boolean;
-  interval_secs: number; metadata_target_seq: number; providers: DriverMetadataProviderStatus[];
-  status: DriverMetadataUpdateStatus; active_revision?: number | null;
-  last_attempt_at_ms?: number | null; last_success_at_ms?: number | null; last_error?: string | null; consecutive_failures: number }
-export interface DriverMetadataRuntimeApply { ok: boolean; refresh_scheduled?: boolean; error?: string }
-export interface DriverMetadataUpdateSetResponse { ok: boolean; settings_revision: number; settings: DriverMetadataUpdateView;
-  runtime_apply: DriverMetadataRuntimeApply }
+/** One Provider's inventory against the effective metadata `generation`. */
+export interface MetadataProviderStatus { provider_instance_name: string; metadata_applied_seq: number; routable: boolean; last_error?: string }
+/** `metadata_feed.status`: `feed` is the configuration subscription's status (buckyos doc/arch/config_feed.md). */
+export interface MetadataFeedStatus { generation: number; feed: Record<string, unknown>; providers: MetadataProviderStatus[] }
+export interface MetadataFeedCheckNowResponse { report: Record<string, unknown>; status: MetadataFeedStatus }
+/** `metadata_items.list`: each effective item with its origin, trust and shadowed candidates. */
+export interface MetadataItemsListResponse { generation: number; items: Record<string, unknown>[] }
 
 const AI_METHOD_SET = new Set<string>(Object.values(AICC_AI_METHODS))
 export function isAiccAiMethod(method: string): method is AiccAiMethod { return AI_METHOD_SET.has(method) }
@@ -797,8 +798,9 @@ const schemas: Partial<Record<AiccMethod, string[]>> = {
   [AICC_MANAGEMENT_METHODS.PROVIDER_DELETE]: ['provider_instance_name'],
   [AICC_MANAGEMENT_METHODS.PROVIDER_REFRESH_MODELS]: ['provider_instance_name'],
   [AICC_MANAGEMENT_METHODS.MODELS_LIST]: ['view'],
-  [AICC_MANAGEMENT_METHODS.DRIVER_METADATA_UPDATE_GET]: [],
-  [AICC_MANAGEMENT_METHODS.DRIVER_METADATA_UPDATE_SET]: ['enabled', 'source_url', 'interval_secs'],
+  [AICC_MANAGEMENT_METHODS.METADATA_FEED_STATUS]: [],
+  [AICC_MANAGEMENT_METHODS.METADATA_FEED_CHECK_NOW]: [],
+  [AICC_MANAGEMENT_METHODS.METADATA_ITEMS_LIST]: [],
 }
 
 export class AiccClient {
@@ -903,8 +905,9 @@ export class AiccClient {
   removeUserRoutingBinding(userId: string) {
     return this.call<RoutingOkResponse, { user_id: string }>(AICC_ROUTING_METHODS.ROUTING_BINDINGS_REMOVE, { user_id: userId })
   }
-  getDriverMetadataUpdate() { return this.call<DriverMetadataUpdateView, EmptyRequest>(AICC_MANAGEMENT_METHODS.DRIVER_METADATA_UPDATE_GET, {}) }
-  setDriverMetadataUpdate(r: DriverMetadataUpdateSetReq) { return this.call<DriverMetadataUpdateSetResponse, DriverMetadataUpdateSetReq>(AICC_MANAGEMENT_METHODS.DRIVER_METADATA_UPDATE_SET, r) }
+  metadataFeedStatus() { return this.call<MetadataFeedStatus, EmptyRequest>(AICC_MANAGEMENT_METHODS.METADATA_FEED_STATUS, {}) }
+  checkMetadataFeedNow() { return this.call<MetadataFeedCheckNowResponse, EmptyRequest>(AICC_MANAGEMENT_METHODS.METADATA_FEED_CHECK_NOW, {}) }
+  listMetadataItems() { return this.call<MetadataItemsListResponse, EmptyRequest>(AICC_MANAGEMENT_METHODS.METADATA_ITEMS_LIST, {}) }
 }
 
 function decisionText(value: unknown, nonempty = true): value is DecisionText {

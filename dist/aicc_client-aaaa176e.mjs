@@ -217,8 +217,9 @@ const AICC_MANAGEMENT_METHODS = {
   PROVIDER_DELETE: "provider.delete",
   PROVIDER_REFRESH_MODELS: "provider.refresh_models",
   MODELS_LIST: "models.list",
-  DRIVER_METADATA_UPDATE_GET: "driver_metadata_update.get",
-  DRIVER_METADATA_UPDATE_SET: "driver_metadata_update.set"
+  METADATA_FEED_STATUS: "metadata_feed.status",
+  METADATA_FEED_CHECK_NOW: "metadata_feed.check_now",
+  METADATA_ITEMS_LIST: "metadata_items.list"
 };
 const AICC_POLICY_METHODS = {
   POLICY_LIST: "policy.list",
@@ -398,8 +399,9 @@ const schemas = {
   [AICC_MANAGEMENT_METHODS.PROVIDER_DELETE]: ["provider_instance_name"],
   [AICC_MANAGEMENT_METHODS.PROVIDER_REFRESH_MODELS]: ["provider_instance_name"],
   [AICC_MANAGEMENT_METHODS.MODELS_LIST]: ["view"],
-  [AICC_MANAGEMENT_METHODS.DRIVER_METADATA_UPDATE_GET]: [],
-  [AICC_MANAGEMENT_METHODS.DRIVER_METADATA_UPDATE_SET]: ["enabled", "source_url", "interval_secs"]
+  [AICC_MANAGEMENT_METHODS.METADATA_FEED_STATUS]: [],
+  [AICC_MANAGEMENT_METHODS.METADATA_FEED_CHECK_NOW]: [],
+  [AICC_MANAGEMENT_METHODS.METADATA_ITEMS_LIST]: []
 };
 class AiccClient {
   constructor(rpcClient) {
@@ -659,11 +661,14 @@ class AiccClient {
   removeUserRoutingBinding(userId) {
     return this.call(AICC_ROUTING_METHODS.ROUTING_BINDINGS_REMOVE, { user_id: userId });
   }
-  getDriverMetadataUpdate() {
-    return this.call(AICC_MANAGEMENT_METHODS.DRIVER_METADATA_UPDATE_GET, {});
+  metadataFeedStatus() {
+    return this.call(AICC_MANAGEMENT_METHODS.METADATA_FEED_STATUS, {});
   }
-  setDriverMetadataUpdate(r) {
-    return this.call(AICC_MANAGEMENT_METHODS.DRIVER_METADATA_UPDATE_SET, r);
+  checkMetadataFeedNow() {
+    return this.call(AICC_MANAGEMENT_METHODS.METADATA_FEED_CHECK_NOW, {});
+  }
+  listMetadataItems() {
+    return this.call(AICC_MANAGEMENT_METHODS.METADATA_ITEMS_LIST, {});
   }
 }
 function decisionText(value, nonempty = true) {
@@ -1026,4 +1031,4 @@ export {
   decisionRequirements as y,
   validateDecisionRequest as z
 };
-//# sourceMappingURL=aicc_client-0202263c.mjs.map
+//# sourceMappingURL=aicc_client-aaaa176e.mjs.map

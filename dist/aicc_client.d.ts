@@ -52,8 +52,9 @@ export declare const AICC_MANAGEMENT_METHODS: {
     readonly PROVIDER_DELETE: "provider.delete";
     readonly PROVIDER_REFRESH_MODELS: "provider.refresh_models";
     readonly MODELS_LIST: "models.list";
-    readonly DRIVER_METADATA_UPDATE_GET: "driver_metadata_update.get";
-    readonly DRIVER_METADATA_UPDATE_SET: "driver_metadata_update.set";
+    readonly METADATA_FEED_STATUS: "metadata_feed.status";
+    readonly METADATA_FEED_CHECK_NOW: "metadata_feed.check_now";
+    readonly METADATA_ITEMS_LIST: "metadata_items.list";
 };
 /** User policy, Credit price list and Credit accounts (buckyos doc/aicc/aicc_user_policy.md). */
 export declare const AICC_POLICY_METHODS: {
@@ -134,8 +135,9 @@ export declare const AICC_METHODS: {
     readonly PROVIDER_DELETE: "provider.delete";
     readonly PROVIDER_REFRESH_MODELS: "provider.refresh_models";
     readonly MODELS_LIST: "models.list";
-    readonly DRIVER_METADATA_UPDATE_GET: "driver_metadata_update.get";
-    readonly DRIVER_METADATA_UPDATE_SET: "driver_metadata_update.set";
+    readonly METADATA_FEED_STATUS: "metadata_feed.status";
+    readonly METADATA_FEED_CHECK_NOW: "metadata_feed.check_now";
+    readonly METADATA_ITEMS_LIST: "metadata_items.list";
     readonly ROUTE_RESOLVE: "route.resolve";
     readonly HELPER_LLM_CHAT: "helper.llm_chat";
     readonly HELPER_TEXT_TO_IMAGE: "helper.text_to_image";
@@ -510,6 +512,8 @@ export interface UsecaseRow {
     coverage_reason?: string;
     detail?: string;
     enabled?: boolean;
+    /** The usecase is no longer in the logical tree; the layers keep their settings. */
+    removed?: boolean;
 }
 /** `view`: `self` (default), `zone` (administrators), `group:<id>`, `app:<app_id>`. `without_provider` (administrators): the table
  * as if that Provider were deleted or disabled. */
@@ -518,6 +522,13 @@ export interface RoutingUsecasesRequest {
     without_provider?: string;
 }
 /** `revision`: what `routing.usecase.set` of this view's layer passes. */
+/** Where the default layer (the logical tree) came from: `kind` is `preinstalled`, `publisher` or `local`; `iat` its release time. */
+export interface DefaultTreeSource {
+    kind: 'preinstalled' | 'publisher' | 'local';
+    publisher?: string;
+    layer?: string;
+    iat: number;
+}
 export interface RoutingUsecasesResponse {
     view: string;
     revision: number;
@@ -525,6 +536,7 @@ export interface RoutingUsecasesResponse {
     fallback_llm_enabled: boolean;
     can_edit: boolean;
     rows: UsecaseRow[];
+    default_tree?: DefaultTreeSource;
 }
 export type UsecaseField = 'model' | 'on_unavailable';
 /** `target`: `zone`, `user` or `group:<id>`; `locked` only for `zone`; `enabled` only for `llm.fallback` in `zone`. A stale
@@ -1214,7 +1226,6 @@ export interface ListModelsRequest {
 }
 export type ProviderCatalogRequest = EmptyRequest;
 export type ProtocolAdapterListRequest = EmptyRequest;
-export type DriverMetadataUpdateGetReq = EmptyRequest;
 export interface CancelRequest {
     task_id: string;
 }
@@ -1628,7 +1639,7 @@ export interface ProviderRulesPreviewResponse {
     resolved_model_rules: Record<string, JsonValue>;
 }
 export interface ProviderCatalogResponse {
-    catalog_revision: number;
+    generation: number;
     providers: ProviderCatalogEntry[];
 }
 export type ProtocolAdapterStatus = 'stable' | 'preview' | 'deprecated';
@@ -1988,40 +1999,27 @@ export interface RoutingUpdateResponse {
     settings_revision: number;
     routing: AiccRouteOverlay;
 }
-export interface DriverMetadataUpdateSetReq {
-    enabled: boolean;
-    source_url?: string;
-    interval_secs?: number;
-}
-export type DriverMetadataUpdateStatus = 'disabled' | 'idle' | 'updating' | 'healthy' | 'degraded' | 'error';
-export interface DriverMetadataProviderStatus {
+/** One Provider's inventory against the effective metadata `generation`. */
+export interface MetadataProviderStatus {
     provider_instance_name: string;
     metadata_applied_seq: number;
+    routable: boolean;
+    last_error?: string;
 }
-export interface DriverMetadataUpdateView {
-    enabled: boolean;
-    source_url?: string | null;
-    source_configured: boolean;
-    interval_secs: number;
-    metadata_target_seq: number;
-    providers: DriverMetadataProviderStatus[];
-    status: DriverMetadataUpdateStatus;
-    active_revision?: number | null;
-    last_attempt_at_ms?: number | null;
-    last_success_at_ms?: number | null;
-    last_error?: string | null;
-    consecutive_failures: number;
+/** `metadata_feed.status`: `feed` is the configuration subscription's status (buckyos doc/arch/config_feed.md). */
+export interface MetadataFeedStatus {
+    generation: number;
+    feed: Record<string, unknown>;
+    providers: MetadataProviderStatus[];
 }
-export interface DriverMetadataRuntimeApply {
-    ok: boolean;
-    refresh_scheduled?: boolean;
-    error?: string;
+export interface MetadataFeedCheckNowResponse {
+    report: Record<string, unknown>;
+    status: MetadataFeedStatus;
 }
-export interface DriverMetadataUpdateSetResponse {
-    ok: boolean;
-    settings_revision: number;
-    settings: DriverMetadataUpdateView;
-    runtime_apply: DriverMetadataRuntimeApply;
+/** `metadata_items.list`: each effective item with its origin, trust and shadowed candidates. */
+export interface MetadataItemsListResponse {
+    generation: number;
+    items: Record<string, unknown>[];
 }
 export declare function isAiccAiMethod(method: string): method is AiccAiMethod;
 export declare function aiccTextMessage(role: AiRole, text: string): AiMessage;
@@ -2117,8 +2115,9 @@ export declare class AiccClient {
     removeRoutingBinding(appId: string): Promise<RoutingOkResponse>;
     setUserRoutingBinding(userId: string, groupId: string): Promise<RoutingOkResponse>;
     removeUserRoutingBinding(userId: string): Promise<RoutingOkResponse>;
-    getDriverMetadataUpdate(): Promise<DriverMetadataUpdateView>;
-    setDriverMetadataUpdate(r: DriverMetadataUpdateSetReq): Promise<DriverMetadataUpdateSetResponse>;
+    metadataFeedStatus(): Promise<MetadataFeedStatus>;
+    checkMetadataFeedNow(): Promise<MetadataFeedCheckNowResponse>;
+    listMetadataItems(): Promise<MetadataItemsListResponse>;
 }
 export declare function decisionRequirements(request: Pick<DecisionEvaluateRequest, 'state' | 'questions'>): ModelRequirement;
 export declare function validateDecisionRequest(request: DecisionEvaluateRequest): void;

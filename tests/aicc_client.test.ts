@@ -208,8 +208,9 @@ describe('canonical AICC contract', () => {
       [AICC_MANAGEMENT_METHODS.PROVIDER_DELETE, () => client.deleteProvider({ provider_instance_name: 'p' })],
       [AICC_MANAGEMENT_METHODS.PROVIDER_REFRESH_MODELS, () => client.refreshProviderModels({ provider_instance_name: 'p' })],
       [AICC_MANAGEMENT_METHODS.MODELS_LIST, () => client.listModels()],
-      [AICC_MANAGEMENT_METHODS.DRIVER_METADATA_UPDATE_GET, () => client.getDriverMetadataUpdate()],
-      [AICC_MANAGEMENT_METHODS.DRIVER_METADATA_UPDATE_SET, () => client.setDriverMetadataUpdate({ enabled: true })],
+      [AICC_MANAGEMENT_METHODS.METADATA_FEED_STATUS, () => client.metadataFeedStatus()],
+      [AICC_MANAGEMENT_METHODS.METADATA_FEED_CHECK_NOW, () => client.checkMetadataFeedNow()],
+      [AICC_MANAGEMENT_METHODS.METADATA_ITEMS_LIST, () => client.listMetadataItems()],
     ]
     const draft: PolicyDraft = { subject: 'user_app:bob/writer', body: { limits: [{ period: '5h', unit: 'credit', amount: '10' }] } }
     coreAndManagementCases.push(
