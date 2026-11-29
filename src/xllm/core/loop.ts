@@ -750,6 +750,7 @@ export class LLMContext {
       const max = spec.max_repairs
       const checked = await checkReply(text, spec.schema, this.deps.outputValidator)
       if (checked.ok) {
+        this.state.output_repairs = 0
         output = { kind: 'json', content: checked.value }
       } else {
         await this.emit({ kind: 'output_parse_failed', trace_id: this.request.trace, error: checked.error })
