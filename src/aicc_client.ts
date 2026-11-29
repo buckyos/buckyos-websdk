@@ -629,6 +629,8 @@ export interface UsageGroupedRow { group: Record<string, string>; aggregate: Usa
 export interface UsageBucketedRow { bucket_start_ms: number; group?: Record<string, string>; aggregate: UsageAggregate }
 export interface QueryUsageResponse { total: UsageAggregate; grouped?: UsageGroupedRow[];
   buckets?: UsageBucketedRow[];
+  /** Execution state by usage event ID for the current page. */
+  execution_states?: Record<string, 'submitted' | 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'>;
   events?: AiccUsageEvent[]; next_cursor?: string }
 export interface AiccRouteTraceEvent { trace_id: string; tenant_id: string; caller_app_id?: string; task_id: string;
   request_model: string; selected_exact_model?: string; provider_instance_name?: string; api_type: string;

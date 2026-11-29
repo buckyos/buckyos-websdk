@@ -1863,6 +1863,8 @@ export interface QueryUsageResponse {
     total: UsageAggregate;
     grouped?: UsageGroupedRow[];
     buckets?: UsageBucketedRow[];
+    /** Execution state by usage event ID for the current page. */
+    execution_states?: Record<string, 'submitted' | 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'>;
     events?: AiccUsageEvent[];
     next_cursor?: string;
 }
