@@ -600,16 +600,34 @@ export declare class AiWorkspaceClient {
     }>;
     /** A whole-Workspace package (`.bcanvas`): `download` names it in the owner's exports bucket. */
     exportDoc(workspace_id: string, mode: 'share' | 'personal_backup', self_contained: boolean, include_notes?: boolean): Promise<Record<string, unknown>>;
-    /** Register a FileObject as a staged asset: `{ bucket_id, key }` (the uploader's binding) or `{ obj_id }`. */
+    /** Register a FileObject as a staged asset: `{ bucket_id, key }` (the uploader's binding) or `{ obj_id }`.
+     * `aspect` (`W:H`) centre-crops a picture off that ratio by more than 5%; the answer is then the crop and
+     * `original` the picture as it came. */
     assetImportObject(workspace_id: string, source: {
         bucket_id: string;
         key: string;
     } | {
         obj_id: string;
+    }, options?: {
+        aspect?: string;
     }): Promise<{
         object_id: string;
         media_type: string;
         size: number;
+        image?: {
+            width: number;
+            height: number;
+        } | undefined;
+    } & {
+        original?: {
+            object_id: string;
+            media_type: string;
+            size: number;
+            image?: {
+                width: number;
+                height: number;
+            } | undefined;
+        } | undefined;
     }>;
     controlsList(): Promise<Record<string, unknown>>;
     controlsDescribe(kind: string): Promise<Record<string, unknown>>;

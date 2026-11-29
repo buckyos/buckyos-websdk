@@ -67,6 +67,11 @@ export function normalizeError(error: unknown): ToolError {
   const message = sanitizeMessage(raw)
   const lower = message.toLowerCase()
 
+  // AICC sends every error as a detailed kRPC error: its wire `code`, not the text, says it denied the caller.
+  if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'policy_denied') {
+    return new ToolError('PERMISSION_DENIED', message, EXIT_PERMISSION)
+  }
+
   if (lower.includes('abort') || lower.includes('cancel')) {
     return new ToolError('CANCELED', 'operation canceled', EXIT_TIMEOUT)
   }

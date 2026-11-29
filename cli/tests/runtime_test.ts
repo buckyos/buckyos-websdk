@@ -106,6 +106,16 @@ Deno.test('invalid token errors are not misclassified as missing resources', () 
   assertEquals(error.exitCode, 3)
 })
 
+Deno.test('an AICC policy denial is a permission error by its wire code', () => {
+  const denied = Object.assign(new Error('RPC call error: this operation requires an administrator (policy_denied)'), {
+    code: 'policy_denied',
+    data: { code: 'policy_denied', message: 'this operation requires an administrator' },
+  })
+  const error = normalizeError(denied)
+  assertEquals(error.code, 'PERMISSION_DENIED')
+  assertEquals(error.exitCode, 4)
+})
+
 Deno.test('error normalization removes named and database credentials', () => {
   const error = normalizeError(
     new Error('RPC call error: password=hunter2 database=postgres://alice:pw@db/app'),

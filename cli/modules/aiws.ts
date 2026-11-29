@@ -791,9 +791,11 @@ const runToolCommand: CommandDefinition = {
 // here with the stage's lib/host.js: SQL by the service, AI with this session's own AICC, Zone resources with this session.
 
 const BRIDGE_PREFIX = '\x1eaiws '
+/** The run's sub-code of an AICC refusal; one this does not know is AI_UNAVAILABLE, never a used-up quota. */
 const REFUSALS: Record<string, string> = {
   quota_exhausted: 'AI_QUOTA_EXHAUSTED', credit_insufficient: 'AI_CREDIT_INSUFFICIENT', resource_not_permitted: 'AI_RESOURCE_NOT_PERMITTED',
-  attribution_unavailable: 'AI_ATTRIBUTION_UNAVAILABLE', credentials: 'AI_UNAVAILABLE',
+  attribution_unavailable: 'AI_ATTRIBUTION_UNAVAILABLE', no_candidate_model: 'AI_NO_CANDIDATE_MODEL', unsupported_operation: 'AI_UNSUPPORTED_OPERATION',
+  policy_denied: 'AI_POLICY_DENIED', credentials: 'AI_UNAVAILABLE',
 }
 
 interface MacroRun { source: string; results: unknown; log: string; code: number }
@@ -802,7 +804,7 @@ interface MacroRun { source: string; results: unknown; log: string; code: number
 function refusalOf(error: unknown): unknown {
   if (error instanceof LLMComputeException && error.error.kind === 'provider' && typeof error.error.failure === 'object' && 'refused' in error.error.failure) {
     const e = new Error(error.message) as Error & { code?: string }
-    e.code = REFUSALS[error.error.failure.refused.code] ?? 'AI_QUOTA_EXHAUSTED'
+    e.code = REFUSALS[error.error.failure.refused.code] ?? 'AI_UNAVAILABLE'
     return e
   }
   return error
@@ -880,7 +882,9 @@ async function execMacro(ctx: CommandContext, input: Record<string, unknown>): P
     },
     aicc: sessionAicc(ctx),
     task: (id: string) => ctx.clients.call('task-manager', 'get_task', { task_id: id }, rpcOptions(ctx)),
-    importAsset: (objId: string) => aiws(ctx, 'asset.import_object', { workspace_id: ids.workspace_id, obj_id: objId }),
+    // a generated picture off the shape it was asked in comes back as its centred crop (`original` names it as it came)
+    importAsset: (objId: string, options?: { aspect?: string }) =>
+      aiws(ctx, 'asset.import_object', { workspace_id: ids.workspace_id, obj_id: objId, ...(options?.aspect ? { aspect: options.aspect } : {}) }),
     zoneHosts: [zoneHost], zoneOrigin: origin, budget, manifest,
   })
   await host.remove(`${dir}/output/.aiws/results.json`).catch(() => undefined)

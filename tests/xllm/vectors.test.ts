@@ -9,7 +9,7 @@ import { buildCmdManualSystemText, buildRulesSystemText, buildRuntimeProtocolFor
 import { TemplateEnv, assemblePrompt } from '../../src/xllm/core/prompt'
 import { mergeConfigLayers, parseLlmContextJson } from '../../src/xllm/core/config'
 import { selectPromptGroup } from '../../src/xllm/core/prepare'
-import { assembleHostedSystem, checkHostedLoop, outcomeRunStatus } from '../../src/xllm/core/run'
+import { assembleHostedSystem, checkHostedLoop, classifyError, outcomeRunStatus } from '../../src/xllm/core/run'
 import { XllmError, LLMComputeException } from '../../src/xllm/core/errors'
 import { XllmActionParser } from '../../src/xllm/core/action_parser'
 import { LLMContext, stateFromRequest } from '../../src/xllm/core/loop'
@@ -28,7 +28,7 @@ import { MemoryHintLedger, HINT_NS_DEDUP, HINT_NS_ONCE, applyHints } from '../..
 import { envelopeObservation } from '../../src/xllm/runtime/site_manager'
 import { asToolResult } from '../../src/xllm/runtime/tool_result'
 import { followupGeneralHint, taskStateObservation } from '../../src/xllm/runtime/task_model'
-import type { AiMessage, AiResponse, JsonValue, LLMContextOutcome, LlmInferenceRequest } from '../../src/xllm/core/types'
+import type { AiMessage, AiResponse, JsonValue, LLMComputeError, LLMContextOutcome, LlmInferenceRequest } from '../../src/xllm/core/types'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const dir = process.env.XLLM_VECTORS_DIR ?? path.join(__dirname, '../../../buckyos/src/frame/llm_context/tests/vectors')
@@ -295,6 +295,7 @@ describe('vectors: provider_errors', () => {
     t(c.name, async () => {
       const input = c.input
       let failure: unknown
+      let computeError: LLMComputeError | undefined
       if (input.kind === 'rpc_detailed' || input.kind === 'rpc_reason' || input.kind === 'rpc_http_status') {
         const err: any = new Error(input.message ?? `RPC call error: ${input.status}`)
         if (input.kind === 'rpc_detailed') {
@@ -305,6 +306,7 @@ describe('vectors: provider_errors', () => {
           err.data = { status: input.status }
         }
         const e = providerErrorFromRpc('aicc call failed', err).error
+        computeError = e
         failure = e.kind === 'provider' ? e.failure : e.kind
       } else if (input.kind === 'aicc_response') {
         const client = new AiccLlmClient({ helperLlmChat: async () => input.response, chatCompletionsCreate: async () => input.response } as never)
@@ -314,6 +316,7 @@ describe('vectors: provider_errors', () => {
           failure = undefined
         } catch (e) {
           const err = (e as LLMComputeException).error
+          computeError = err
           failure = err.kind === 'provider' ? err.failure : err.kind
         }
         if (c.expect.ok) {
@@ -322,8 +325,15 @@ describe('vectors: provider_errors', () => {
         }
       } else if (input.kind === 'openai_http') {
         failure = openaiHttpFailure(input.status, input.body)
+        computeError = { kind: 'provider', failure: failure as any, message: `openai http ${input.status}` }
       } else {
         throw new Error(`unknown input ${input.kind}`)
+      }
+      if (c.expect.record) {
+        // A refusal also fixes the run error record hosts show (kind and recovery condition).
+        const { kind, recoverable, condition } = classifyError(computeError!)
+        same({ failure, record: { kind, recoverable, condition: condition ?? null } }, c.expect)
+        return
       }
       same({ failure }, c.expect)
     })

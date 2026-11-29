@@ -3,9 +3,11 @@
 // never touches it.
 //
 // Error table (same order as Rust `aicc_provider_failure` /
-// `provider_error_from_rpc`, no matching on message text):
+// `provider_error_from_rpc`, no matching on message text). Every AICC error
+// arrives as a detailed kRPC error (`code` + the `AiccError` as `data`):
 //   quota_exhausted / credit_insufficient / resource_not_permitted /
-//     attribution_unavailable              → refused { code }
+//     attribution_unavailable / no_candidate_model /
+//     unsupported_operation / policy_denied → refused { code }
 //   quota_unavailable                       → transient
 //   context_length_exceeded, http_status 413 → context_limit
 //   timeout, retriable                      → transient
@@ -18,6 +20,7 @@ import type {
   AiccClient, AiccError, AiToolSpec, HelperModelRequirement, LlmChatHelperRequest, LlmChatInvokeRequest,
   LlmChatInvokeResponse, LlmResponseFormat, ModelDisable,
 } from '../../aicc_client'
+import { aiccErrorOf } from '../../aicc_client'
 import { RPC_HTTP_ERROR_CODE, RPC_TRANSPORT_ERROR_CODE } from '../../krpc_client'
 import type { RPCError } from '../../krpc_client'
 import type { AiResponse, JsonValue, LlmClient, LlmInferenceRequest, ProviderFailure } from '../core/types'
@@ -29,10 +32,18 @@ export const REFUSED_QUOTA_EXHAUSTED = 'quota_exhausted'
 export const REFUSED_CREDIT_INSUFFICIENT = 'credit_insufficient'
 export const REFUSED_RESOURCE_NOT_PERMITTED = 'resource_not_permitted'
 export const REFUSED_ATTRIBUTION_UNAVAILABLE = 'attribution_unavailable'
+/** No configured model can serve the request (Provider model inventory, required capabilities); AICC never switches models itself. */
+export const REFUSED_NO_CANDIDATE_MODEL = 'no_candidate_model'
+/** The model does not support the requested operation or parameters. */
+export const REFUSED_UNSUPPORTED_OPERATION = 'unsupported_operation'
+/** AICC denied the caller under its access rules (RBAC, API token, identity). */
+export const REFUSED_POLICY_DENIED = 'policy_denied'
 /** The service refused the caller's credentials: sign in again, then resume. */
 export const REFUSED_CREDENTIALS = 'credentials'
 
-const REFUSAL_CODES = [REFUSED_QUOTA_EXHAUSTED, REFUSED_CREDIT_INSUFFICIENT, REFUSED_RESOURCE_NOT_PERMITTED, REFUSED_ATTRIBUTION_UNAVAILABLE]
+/** AICC refusals: retrying as is cannot succeed, even when marked `retriable` (Rust `aicc_refusal`). */
+const REFUSAL_CODES = [REFUSED_QUOTA_EXHAUSTED, REFUSED_CREDIT_INSUFFICIENT, REFUSED_RESOURCE_NOT_PERMITTED, REFUSED_ATTRIBUTION_UNAVAILABLE,
+  REFUSED_NO_CANDIDATE_MODEL, REFUSED_UNSUPPORTED_OPERATION, REFUSED_POLICY_DENIED]
 
 /** `force_json` without a schema: any JSON object (a bare `{"type":"object"}` gets `{}` from Gemini). */
 export function anyJsonObjectSchema(): JsonValue {
@@ -64,7 +75,8 @@ export function providerErrorFromRpc(context: string, err: unknown): LLMComputeE
   if (typeof code !== 'string' || !code) return providerError('unknown', text)
   const rawData = (err as Partial<RPCError>).data
   const data = isObject(rawData) ? rawData : undefined
-  const fromAicc = aiccProviderFailure({ ...(data as Partial<AiccError> | undefined), code: code as AiccError['code'] })
+  const aicc = aiccErrorOf(err)
+  const fromAicc = aicc && aiccProviderFailure(aicc)
   if (fromAicc) return providerError(fromAicc, text)
   if (code === RPC_HTTP_ERROR_CODE) {
     const status = typeof data?.status === 'number' ? data.status : undefined

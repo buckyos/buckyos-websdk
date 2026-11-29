@@ -7,12 +7,14 @@ import {
   AICC_MANAGEMENT_METHODS,
   AICC_POLICY_METHODS,
   AICC_ROUTING_METHODS,
+  aiccErrorOf,
   aiccRefusalOf,
   AICC_METHODS,
   AiccError,
   AiccClient,
   AiccRouteOverlay,
   AiccRouteTraceEvent,
+  AiUsage,
   ApiType,
   Capability,
   InferenceResponse,
@@ -275,6 +277,52 @@ describe('canonical AICC contract', () => {
     expect(aiccRefusalOf(new Error('quota_exhausted'))).toBeUndefined()
   })
 
+  it('reads every AICC error by its wire code and data, never by its text', async () => {
+    // What AICC sends for every error (Rust `AiccError::to_krpc_error`): text, `code` and the whole error as `data`.
+    const failing = (data: Record<string, unknown>) => new AiccClient(new kRPCClient('/kapi/aicc/', null, 1, {
+      fetcher: jest.fn(async () => new Response(JSON.stringify({
+        error: `${data.message} (${data.code})`, code: data.code, data, sys: [1],
+      }))),
+    }))
+    const rejected = (data: Record<string, unknown>) =>
+      failing(data).chatCompletionsCreate({ exact_model: 'm@p', messages: [] }).catch((e: unknown) => e)
+
+    const unsupported = await rejected({ code: 'unsupported_operation', message: 'seed is not supported', retriable: false })
+    expect(aiccErrorOf(unsupported)).toEqual({ code: 'unsupported_operation', message: 'seed is not supported', retriable: false })
+    // Not a user policy refusal.
+    expect(aiccRefusalOf(unsupported)).toBeUndefined()
+
+    const conflict = await rejected({ code: 'settings_revision_conflict', message: 'settings revision conflict',
+      details: { expected_revision: 12, actual_revision: 13 } })
+    const conflictError: AiccError | undefined = aiccErrorOf(conflict)
+    expect(conflictError?.code).toBe('settings_revision_conflict')
+    expect(conflictError?.details).toEqual({ expected_revision: 12, actual_revision: 13 })
+
+    const retriable = await rejected({ code: 'provider_error', message: 'rate limited', provider_code: 'openai/429', retriable: true })
+    expect(aiccErrorOf(retriable)).toMatchObject({ code: 'provider_error', provider_code: 'openai/429', retriable: true })
+
+    // Transport errors and text are not AICC errors.
+    expect(aiccErrorOf(Object.assign(new Error('RPC call error: 413'), { code: 'http_error', data: { status: 413 } }))).toBeUndefined()
+    expect(aiccErrorOf(new Error('Failed due to reason: {"code":"timeout","message":"slow"}'))).toBeUndefined()
+    expect(aiccErrorOf({ code: 'timeout', data: { code: 'provider_error', message: 'x' } })).toBeUndefined()
+  })
+
+  it('sends image-to-image tuning options and leaves size spelling to the server', async () => {
+    const fetcher = echoingFetcher({ task_id: 't', status: 'succeeded' })
+    const client = new AiccClient(new kRPCClient('/kapi/aicc/', null, 1, { fetcher }))
+    const ref: ResourceRef = { kind: 'url', url: 'https://example.test/source.png' }
+    const options = { negative_prompt: 'watermark', aspect_ratio: '32:18', quality: 'high', seed: 7, strength: 0.4,
+      output: { size: '1600*900' } }
+    await client.imageToImage({ exact_model: 'm@p', images: [ref], prompt: 'edit', ...options })
+    expect(sent(fetcher).params).toMatchObject(options)
+    // The SDK does not check sizes; only the server's contract entry does (doc/aicc/aicc_api设计.md).
+    await client.imagesGenerate({ exact_model: 'm@p', prompt: 'cat', size: '2k', aspect_ratio: '16:9' })
+    expect(lastSent(fetcher).params).toMatchObject({ size: '2k', aspect_ratio: '16:9' })
+    // Image-to-image has no top-level size.
+    expect(() => client.imageToImage({ exact_model: 'm@p', images: [ref], prompt: 'edit', size: '2K' } as never))
+      .toThrow('unknown field')
+  })
+
   it('rejects unknown fields and invalid exact/logical model names before dispatch', async () => {
     const fetcher = jest.fn()
     const client = new AiccClient(new kRPCClient('/kapi/aicc/', null, 1, { fetcher }))
@@ -330,6 +378,22 @@ describe('canonical AICC contract', () => {
     for (const value of [resource, money, query, overlay, route, inference, error, provider, catalogEntry, trace]) {
       expect(JSON.parse(JSON.stringify(value))).toEqual(value)
     }
+  })
+
+  it('types every usage dimension of Rust AiUsage', () => {
+    // Every field of Rust `buckyos_api::AiUsage`.
+    const usage: Required<AiUsage> = {
+      input_tokens: 120, output_tokens: 30, total_tokens: 150,
+      cache_read_input_tokens: 20, cache_write_input_tokens: 10, cache_write_1h_input_tokens: 4, reasoning_tokens: 8,
+      audio_input_tokens: 5, image_input_tokens: 6, video_input_tokens: 7,
+      audio_output_tokens: 1, image_output_tokens: 2, video_output_tokens: 3,
+      image_units: 1, audio_seconds: 6.95, video_seconds: 5, reference_images: 2, request_units: 1,
+      characters: 42, compute_seconds: 3.42, megapixels: 2.07, reported_cost: 0.04,
+      cost: { amount: 0.04, currency: 'USD' },
+    }
+    expect(Object.keys(usage)).toHaveLength(23)
+    const inference: InferenceResponse = { task_id: 'task-1', status: 'succeeded', usage }
+    expect(JSON.parse(JSON.stringify(inference))).toEqual(inference)
   })
 
   it('does not expose removed aliases in runtime exports', async () => {

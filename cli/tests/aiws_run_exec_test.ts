@@ -158,3 +158,54 @@ Deno.exit(0)
     await Deno.remove(root, { recursive: true })
   }
 })
+
+Deno.test('run-exec gives host.js the import of a picture in its asked shape, and AICC refusals as the run\'s sub-codes', async () => {
+  const root = await Deno.makeTempDir({ prefix: 'aiws-run-exec-shape-' })
+  const dir = `${root}/work`
+  await Deno.mkdir(`${dir}/lib`, { recursive: true })
+  await Deno.mkdir(`${dir}/program`, { recursive: true })
+  await Deno.writeTextFile(`${dir}/program/main.js`, 'export default async function main() {}')
+  await Deno.writeTextFile(`${dir}/lib/stage.json`, JSON.stringify({ budget: { program_timeout_secs: 30 }, manifest: null }))
+  await Deno.writeTextFile(`${dir}/lib/host.js`, `export function createBridgeHost(o) { return { handle: async () => {
+    const shaped = await o.importAsset('cyfile:aa', { aspect: '2:3' })
+    const plain = await o.importAsset('cyfile:bb')
+    const refused = []
+    for (const code of ['no_candidate_model', 'unsupported_operation', 'policy_denied', 'quota_exhausted']) {
+      try { await o.aicc('image.img2img', { code }) } catch (e) { refused.push(e.code ?? null) }
+    }
+    return { shaped, plain, refused }
+  } } }`)
+  await Deno.writeTextFile(`${dir}/lib/run.js`, `
+const enc = new TextEncoder()
+Deno.stdout.writeSync(enc.encode('\\x1eaiws ' + JSON.stringify({ id: 1, op: 'ai.image', req: {} }) + '\\n'))
+const reader = Deno.stdin.readable.getReader()
+let text = ''
+while (!text.includes('\\n')) { const { value, done } = await reader.read(); if (done) break; text += new TextDecoder().decode(value) }
+Deno.mkdirSync('output/.aiws', { recursive: true })
+Deno.writeTextFileSync('output/.aiws/results.json', JSON.stringify({ answer: JSON.parse(text.trim()), declare: {}, ai: null, error: null }))
+Deno.exit(0)
+`)
+  const imports: Record<string, unknown>[] = []
+  const clients = {
+    call: (service: string, method: string, params: Record<string, unknown>) => {
+      if (service === 'aicc') {
+        // a detailed kRPC error: AICC's code, its `AiccError` as data
+        return Promise.reject(Object.assign(new Error(`${params.code}: refused`), { code: params.code, data: { code: params.code, message: 'refused' } }))
+      }
+      imports.push(params)
+      return Promise.resolve({ ok: true, object_id: params.obj_id, media_type: 'image/png', size: 1 })
+    },
+  } as unknown as ServiceClientRegistry
+  try {
+    const command = createRegistry().get('aiws', 'run-exec')
+    const ctx = createMockCommandContext({ command, config: testConfig(), configStore: new ConfigStore('/tmp/buckyos-tool-aiws-test'), clients, traceId: 'aiws-test' })
+    ctx.cwd = root
+    const out = await command.handler(ctx, { workspace_id: 'ws_a', run_id: 'run_1', attempt: 1, dir: 'work' }) as Record<string, unknown>
+    assertEquals(out.exit_code, 0, JSON.stringify(out))
+    const results = JSON.parse(await Deno.readTextFile(`${dir}/output/.aiws/results.json`))
+    assertEquals(imports, [{ workspace_id: 'ws_a', obj_id: 'cyfile:aa', aspect: '2:3' }, { workspace_id: 'ws_a', obj_id: 'cyfile:bb' }])
+    assertEquals(results.answer.body.refused, ['AI_NO_CANDIDATE_MODEL', 'AI_UNSUPPORTED_OPERATION', 'AI_POLICY_DENIED', 'AI_QUOTA_EXHAUSTED'])
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})

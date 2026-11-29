@@ -63,6 +63,9 @@ const REFUSED_QUOTA_EXHAUSTED = 'quota_exhausted'
 const REFUSED_CREDIT_INSUFFICIENT = 'credit_insufficient'
 const REFUSED_RESOURCE_NOT_PERMITTED = 'resource_not_permitted'
 const REFUSED_ATTRIBUTION_UNAVAILABLE = 'attribution_unavailable'
+const REFUSED_NO_CANDIDATE_MODEL = 'no_candidate_model'
+const REFUSED_UNSUPPORTED_OPERATION = 'unsupported_operation'
+const REFUSED_POLICY_DENIED = 'policy_denied'
 
 export const HOST_PROMPT_SECTIONS_ALL: HostPromptSections = { capabilities: true, cmd_manual: true, runtime_protocol: true }
 export const HOST_PROMPT_SECTIONS_NONE: HostPromptSections = { capabilities: false, cmd_manual: false, runtime_protocol: false }
@@ -1039,6 +1042,12 @@ export function classifyError(err: LLMComputeError): RunErrorRecord {
           ? "the user's AI Credit balance is used up; ask an administrator to recharge it, or use a free model; do not retry right away"
         : code === REFUSED_RESOURCE_NOT_PERMITTED ? 'the model is not permitted to this user; choose a permitted model or ask an administrator'
           : code === REFUSED_ATTRIBUTION_UNAVAILABLE ? 'the user whose AI resources this run uses cannot be determined'
+          : code === REFUSED_NO_CANDIDATE_MODEL
+            ? 'no configured model can serve this request; check the Provider model inventory and the capabilities the request requires'
+          : code === REFUSED_UNSUPPORTED_OPERATION
+            ? 'the model does not support the requested operation or parameters; change the parameters, or explicitly choose another model'
+          : code === REFUSED_POLICY_DENIED
+            ? "the AI service denied this caller; check the caller's permission or API token, or ask an administrator"
             : 'the AI service refused this call under its policy; do not retry right away'
       return rec(false, code, condition)
     }

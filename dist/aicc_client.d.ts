@@ -252,14 +252,33 @@ export interface LlmResponseFormat {
     type: 'text' | 'json_schema';
     json_schema?: LlmJsonSchema;
 }
+/** Usage of one call (Rust `AiUsage`); a dimension the Provider did not report is absent. `reported_cost` is the
+ * amount the Provider itself reported, in the currency its Provider metadata declares; `cost` is the Provider cost
+ * AICC settled the call at. Credit is charged from these (doc/aicc/aicc_user_policy.md). */
 export interface AiUsage {
     input_tokens?: number;
     output_tokens?: number;
     total_tokens?: number;
-    request_units?: number;
+    cache_read_input_tokens?: number;
+    cache_write_input_tokens?: number;
+    cache_write_1h_input_tokens?: number;
+    reasoning_tokens?: number;
+    audio_input_tokens?: number;
+    image_input_tokens?: number;
+    video_input_tokens?: number;
+    audio_output_tokens?: number;
+    image_output_tokens?: number;
+    video_output_tokens?: number;
+    image_units?: number;
+    audio_seconds?: number;
     video_seconds?: number;
     reference_images?: number;
+    request_units?: number;
+    characters?: number;
+    compute_seconds?: number;
+    megapixels?: number;
     reported_cost?: number;
+    cost?: AiCost;
 }
 export interface Money {
     amount: number;
@@ -272,7 +291,9 @@ export interface AiArtifact {
     mime?: string;
     metadata?: JsonValue;
 }
-export type AiccErrorCode = 'invalid_request' | 'invalid_method' | 'schema_validation_failed' | 'invalid_model_name' | 'resource_invalid' | 'no_provider_available' | 'no_candidate_model' | 'provider_start_failed' | 'provider_error' | 'unsupported_execution_mode' | 'timeout' | 'budget_exceeded' | 'policy_denied' | 'idempotency_conflict' | 'settings_revision_conflict' | 'cancelled' | 'internal_error' | 
+export type AiccErrorCode = 'invalid_request' | 'invalid_method' | 'schema_validation_failed' | 'invalid_model_name' | 'resource_invalid' | 'no_provider_available' | 'no_candidate_model' | 'provider_start_failed' | 'provider_error' | 
+/** The model does not support the requested operation or parameters: change them, or choose another model explicitly. */
+'unsupported_operation' | 'unsupported_execution_mode' | 'timeout' | 'budget_exceeded' | 'policy_denied' | 'idempotency_conflict' | 'settings_revision_conflict' | 'cancelled' | 'internal_error' | 
 /** A time window limit that applies to the call is used up (`details`: QuotaDenialDetails). */
 'quota_exhausted' | 
 /** The model is priced for the caller and their AI Credit balance is not above zero
@@ -294,9 +315,14 @@ export interface AiccError {
     retriable?: boolean;
     details?: JsonValue;
 }
-/** User policy refusals: they reach the client as a detailed kRPC error. */
+/** User policy refusals (doc/aicc/aicc_user_policy.md §6). */
 export declare const AICC_POLICY_REFUSAL_CODES: readonly AiccErrorCode[];
-/** The AICC error of a refused call (its `code` and `details`), read from the structured kRPC error. */
+/** The AICC error of a failed AICC call. Every AICC error reaches the client as a detailed kRPC error: the wire
+ * `code` beside the text and the whole `AiccError` as `data` (Rust `AiccError::to_krpc_error`); the text is never
+ * parsed, and a detailed error of the transport (`http_error`, `transport`) is not an AICC error. Read without
+ * `instanceof`: the error may come from another bundle of this SDK. */
+export declare function aiccErrorOf(error: unknown): AiccError | undefined;
+/** The AICC error of a call refused under the user's AI policy (its `code` and `details`). */
 export declare function aiccRefusalOf(error: unknown): AiccError | undefined;
 export interface SettingsRevisionConflictDetails {
     expected_revision: number;
@@ -803,9 +829,14 @@ export interface RerankRequest extends InferenceRequest {
 export interface RerankResponse extends InferenceResponse {
     results?: RerankResult[];
 }
+/** Image-to-image takes its size in `output.size`; text-to-image takes a top-level `size`. AICC normalizes the spelling. */
 export interface ImageToImageRequest extends InferenceRequest {
     images: ResourceRef[];
     prompt: string;
+    negative_prompt?: string;
+    aspect_ratio?: string;
+    quality?: string;
+    seed?: number;
     strength?: number;
     output?: AiOutputOptions;
 }
@@ -1805,17 +1836,29 @@ export interface UsageQueryFilters {
 }
 /** `user_group` counts an event once per `type:*` / `group:*` subject (administrators only). */
 export type UsageQueryGroup = 'provider_model' | 'provider_instance_name' | 'request_model' | 'method' | 'capability' | 'caller_app_id' | 'user_id' | 'tenant_id' | 'user_group';
+/**
+ * `summary` / `events` / `summary_and_events` always compute `total` (plus `grouped` / `buckets` when asked);
+ * `page` returns only the event page and `total_count`, `groups` only one page of `grouped` (requires `group_by`).
+ * Neither of the last two takes a `time_bucket`.
+ */
+export type UsageQueryOutputMode = 'summary' | 'events' | 'summary_and_events' | 'page' | 'groups';
 export interface QueryUsageRequest {
     time_range: UsageQueryTimeRange;
     filters?: UsageQueryFilters;
     group_by?: UsageQueryGroup[];
+    /** Page size of `grouped` (default and maximum 1000), largest total tokens first, then requests, then the group values. */
+    group_limit?: number;
+    /** The previous page's `next_group_offset`. */
+    group_offset?: number;
     time_bucket?: 'five_minutes' | 'hour' | 'day';
-    output_mode?: 'summary' | 'events' | 'summary_and_events';
+    output_mode?: UsageQueryOutputMode;
     limit?: number;
     cursor?: string;
     /** Admins only: every user of the Zone instead of the caller alone. */
     zone_wide?: boolean;
 }
+/** Metered `AiUsage` fields summed by `UsageAggregate.dimensions`. */
+export type UsageDimension = 'cache_read_input_tokens' | 'cache_write_input_tokens' | 'cache_write_1h_input_tokens' | 'reasoning_tokens' | 'audio_input_tokens' | 'audio_output_tokens' | 'image_input_tokens' | 'image_output_tokens' | 'video_input_tokens' | 'video_output_tokens' | 'image_units' | 'reference_images' | 'characters' | 'audio_seconds' | 'video_seconds' | 'compute_seconds' | 'megapixels';
 export interface UsageAggregate {
     total_requests: number;
     input_tokens: number;
@@ -1827,6 +1870,8 @@ export interface UsageAggregate {
     /** Credit charged (decimal string); `credit_complete` is false when a charge is `unpriced` or `unknown_usage`. */
     credit_total: string;
     credit_complete: boolean;
+    /** Sums over the events that reported each field; a field no event reported is absent. */
+    dimensions?: Partial<Record<UsageDimension, number>>;
 }
 export interface AiccUsageEvent {
     event_id: string;
@@ -1866,8 +1911,13 @@ export interface UsageBucketedRow {
     aggregate: UsageAggregate;
 }
 export interface QueryUsageResponse {
-    total: UsageAggregate;
+    /** Absent in the `page` and `groups` modes. */
+    total?: UsageAggregate;
     grouped?: UsageGroupedRow[];
+    /** Offset of the next page of `grouped`, when more groups remain. */
+    next_group_offset?: number;
+    /** Events matching the filters, in the modes that return events. */
+    total_count?: number;
     buckets?: UsageBucketedRow[];
     /** Execution state by usage event ID for the current page. */
     execution_states?: Record<string, 'submitted' | 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'>;

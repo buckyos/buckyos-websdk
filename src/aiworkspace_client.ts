@@ -552,9 +552,12 @@ export class AiWorkspaceClient {
   }
 
   // ---- assets
-  /** Register a FileObject as a staged asset: `{ bucket_id, key }` (the uploader's binding) or `{ obj_id }`. */
-  assetImportObject(workspace_id: string, source: { bucket_id: string; key: string } | { obj_id: string }) {
-    return this.call<{ object_id: string; media_type: string; size: number }>('asset.import_object', { workspace_id, ...source })
+  /** Register a FileObject as a staged asset: `{ bucket_id, key }` (the uploader's binding) or `{ obj_id }`.
+   * `aspect` (`W:H`) centre-crops a picture off that ratio by more than 5%; the answer is then the crop and
+   * `original` the picture as it came. */
+  assetImportObject(workspace_id: string, source: { bucket_id: string; key: string } | { obj_id: string }, options: { aspect?: string } = {}) {
+    type Staged = { object_id: string; media_type: string; size: number; image?: { width: number; height: number } }
+    return this.call<Staged & { original?: Staged }>('asset.import_object', { workspace_id, ...source, ...(options.aspect ? { aspect: options.aspect } : {}) })
   }
 
   // ---- Block-controls (code-registered layouts such as the mind map)

@@ -1,4 +1,4 @@
-import { n as canonicalJson, r as rustTrim, o as jsonEqual, L as LLMComputeException, i as isObject, m as cloneJson, t as textMessage, q as nowMs, u as textContent, c as computeErrorMessage, v as validateResponse, w as toolCalls, a as asComputeError, x as toolObservationMessage, y as mergeUsage, l as llmCorrectable, f as rustTrimEnd, X as XllmError, z as rustTextContent, B as compareCodePoints, s as serdeJson, C as charOffset, D as collapseWhitespace, d as charCount, e as errorSource, E as addRecordUsage, F as refusedCode } from "./aicc-286ba457.mjs";
+import { n as canonicalJson, r as rustTrim, o as jsonEqual, L as LLMComputeException, i as isObject, m as cloneJson, t as textMessage, q as nowMs, u as textContent, c as computeErrorMessage, v as validateResponse, w as toolCalls, a as asComputeError, x as toolObservationMessage, y as mergeUsage, l as llmCorrectable, f as rustTrimEnd, X as XllmError, z as rustTextContent, B as compareCodePoints, s as serdeJson, C as charOffset, D as collapseWhitespace, d as charCount, e as errorSource, E as addRecordUsage, F as refusedCode } from "./aicc-4ac26e61.mjs";
 function utf8Length(s) {
   let n = 0;
   for (let i = 0; i < s.length; i++) {
@@ -5148,6 +5148,9 @@ const REFUSED_QUOTA_EXHAUSTED = "quota_exhausted";
 const REFUSED_CREDIT_INSUFFICIENT = "credit_insufficient";
 const REFUSED_RESOURCE_NOT_PERMITTED = "resource_not_permitted";
 const REFUSED_ATTRIBUTION_UNAVAILABLE = "attribution_unavailable";
+const REFUSED_NO_CANDIDATE_MODEL = "no_candidate_model";
+const REFUSED_UNSUPPORTED_OPERATION = "unsupported_operation";
+const REFUSED_POLICY_DENIED = "policy_denied";
 const HOST_PROMPT_SECTIONS_ALL = { capabilities: true, cmd_manual: true, runtime_protocol: true };
 const HOST_PROMPT_SECTIONS_NONE = { capabilities: false, cmd_manual: false, runtime_protocol: false };
 function sectionsOf(deps) {
@@ -6101,7 +6104,7 @@ function classifyError(err) {
       const code = refusedCode(f);
       if (code === REFUSED_CREDENTIALS)
         return rec(true, REFUSED_CREDENTIALS, "fix the credential referenced by the current identity, then resume");
-      const condition = code === REFUSED_QUOTA_EXHAUSTED ? "an AI usage limit of this user is used up; wait for its window to reset or ask an administrator; do not retry right away" : code === REFUSED_CREDIT_INSUFFICIENT ? "the user's AI Credit balance is used up; ask an administrator to recharge it, or use a free model; do not retry right away" : code === REFUSED_RESOURCE_NOT_PERMITTED ? "the model is not permitted to this user; choose a permitted model or ask an administrator" : code === REFUSED_ATTRIBUTION_UNAVAILABLE ? "the user whose AI resources this run uses cannot be determined" : "the AI service refused this call under its policy; do not retry right away";
+      const condition = code === REFUSED_QUOTA_EXHAUSTED ? "an AI usage limit of this user is used up; wait for its window to reset or ask an administrator; do not retry right away" : code === REFUSED_CREDIT_INSUFFICIENT ? "the user's AI Credit balance is used up; ask an administrator to recharge it, or use a free model; do not retry right away" : code === REFUSED_RESOURCE_NOT_PERMITTED ? "the model is not permitted to this user; choose a permitted model or ask an administrator" : code === REFUSED_ATTRIBUTION_UNAVAILABLE ? "the user whose AI resources this run uses cannot be determined" : code === REFUSED_NO_CANDIDATE_MODEL ? "no configured model can serve this request; check the Provider model inventory and the capabilities the request requires" : code === REFUSED_UNSUPPORTED_OPERATION ? "the model does not support the requested operation or parameters; change the parameters, or explicitly choose another model" : code === REFUSED_POLICY_DENIED ? "the AI service denied this caller; check the caller's permission or API token, or ask an administrator" : "the AI service refused this call under its policy; do not retry right away";
       return rec(false, code, condition);
     }
     case "checkpoint":
@@ -6499,4 +6502,4 @@ export {
   assemblePrompt as y,
   RUNTIME_PROTOCOL_VERSION as z
 };
-//# sourceMappingURL=site_manager-87a1fc7e.mjs.map
+//# sourceMappingURL=site_manager-f98e5a60.mjs.map

@@ -60,6 +60,9 @@ function normalizeError(error) {
   const raw = error instanceof Error ? error.message : String(error);
   const message2 = sanitizeMessage(raw);
   const lower = message2.toLowerCase();
+  if (typeof error === "object" && error !== null && error.code === "policy_denied") {
+    return new ToolError("PERMISSION_DENIED", message2, EXIT_PERMISSION);
+  }
   if (lower.includes("abort") || lower.includes("cancel")) {
     return new ToolError("CANCELED", "operation canceled", EXIT_TIMEOUT);
   }
@@ -15142,12 +15145,15 @@ const REFUSALS = {
   credit_insufficient: "AI_CREDIT_INSUFFICIENT",
   resource_not_permitted: "AI_RESOURCE_NOT_PERMITTED",
   attribution_unavailable: "AI_ATTRIBUTION_UNAVAILABLE",
+  no_candidate_model: "AI_NO_CANDIDATE_MODEL",
+  unsupported_operation: "AI_UNSUPPORTED_OPERATION",
+  policy_denied: "AI_POLICY_DENIED",
   credentials: "AI_UNAVAILABLE"
 };
 function refusalOf(error) {
   if (error instanceof LLMComputeException && error.error.kind === "provider" && typeof error.error.failure === "object" && "refused" in error.error.failure) {
     const e = new Error(error.message);
-    e.code = REFUSALS[error.error.failure.refused.code] ?? "AI_QUOTA_EXHAUSTED";
+    e.code = REFUSALS[error.error.failure.refused.code] ?? "AI_UNAVAILABLE";
     return e;
   }
   return error;
@@ -15237,7 +15243,8 @@ async function execMacro(ctx, input) {
     },
     aicc: sessionAicc(ctx),
     task: (id) => ctx.clients.call("task-manager", "get_task", { task_id: id }, rpcOptions$2(ctx)),
-    importAsset: (objId) => aiws(ctx, "asset.import_object", { workspace_id: ids2.workspace_id, obj_id: objId }),
+    // a generated picture off the shape it was asked in comes back as its centred crop (`original` names it as it came)
+    importAsset: (objId, options) => aiws(ctx, "asset.import_object", { workspace_id: ids2.workspace_id, obj_id: objId, ...options?.aspect ? { aspect: options.aspect } : {} }),
     zoneHosts: [zoneHost],
     zoneOrigin: origin,
     budget,

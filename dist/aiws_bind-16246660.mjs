@@ -204,9 +204,11 @@ class AiWorkspaceClient {
     return this.call("doc.export", { workspace_id, mode, self_contained, ...include_notes === void 0 ? {} : { include_notes } });
   }
   // ---- assets
-  /** Register a FileObject as a staged asset: `{ bucket_id, key }` (the uploader's binding) or `{ obj_id }`. */
-  assetImportObject(workspace_id, source) {
-    return this.call("asset.import_object", { workspace_id, ...source });
+  /** Register a FileObject as a staged asset: `{ bucket_id, key }` (the uploader's binding) or `{ obj_id }`.
+   * `aspect` (`W:H`) centre-crops a picture off that ratio by more than 5%; the answer is then the crop and
+   * `original` the picture as it came. */
+  assetImportObject(workspace_id, source, options = {}) {
+    return this.call("asset.import_object", { workspace_id, ...source, ...options.aspect ? { aspect: options.aspect } : {} });
   }
   // ---- Block-controls (code-registered layouts such as the mind map)
   controlsList() {
@@ -2800,4 +2802,4 @@ export {
   ymdOf as y,
   zonedParts as z
 };
-//# sourceMappingURL=aiws_bind-b851d4db.mjs.map
+//# sourceMappingURL=aiws_bind-16246660.mjs.map

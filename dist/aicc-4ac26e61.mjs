@@ -1,4 +1,4 @@
-import { a as RPC_HTTP_ERROR_CODE, b as RPC_TRANSPORT_ERROR_CODE } from "./krpc_client-673448e5.mjs";
+import { m as aiccErrorOf, I as RPC_HTTP_ERROR_CODE, J as RPC_TRANSPORT_ERROR_CODE } from "./aicc_client-0202263c.mjs";
 class LLMComputeException extends Error {
   constructor(error) {
     super(computeErrorMessage(error));
@@ -404,8 +404,19 @@ const REFUSED_QUOTA_EXHAUSTED = "quota_exhausted";
 const REFUSED_CREDIT_INSUFFICIENT = "credit_insufficient";
 const REFUSED_RESOURCE_NOT_PERMITTED = "resource_not_permitted";
 const REFUSED_ATTRIBUTION_UNAVAILABLE = "attribution_unavailable";
+const REFUSED_NO_CANDIDATE_MODEL = "no_candidate_model";
+const REFUSED_UNSUPPORTED_OPERATION = "unsupported_operation";
+const REFUSED_POLICY_DENIED = "policy_denied";
 const REFUSED_CREDENTIALS = "credentials";
-const REFUSAL_CODES = [REFUSED_QUOTA_EXHAUSTED, REFUSED_CREDIT_INSUFFICIENT, REFUSED_RESOURCE_NOT_PERMITTED, REFUSED_ATTRIBUTION_UNAVAILABLE];
+const REFUSAL_CODES = [
+  REFUSED_QUOTA_EXHAUSTED,
+  REFUSED_CREDIT_INSUFFICIENT,
+  REFUSED_RESOURCE_NOT_PERMITTED,
+  REFUSED_ATTRIBUTION_UNAVAILABLE,
+  REFUSED_NO_CANDIDATE_MODEL,
+  REFUSED_UNSUPPORTED_OPERATION,
+  REFUSED_POLICY_DENIED
+];
 function anyJsonObjectSchema() {
   return { type: "object", additionalProperties: true };
 }
@@ -433,7 +444,8 @@ function providerErrorFromRpc(context, err) {
     return providerError("unknown", text);
   const rawData = err.data;
   const data = isObject(rawData) ? rawData : void 0;
-  const fromAicc = aiccProviderFailure({ ...data, code });
+  const aicc = aiccErrorOf(err);
+  const fromAicc = aicc && aiccProviderFailure(aicc);
   if (fromAicc)
     return providerError(fromAicc, text);
   if (code === RPC_HTTP_ERROR_CODE) {
@@ -581,4 +593,4 @@ export {
   mergeUsage as y,
   rustTextContent as z
 };
-//# sourceMappingURL=aicc-286ba457.mjs.map
+//# sourceMappingURL=aicc-4ac26e61.mjs.map

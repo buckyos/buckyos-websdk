@@ -6,6 +6,12 @@ export declare const REFUSED_QUOTA_EXHAUSTED = "quota_exhausted";
 export declare const REFUSED_CREDIT_INSUFFICIENT = "credit_insufficient";
 export declare const REFUSED_RESOURCE_NOT_PERMITTED = "resource_not_permitted";
 export declare const REFUSED_ATTRIBUTION_UNAVAILABLE = "attribution_unavailable";
+/** No configured model can serve the request (Provider model inventory, required capabilities); AICC never switches models itself. */
+export declare const REFUSED_NO_CANDIDATE_MODEL = "no_candidate_model";
+/** The model does not support the requested operation or parameters. */
+export declare const REFUSED_UNSUPPORTED_OPERATION = "unsupported_operation";
+/** AICC denied the caller under its access rules (RBAC, API token, identity). */
+export declare const REFUSED_POLICY_DENIED = "policy_denied";
 /** The service refused the caller's credentials: sign in again, then resume. */
 export declare const REFUSED_CREDENTIALS = "credentials";
 /** `force_json` without a schema: any JSON object (a bare `{"type":"object"}` gets `{}` from Gemini). */
