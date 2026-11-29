@@ -47,6 +47,7 @@ export interface ExecutorAccess {
   device: ExecutorDevice
   access_url: string
   start_command: string
+  windows_start_command: string
 }
 export interface ExecutorOperationLocator extends ExecutorTarget {
   op_id: string
