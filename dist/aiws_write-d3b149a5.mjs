@@ -1900,6 +1900,12 @@ class AiccClient {
   removeRoutingBinding(appId) {
     return this.call(AICC_ROUTING_METHODS.ROUTING_BINDINGS_REMOVE, { app_id: appId });
   }
+  setUserRoutingBinding(userId, groupId) {
+    return this.call(AICC_ROUTING_METHODS.ROUTING_BINDINGS_SET, { user_id: userId, group_id: groupId });
+  }
+  removeUserRoutingBinding(userId) {
+    return this.call(AICC_ROUTING_METHODS.ROUTING_BINDINGS_REMOVE, { user_id: userId });
+  }
   getDriverMetadataUpdate() {
     return this.call(AICC_MANAGEMENT_METHODS.DRIVER_METADATA_UPDATE_GET, {});
   }
@@ -32795,4 +32801,4 @@ export {
   NOTIFY_SESSION_PREFIX as y,
   NOTIFY_CHOICE_CONTROL_ID as z
 };
-//# sourceMappingURL=aiws_write-5b542439.mjs.map
+//# sourceMappingURL=aiws_write-d3b149a5.mjs.map

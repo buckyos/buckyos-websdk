@@ -257,7 +257,8 @@ export interface RoutingGroupDeleteRequest { group_id: string; version: number }
 export interface RoutingGroupResponse { group: AiccRoutingGroup }
 export interface RoutingOkResponse { ok: boolean }
 export interface AiccRoutingBinding { app_id: string; group_id: string }
-export interface RoutingBindingsListResponse { bindings: AiccRoutingBinding[] }
+export interface AiccUserRoutingBinding { user_id: string; group_id: string; group_name: string }
+export interface RoutingBindingsListResponse { bindings: AiccRoutingBinding[]; user_bindings: AiccUserRoutingBinding[] }
 /** One usecase before and after a Provider is added (`provider.validate`). */
 export interface UsecaseCoverageChange { usecase: string; before?: string; before_coverage: UsecaseCoverage; after?: string;
   after_coverage: UsecaseCoverage }
@@ -639,7 +640,7 @@ export interface QueryRouteTraceRequest { limit?: number; cursor?: string; start
   task_ids?: string[]; request_ids?: string[]; api_types?: string[]; provider_instance_names?: string[];
   selected_exact_models?: string[]; scheduler_profiles?: string[]; query?: string; outcome?: string }
 export interface QueryRouteTraceResponse { traces?: JsonValue[]; next_cursor?: string; total_count?: number }
-export interface RoutingPreviewRequest { paths?: string[]; explain?: boolean; requirements?: ModelRequirement }
+export interface RoutingPreviewRequest { view?: string; paths?: string[]; explain?: boolean; requirements?: ModelRequirement }
 export interface RoutingPreviewEntry { path: string; api_type: ApiType; kind: 'task' | 'spec' | 'family' | 'directory'; available: boolean; selected_exact_model?: string; error?: string; trace?: JsonValue }
 export interface RoutingPreviewResponse { settings_revision: number; entries: RoutingPreviewEntry[] }
 export interface RoutingGetResponse { settings_revision: number; routing: AiccRouteOverlay }
@@ -841,6 +842,12 @@ export class AiccClient {
   listRoutingBindings() { return this.call<RoutingBindingsListResponse, EmptyRequest>(AICC_ROUTING_METHODS.ROUTING_BINDINGS_LIST, {}) }
   setRoutingBinding(appId: string, groupId: string) { return this.call<RoutingOkResponse, { app_id: string; group_id: string }>(AICC_ROUTING_METHODS.ROUTING_BINDINGS_SET, { app_id: appId, group_id: groupId }) }
   removeRoutingBinding(appId: string) { return this.call<RoutingOkResponse, { app_id: string }>(AICC_ROUTING_METHODS.ROUTING_BINDINGS_REMOVE, { app_id: appId }) }
+  setUserRoutingBinding(userId: string, groupId: string) {
+    return this.call<RoutingOkResponse, { user_id: string; group_id: string }>(AICC_ROUTING_METHODS.ROUTING_BINDINGS_SET, { user_id: userId, group_id: groupId })
+  }
+  removeUserRoutingBinding(userId: string) {
+    return this.call<RoutingOkResponse, { user_id: string }>(AICC_ROUTING_METHODS.ROUTING_BINDINGS_REMOVE, { user_id: userId })
+  }
   getDriverMetadataUpdate() { return this.call<DriverMetadataUpdateView, EmptyRequest>(AICC_MANAGEMENT_METHODS.DRIVER_METADATA_UPDATE_GET, {}) }
   setDriverMetadataUpdate(r: DriverMetadataUpdateSetReq) { return this.call<DriverMetadataUpdateSetResponse, DriverMetadataUpdateSetReq>(AICC_MANAGEMENT_METHODS.DRIVER_METADATA_UPDATE_SET, r) }
 }

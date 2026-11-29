@@ -250,6 +250,10 @@ describe('canonical AICC contract', () => {
       }
     }
     expect(new Set(Object.values(AICC_METHODS)).size).toBe(Object.values(AICC_METHODS).length)
+    await client.setUserRoutingBinding('bob', 'rg_1')
+    expect(lastSent(fetcher)).toMatchObject({ method: AICC_ROUTING_METHODS.ROUTING_BINDINGS_SET, params: { user_id: 'bob', group_id: 'rg_1' } })
+    await client.removeUserRoutingBinding('bob')
+    expect(lastSent(fetcher)).toMatchObject({ method: AICC_ROUTING_METHODS.ROUTING_BINDINGS_REMOVE, params: { user_id: 'bob' } })
     await client.apiTokenRevoke('0123456789abcdef')
     expect(lastSent(fetcher).params).toEqual({ token_id: '0123456789abcdef' })
     await client.providerView()

@@ -552,8 +552,14 @@ export interface AiccRoutingBinding {
     app_id: string;
     group_id: string;
 }
+export interface AiccUserRoutingBinding {
+    user_id: string;
+    group_id: string;
+    group_name: string;
+}
 export interface RoutingBindingsListResponse {
     bindings: AiccRoutingBinding[];
+    user_bindings: AiccUserRoutingBinding[];
 }
 /** One usecase before and after a Provider is added (`provider.validate`). */
 export interface UsecaseCoverageChange {
@@ -1900,6 +1906,7 @@ export interface QueryRouteTraceResponse {
     total_count?: number;
 }
 export interface RoutingPreviewRequest {
+    view?: string;
     paths?: string[];
     explain?: boolean;
     requirements?: ModelRequirement;
@@ -2058,6 +2065,8 @@ export declare class AiccClient {
     listRoutingBindings(): Promise<RoutingBindingsListResponse>;
     setRoutingBinding(appId: string, groupId: string): Promise<RoutingOkResponse>;
     removeRoutingBinding(appId: string): Promise<RoutingOkResponse>;
+    setUserRoutingBinding(userId: string, groupId: string): Promise<RoutingOkResponse>;
+    removeUserRoutingBinding(userId: string): Promise<RoutingOkResponse>;
     getDriverMetadataUpdate(): Promise<DriverMetadataUpdateView>;
     setDriverMetadataUpdate(r: DriverMetadataUpdateSetReq): Promise<DriverMetadataUpdateSetResponse>;
 }
