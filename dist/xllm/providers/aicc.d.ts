@@ -28,5 +28,11 @@ export declare class AiccLlmClient implements LlmClient {
         route_group?: string;
     });
     infer(req: LlmInferenceRequest): Promise<AiResponse>;
+    /**
+     * The model a routed request lands on must search by itself (Rust
+     * `check_web_search`): AICC never switches models, and requiring
+     * `web_search` would route past the usecase's own model to one that can.
+     */
+    private checkWebSearch;
 }
 //# sourceMappingURL=aicc.d.ts.map

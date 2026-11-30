@@ -10,7 +10,7 @@ export { parseReply, validateJson } from './core/json_check';
 export { DEFAULT_CONTEXT_YIELD_RATIO, DEFAULT_LLM_TIMEOUT_SECS, DEFAULT_MAX_CONSECUTIVE_ERRORS, DEFAULT_MAX_TOOL_ITERATIONS, DEFAULT_TASK_WAIT_MS, DEFAULT_TIMEOUT_SECS, MAX_IN_TOOL_WAIT_MS, computeToolsConfig, mergeConfigLayers, parseLlmContextJson, } from './core/config';
 export type { MergedConfig } from './core/config';
 export { TemplateEnv, assemblePrompt } from './core/prompt';
-export { RUNTIME_PROTOCOL_VERSION, buildCmdManualSystemText, buildRulesSystemText, buildRuntimeProtocol, buildRuntimeProtocolFor } from './core/protocol';
+export { RUNTIME_PROTOCOL_VERSION, WEB_SEARCH_CAPABILITY, buildCmdManualSystemText, buildRulesSystemText, buildRuntimeProtocol, buildRuntimeProtocolFor, } from './core/protocol';
 export { MemoryRunStore, RUN_RECORD_VERSION, exportRun, generateRunId, importRun } from './core/store';
 export type { ExportedRun, RunLock, RunStore } from './core/store';
 export { extractResult } from './core/result';

@@ -1,7 +1,7 @@
 import { AiwsFailure, AiWorkspaceClient } from '../src/aiworkspace_client'
 import {
-  cellValue, commitOps, fieldAdd, markdownToBlocks, move, optionAdd, rename, setProps, tableDelete, tableInsert, tableSet,
-  textAppend, textDeleteBlocks, textReplaceBlock, type AiwsTableRead,
+  blockCreate, canvasCreate, cellValue, commitOps, fieldAdd, folderCreate, markdownToBlocks, move, optionAdd, rename, setProps, tableDelete, textReplaceAll,
+  tableInsert, tableSet, textAppend, textDeleteBlocks, textReplaceBlock, type AiwsTableRead,
 } from '../src/aiws_write'
 import { AIWS_PROTOCOL_VERSION } from '../src/aiws_schedule'
 
@@ -121,6 +121,56 @@ describe('rich text and common property helpers', () => {
   })
 })
 
+describe('new folders, canvases and Blocks', () => {
+  it('a folder and a canvas with its content folder, after the last child', () => {
+    expect(folderCreate('topic', '2026-11', { id: 'ai-2611', after: 'k' })).toEqual({ op: 'entity.create', entity_id: 'ai-2611', type_id: 'buckyos.container', parent_id: 'topic', order_key: 'k0000001', payload: { kind: 'folder', title: '2026-11' } })
+    expect(folderCreate('data', 'x').entity_id).toMatch(/^f[a-z0-9]+$/)
+    const [content, surface] = canvasCreate('topic', '赛季', { id: 'season', contentAfter: 'b' })
+    expect(content).toEqual({ op: 'entity.create', entity_id: 'season-content', type_id: 'buckyos.container', parent_id: 'canvas-content', order_key: 'b0000001', payload: { kind: 'folder', title: '赛季', system: 'surface_content', surface_id: 'season' } })
+    expect(surface).toEqual({ op: 'entity.create', entity_id: 'season', type_id: 'buckyos.container', parent_id: 'topic', order_key: 'i', payload: { kind: 'surface', layout: { mode: 'flow' }, title: '赛季', content_folder_id: 'season-content' } })
+    expect((canvasCreate('surfaces', 'board', { layout: 'free' })[1].payload as { layout: unknown }).layout).toEqual({ mode: 'free' })
+  })
+
+  it('a Block owning new data in the content folder: rich text from Markdown, or a staged asset', () => {
+    const [data, cell] = blockCreate('issue', 'issue-content', { markdown: '## 导语\n\n要点' }, { id: 's1', after: 'a', before: 'b', dataAfter: 'c' })
+    expect([data.entity_id, data.type_id, data.parent_id, data.order_key]).toEqual(['s1-d', 'buckyos.richtext', 'issue-content', 'c0000001'])
+    expect(((data.payload as { content: { type: string; content: { type: string }[] } }).content)).toMatchObject({ type: 'doc', content: [{ type: 'heading' }, { type: 'paragraph' }] })
+    expect(cell).toEqual({ op: 'entity.create', entity_id: 's1', type_id: 'buckyos.cell', parent_id: 'issue', order_key: 'ai', payload: { view: { type: 'richtext' }, source_ref: { entity_id: 's1-d' } } })
+    const picture = blockCreate('board', 'board-content', { asset: { object_id: 'cyfile:ab', image: { width: 4, height: 3 } } }, { title: '配图', placement: { x: 40, y: 280, w: 480, h: 360 } })
+    expect(picture[0]).toMatchObject({ type_id: 'buckyos.asset-ref', parent_id: 'board-content', name: '配图', payload: { object_id: 'cyfile:ab', image: { width: 4, height: 3 } } })
+    expect(data.name).toBeUndefined()
+    expect(picture[1]).toMatchObject({ entity_id: String(picture[0].entity_id).replace(/-d$/, ''), placement: { x: 40, y: 280, w: 480, h: 360 }, payload: { view: { type: 'asset' }, source_ref: { entity_id: picture[0].entity_id }, title: '配图' } })
+  })
+})
+
+describe('the whole rich text from Markdown', () => {
+  it('the first top-level block takes the first Markdown block and keeps its id; the others go; the rest follows it', () => {
+    const doc = { entity_id: 'd', content: {
+      blocks: { b1: { hash: 'h1', struct_rev: 1 }, b2: { hash: 'h2', struct_rev: 2 }, b3: { hash: 'h3', struct_rev: 2 } },
+      content: { content: [{ attrs: { block_id: 'b1' } }, { attrs: { block_id: 'b2' } }, { attrs: { block_id: 'b3' } }] },
+    } }
+    const ops = textReplaceAll(doc, '## 导语\n\n要点一\n\n要点二', { prefix: 'p' })
+    expect(ops.map((op) => op.op)).toEqual(['richtext.replace_block', 'richtext.delete_blocks', 'richtext.insert_blocks'])
+    expect(ops[0]).toMatchObject({ block_id: 'b1', expect: { hash: 'h1' }, node: { type: 'heading', attrs: { block_id: 'b1' } } })
+    expect(ops[1]).toEqual({ op: 'richtext.delete_blocks', entity_id: 'd', blocks: [{ block_id: 'b2', expect: { hash: 'h2', struct_rev: 2 } }, { block_id: 'b3', expect: { hash: 'h3', struct_rev: 2 } }] })
+    expect(ops[2]).toMatchObject({ position: { after: 'b1' }, blocks: [{ type: 'paragraph' }, { type: 'paragraph' }] })
+    // one block on one block: a replace alone
+    const single = { entity_id: 'd', content: { blocks: { b1: { hash: 'h1', struct_rev: 1 } }, content: { content: [{ attrs: { block_id: 'b1' } }] } } }
+    expect(textReplaceAll(single, '**标题**').map((op) => op.op)).toEqual(['richtext.replace_block'])
+  })
+})
+
+describe('the name of a new Block\'s data', () => {
+  it('follows its title as the service names one, moved aside from the names taken in the content folder', () => {
+    const name = (title: string, taken: string[] = []) => blockCreate('issue', 'issue-content', { markdown: 'x' }, { title, takenNames: new Set(taken) })[0].name
+    expect(name('  英伟达发布 B300 / GB300  ')).toBe('英伟达发布 B300 - GB300')
+    expect(name('~~隐藏\u0007标题')).toBe('隐藏标题')
+    expect(name('长'.repeat(80))).toBe('长'.repeat(64))
+    expect(name('导语', ['导语', '导语-2'])).toBe('导语-3')
+    expect(name(' ~ ')).toBeUndefined()
+  })
+})
+
 describe('Markdown to rich text blocks', () => {
   it('keeps the structure of the core converter’s sample', () => {
     // i18n-exempt: the sample of aiworkspace core/src/markdown.rs
@@ -226,6 +276,15 @@ describe('commitOps', () => {
     const down = transport((c) => (c.method === 'doc.get_submission' ? new Error('still down') : new Error('network down')))
     await expect(commitOps(down.client, 'ws_1', ops, { epoch: 'ep_x', retryDelayMs: 0, attempts: 2 })).rejects.toThrow('network down')
     expect(down.calls.map((c) => c.method)).toEqual(['doc.commit', 'doc.get_submission', 'doc.commit'])
+  })
+
+  it('adds a template to a Workspace and lists annotations over an AiWorkspaceClient', async () => {
+    const rpc = { call: jest.fn().mockResolvedValue({ ok: true }) }
+    const aiws = new AiWorkspaceClient(rpc as never)
+    await aiws.extAddFromTemplate({ workspace_id: 'ws_1', pkg_id: 'paper', template_id: 'morning', parent_id: 'month', id_seed: 'ai-1130', params: { topic: 'AI' } })
+    expect(rpc.call).toHaveBeenLastCalledWith('ext.add_from_template', { workspace_id: 'ws_1', pkg_id: 'paper', template_id: 'morning', parent_id: 'month', id_seed: 'ai-1130', params: { topic: 'AI' } })
+    await aiws.listAnnotations('ws_1', { target_ids: ['lead'], parent_id: 'issue-content' })
+    expect(rpc.call).toHaveBeenLastCalledWith('doc.list_annotations', { workspace_id: 'ws_1', target_ids: ['lead'], parent_id: 'issue-content' })
   })
 
   it('works over an AiWorkspaceClient (a business failure is not an unknown result)', async () => {

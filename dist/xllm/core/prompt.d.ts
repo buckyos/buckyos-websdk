@@ -34,6 +34,8 @@ export interface PromptAssembly {
     tools: EffectiveTools;
     env: TemplateEnv;
     json: boolean;
+    /** `TaskOverrides.web_search`. */
+    webSearch?: boolean;
 }
 /** System prompt of a run that xllm assembles itself (`assemble_prompt`). */
 export declare function assemblePrompt(a: PromptAssembly): PromptPlan;

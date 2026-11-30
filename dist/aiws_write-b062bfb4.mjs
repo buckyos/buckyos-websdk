@@ -39,7 +39,7 @@ import { R as RPCError, H as kRPCClient, x as AiccClient } from "./aicc_client-a
 import { s as DID, N as NODE_IDENTITY_SCHEMA_V2, e as isBuckyOSLocalNodeIdentityConfig, l as parseBuckyOSOwnerDocument, t as canonicalize, u as signJwtEdDSA, F as FileObject, A as ACTION_TYPE_DOWNLOAD, v as ACTION_TYPE_INSTALLED, w as ACTION_TYPE_LIKED, x as ACTION_TYPE_PURCHASED, y as ACTION_TYPE_SHARED, z as ACTION_TYPE_UNLIKED, B as ACTION_TYPE_VIEWED, C as BaseContentObject, E as CYFS_CONTENT_TYPE_NAMED_OBJECT_JSON, G as CYFS_CONTENT_TYPE_NAMED_OBJECT_JWT, H as ChunkId, I as ChunkType, J as DEFAULT_HASH_METHOD, K as DirObject, L as HashMethod, M as InclusionProof, O as KnownStandardObject, P as MSG_OBJECT_RESERVED_KEYS, Q as MSG_REACTION_KEY_MAX_BYTES, R as MSG_SESSION_ID_MAX_CHARS, S as NamedObjectBase, T as NdnError, U as OBJ_TYPE_ACTION, V as OBJ_TYPE_CHUNK_LIST, W as OBJ_TYPE_DIR, X as OBJ_TYPE_FILE, Y as OBJ_TYPE_INCLUSION_PROOF, Z as OBJ_TYPE_LIST, _ as OBJ_TYPE_MSG, $ as OBJ_TYPE_OBJMAP, a0 as OBJ_TYPE_PACK, a1 as OBJ_TYPE_PATH, a2 as OBJ_TYPE_PKG, a3 as OBJ_TYPE_RECEIPT, a4 as OBJ_TYPE_RELATION, a5 as ObjId, a6 as PathObject, a7 as RELATION_TYPE_PART_OF, a8 as RELATION_TYPE_SAME, a9 as RelationObject, aa as SimpleChunkList, ab as SimpleMapItem, ac as SimpleObjectMap, ad as actionObjectFromJson, ae as base32Decode, af as base32Encode, ag as buildNamedObjectByJson, ah as buildNamedObjectByJwt, ai as buildObjId, aj as bytesToHex$2, ak as calcPkgMetaObjId, al as canonicalizeJson, am as decodeMsgObjectJwt, an as extractObjIdByPath, ao as hexToBytes$1, ap as isCyfsNamedObjectContentType, aq as isValidMsgSessionId, ar as loadNamedObj, as as loadNamedObjAndVerify, at as loadNamedObjectFromObjStr, au as msgJwtKidDid, av as msgObjectFromJsonChecked, aw as namedObjectEncodingFromContentType, ax as normalizePackageMetaForObjId, ay as randomMsgNonce, az as receiptObjFromJson, aA as sha256Bytes, aB as sha256Utf8, aC as toCanonicalJsonString, aD as validateMsgObject, aE as varintDecode, aF as varintEncode, aG as verifyMsgObjectJwt, aH as verifyNamedObject, aI as verifyNamedObjectFromJwt, aJ as verifyNamedObjectFromStr } from "./ndn_types-0fac2499.mjs";
 import { sniffMagic, mediaTypeFromExtension, extensionOf, stripMediaTypeParams, heifImageSize, isoBoxes, ContentRegistryClient } from "./content.mjs";
 import { g as getBrowserIdentityRaw, c as clearBrowserUserInfo, s as saveBrowserIdentity, a as saveBrowserUserInfo, b as getBrowserUserInfo, d as clearBrowserIdentity, h as hashPassword, e as saveLocalAccountInfo, f as cleanLocalAccountInfo } from "./account-7a7bde6f.mjs";
-import { i as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, Y as newRecordId, _ as insertRecordOp, Z as setValuesOps, $ as deleteRecordsOp, V as orderKeyBetween, g as commitOverLimit, M as AIWS_PROTOCOL_VERSION, a as AiwsFailure, h as commitWithParts } from "./aiws_bind-16246660.mjs";
+import { j as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, Z as newRecordId, $ as insertRecordOp, _ as setValuesOps, a0 as deleteRecordsOp, X as orderKeyBetween, h as commitOverLimit, N as AIWS_PROTOCOL_VERSION, a as AiwsFailure, i as commitWithParts } from "./aiws_bind-76ab520d.mjs";
 import { U as UserPreferencesStore, r as readUserPreferences, a as getRuntimeEnvironment, g as getBuckyApi } from "./user_preferences-1d49850a.mjs";
 import { a as objEventKey } from "./object_url-20e94b67.mjs";
 function ensureSSOEnvironment() {
@@ -31289,6 +31289,17 @@ function textReplaceBlock(doc, blockId, markdown, read, opts = {}) {
     ops.push({ op: "richtext.insert_blocks", entity_id: doc.entity_id, position: { after: blockId }, blocks: rest });
   return ops;
 }
+function textReplaceAll(doc, markdown, opts = {}) {
+  var _a2, _b2;
+  const top = (((_b2 = (_a2 = doc.content) == null ? void 0 : _a2.content) == null ? void 0 : _b2.content) ?? []).map((node) => {
+    var _a3;
+    return (_a3 = node.attrs) == null ? void 0 : _a3.block_id;
+  }).filter((id2) => typeof id2 === "string");
+  if (top.length === 0)
+    return textAppend(doc, markdown, opts);
+  const [replace, ...insert] = textReplaceBlock(doc, top[0], markdown, void 0, opts);
+  return [replace, ...textDeleteBlocks(doc, top.slice(1)), ...insert];
+}
 function textDeleteBlocks(doc, blockIds, reads) {
   if (blockIds.length === 0)
     return [];
@@ -31323,6 +31334,44 @@ function setProps(entity, key, props, read) {
     props,
     ...revs ? { expect: Object.fromEntries(Object.keys(props).map((n2) => [n2, revs[`p:${key}.${n2}`] ?? 0])) } : {}
   };
+}
+function folderCreate(parentId, title, opts = {}) {
+  return { op: "entity.create", entity_id: opts.id ?? newRecordId("f"), type_id: "buckyos.container", parent_id: parentId, order_key: orderKeyBetween(opts.after ?? null, opts.before ?? null), payload: { kind: "folder", title } };
+}
+function canvasCreate(parentId, title, opts = {}) {
+  const id2 = opts.id ?? newRecordId("sf");
+  const folderId = `${id2}-content`;
+  return [
+    { op: "entity.create", entity_id: folderId, type_id: "buckyos.container", parent_id: "canvas-content", order_key: orderKeyBetween(opts.contentAfter ?? null, null), payload: { kind: "folder", title, system: "surface_content", surface_id: id2 } },
+    { op: "entity.create", entity_id: id2, type_id: "buckyos.container", parent_id: parentId, order_key: orderKeyBetween(opts.after ?? null, opts.before ?? null), payload: { kind: "surface", layout: { mode: opts.layout ?? "flow" }, title, content_folder_id: folderId } }
+  ];
+}
+function nameFromTitle(title, taken = /* @__PURE__ */ new Set()) {
+  const cut = [...title.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").replace(/\//g, "-").replace(/^[\s~]+/, "").trim()].slice(0, 64).join("").trim();
+  if (cut === "" || cut === "." || cut === "..")
+    return void 0;
+  let name = cut;
+  for (let n2 = 2; taken.has(name); n2 += 1)
+    name = `${cut}-${n2}`;
+  return name;
+}
+function blockCreate(parentId, contentFolderId, data, opts = {}) {
+  const id2 = opts.id ?? newRecordId("c");
+  const dataId = `${id2}-d`;
+  const [typeId, view, payload] = "markdown" in data ? ["buckyos.richtext", "richtext", { content: { type: "doc", content: markdownToBlocks(data.markdown) } }] : ["buckyos.asset-ref", "asset", { ...data.asset }];
+  const name = opts.title ? nameFromTitle(opts.title, opts.takenNames) : void 0;
+  return [
+    { op: "entity.create", entity_id: dataId, type_id: typeId, parent_id: contentFolderId, order_key: orderKeyBetween(opts.dataAfter ?? null, null), ...name ? { name } : {}, payload },
+    {
+      op: "entity.create",
+      entity_id: id2,
+      type_id: "buckyos.cell",
+      parent_id: parentId,
+      order_key: orderKeyBetween(opts.after ?? null, opts.before ?? null),
+      ...opts.placement ? { placement: opts.placement } : {},
+      payload: { view: { type: view }, source_ref: { entity_id: dataId }, ...opts.title ? { title: opts.title } : {} }
+    }
+  ];
 }
 function settle(result) {
   var _a2;
@@ -31915,6 +31964,10 @@ export {
   getRecording as c7,
   deleteRecording as c8,
   onRecordingState as c9,
+  markdownToBlocks as cA,
+  importFiles as cB,
+  ensureUploaded as cC,
+  releaseImportSession as cD,
   COMPUTER_SEMANTIC_FORMAT as ca,
   COMPUTER_ROLES as cb,
   COMPUTER_ELEMENT_STATES as cc,
@@ -31932,15 +31985,15 @@ export {
   optionAdd as co,
   textAppend as cp,
   textReplaceBlock as cq,
-  textDeleteBlocks as cr,
-  rename as cs,
-  move as ct,
-  setProps as cu,
-  commitOps as cv,
-  markdownToBlocks as cw,
-  importFiles as cx,
-  ensureUploaded as cy,
-  releaseImportSession as cz,
+  textReplaceAll as cr,
+  textDeleteBlocks as cs,
+  rename as ct,
+  move as cu,
+  setProps as cv,
+  folderCreate as cw,
+  canvasCreate as cx,
+  blockCreate as cy,
+  commitOps as cz,
   ndm_proxy as d,
   createZoneClients as e,
   bucket_client as f,
@@ -31965,4 +32018,4 @@ export {
   NOTIFY_SESSION_PREFIX as y,
   NOTIFY_CHOICE_CONTROL_ID as z
 };
-//# sourceMappingURL=aiws_write-868a4693.mjs.map
+//# sourceMappingURL=aiws_write-b062bfb4.mjs.map

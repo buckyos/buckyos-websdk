@@ -47,11 +47,17 @@ export interface AiwsBlockState {
 /** A rich text as `doc.read` answers it: `content.blocks` holds each block's `hash` and `struct_rev`. */
 export interface AiwsRichTextRead {
     entity_id: string;
+    /** `blocks`: each block's state; `content`: the document, its top-level blocks in order (as `doc.read` answers). */
     content?: {
         blocks?: Record<string, {
             hash: string;
             struct_rev: number;
         }>;
+        content?: {
+            content?: {
+                attrs?: Record<string, unknown>;
+            }[];
+        };
     } | null;
 }
 /** A block as `doc.read` with a `richtext_block` selector answers it (in `content`), or its state itself. */
@@ -120,6 +126,12 @@ export declare function textAppend(doc: AiwsRichTextRead | string, markdown: str
 export declare function textReplaceBlock(doc: AiwsRichTextRead, blockId: string, markdown: string, read?: AiwsBlockRead, opts?: {
     prefix?: string;
 }): Op[];
+/** The whole rich text from `markdown` (as read in `doc`, with its document): its first block takes the first block of
+ * `markdown` and keeps its id — what is anchored there stays —, its other blocks go, and the rest of `markdown` follows
+ * the first; each block expected as read. The same Markdown again gives the same text: nothing is added twice. */
+export declare function textReplaceAll(doc: AiwsRichTextRead, markdown: string, opts?: {
+    prefix?: string;
+}): Op[];
 /** `richtext.delete_blocks`, each block expected at the hash and position it was read with. */
 export declare function textDeleteBlocks(doc: AiwsRichTextRead, blockIds: string[], reads?: AiwsBlockRead[]): Op[];
 /** `entity.rename` (null gives the name back to the title rule), expected at the `meta_rev` the entity was read with. */
@@ -131,6 +143,58 @@ export declare function move(entity: AiwsEntityRead | string, parentId: string, 
  * expected at the rev of its cell in `read` (or in `entity`, when it is a read): `content.key_revs["p:<key>.<name>"]`.
  * Without a read the properties merge (no `expect`). */
 export declare function setProps(entity: AiwsEntityRead | string, key: 'config' | 'bindings' | 'on', props: Record<string, unknown>, read?: AiwsEntityRead): Op;
+/** Where a new entity goes among its siblings: between the order keys `after` (the last child's key appends; neither:
+ * the parent has no children) and `before`. */
+export interface AiwsOrder {
+    after?: string | null;
+    before?: string | null;
+}
+/** `entity.create` of a folder under `parentId`: a data folder, or a canvas folder under `surfaces`. */
+export declare function folderCreate(parentId: string, title: string, opts?: AiwsOrder & {
+    id?: string;
+}): Op;
+/** An empty canvas (Surface) under `parentId` (`surfaces` or a canvas folder) and its content folder `<id>-content`
+ * under `canvas-content`, after `contentAfter` (the last order key there). */
+export declare function canvasCreate(parentId: string, title: string, opts?: AiwsOrder & {
+    id?: string;
+    layout?: 'flow' | 'free';
+    contentAfter?: string | null;
+}): Op[];
+/** What a new Block shows: rich text from Markdown (`markdownToBlocks`), or an asset staged by `asset.import_object`. */
+export type AiwsBlockData = {
+    markdown: string;
+} | {
+    asset: {
+        object_id: string;
+        image?: {
+            width: number;
+            height: number;
+        };
+        file_name?: string;
+    };
+};
+export interface AiwsBlockOptions extends AiwsOrder {
+    /** The Cell's id (default: a new one); its data is `<id>-d`. */
+    id?: string;
+    /** The Cell's title, and its data's name (as the Desktop names the data of a new Block): what a comment on it, its
+     * context window and a comment left after it was deleted call it. */
+    title?: string;
+    /** Names already used in the content folder: the data's name moves aside from them (`-2`, …). */
+    takenNames?: ReadonlySet<string>;
+    /** Its box on a free canvas; a flow page orders its Blocks and needs none. */
+    placement?: {
+        x: number;
+        y: number;
+        w: number;
+        h: number;
+    };
+    /** The last order key in the content folder. */
+    dataAfter?: string | null;
+}
+/** A Block under `parentId` (a canvas, or a group on one) showing new data created with it in the canvas's content
+ * folder, so the Block owns it: a `buckyos.richtext` and a `richtext` Cell, or a `buckyos.asset-ref` and an `asset`
+ * Cell. A title names the data too. */
+export declare function blockCreate(parentId: string, contentFolderId: string, data: AiwsBlockData, opts?: AiwsBlockOptions): Op[];
 /** One kRPC call whose business failure (`ok: false`) throws an `AiwsFailure`: an `AiWorkspaceClient`, or a CLI's call. */
 export interface AiwsWriteTransport {
     call<T = Record<string, unknown>>(method: string, params: Record<string, unknown>): Promise<T>;

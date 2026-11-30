@@ -1,4 +1,4 @@
-import { aiwsReferenceUrl, parseAiwsReferenceUrl } from '../src/aiworkspace_client'
+import { aiwsPageUrl, aiwsReferenceUrl, parseAiwsReferenceUrl } from '../src/aiworkspace_client'
 
 describe('AI Workspace reference urls', () => {
   it('projects one reference to one url, same as buckyos-api', () => {
@@ -13,5 +13,12 @@ describe('AI Workspace reference urls', () => {
     const tricky = { entity_id: 'e_1', mode: 'live' as const, selector: { q: 'a&b=c' } }
     expect(parseAiwsReferenceUrl(aiwsReferenceUrl(tricky, 'ws_1')).selector).toEqual(tricky.selector)
     expect(() => parseAiwsReferenceUrl('obj://aiworkspace/ws_1/path/a')).toThrow()
+  })
+
+  it('names a Workspace page as the service does: slugs for people, the id decides', () => {
+    expect(aiwsPageUrl('https://aiws-2611a0b3.alice.example/', 'Team Board', { id: 'c9f_1', title: '11 月 30 日早报 Morning' })).toBe('https://aiws-2611a0b3.alice.example/team-board/11-30-morning?id=c9f_1')
+    expect(aiwsPageUrl('https://aiws-2611a0b3.alice.example', '阅读画报', { id: 'sf', title: '早报' })).toBe('https://aiws-2611a0b3.alice.example/workspace/surface?id=sf')
+    expect(aiwsPageUrl('https://h', 'Assets')).toBe('https://h/workspace')
+    expect(aiwsPageUrl(null, 'x', { id: 'sf', title: 'y' })).toBeNull()
   })
 })

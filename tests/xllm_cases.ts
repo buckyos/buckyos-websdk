@@ -488,6 +488,47 @@ export const XLLM_CASES: XllmCase[] = [
     },
   },
   {
+    name: 'web search asks the model the route already uses and never another',
+    async run(libs) {
+      const { x } = libs
+      const answer = { task_id: 't', status: 'succeeded', message: { role: 'assistant', content: [{ type: 'text', text: 'found' }] } }
+      const routes: [string[], string[], string][] = [[['web_search'], [], 'completed'], [[], [], 'failed'], [[], ['web_search'], 'failed']]
+      for (const [enabled, disabled, status] of routes) {
+        const seen: [string, any][] = []
+        const aicc = {
+          ...fakeAicc((method, req) => (seen.push([method, req]), answer)),
+          routeResolve: async (req: any) => (seen.push(['route.resolve', req]), {
+            selected_exact_model: 'gpt-x@sn', enabled_capabilities: enabled, disabled_capabilities: disabled,
+          }),
+        }
+        const deps = { llm: new x.AiccLlmClient(aicc, { route_group: 'rg_1' }), runtime: notesPage(x).runtime, store: new x.MemoryRunStore() }
+        const task = await x.XllmTask.prepare({}, 'w.llm_context', { user: 'news?' }, { web_search: true }, deps)
+        eq([task.config.web_search, task.config.sources.web_search], [true, 'cli'], 'effective config')
+        ok(task.prompt.system_prompt.includes(x.WEB_SEARCH_CAPABILITY), 'the prompt says web search is on')
+        const out = await (await x.XllmRun.start(task, deps)).execute()
+        eq(out.status, status, `status with ${JSON.stringify([enabled, disabled])}`)
+        eq([seen[0][0], seen[0][1].logical_model, seen[0][1].route_group, seen[0][1].requirements?.web_search],
+          ['route.resolve', 'llm.chat', 'rg_1', undefined], 'resolved as the call would be without web search')
+        if (status === 'completed') {
+          eq([seen[1][0], seen[1][1].requirements.web_search], ['helper.llm_chat', true], 'then asked of that model')
+        } else {
+          eq(seen.length, 1, 'no inference without web search')
+          eq(out.record.last_error.kind, 'unsupported_operation', 'error kind')
+          ok(out.record.last_error.message.includes('`llm.chat` uses `gpt-x@sn`'), out.record.last_error.message)
+          eq(out.record.last_error.message.includes('turned off on `llm.chat`'), disabled.length > 0, 'turned off by the route')
+        }
+      }
+      const seen: [string, any][] = []
+      const deps = { llm: new x.AiccLlmClient(fakeAicc((method, req) => (seen.push([method, req]), answer))), runtime: notesPage(x).runtime,
+        store: new x.MemoryRunStore() }
+      const task = await x.XllmTask.prepare({ model: 'gpt-x@openai' }, 'w.llm_context', { user: 'news?' }, { web_search: true }, deps)
+      eq((await (await x.XllmRun.start(task, deps)).execute()).status, 'completed', 'exact model')
+      eq([seen.length, seen[0][0], seen[0][1].web_search], [1, 'chat.completions.create', true], 'an exact model carries its own requirement')
+      await rejects(x.XllmTask.prepare({}, 'w.llm_context', { user: 'q' }, { web_search: true, disable_capabilities: ['web_search'] }, deps),
+        'input', 'enabled and disabled at once')
+    },
+  },
+  {
     name: 'a pending result is waited for in the call, check_after only shortening the wait',
     async run(libs) {
       const { x, dev } = libs

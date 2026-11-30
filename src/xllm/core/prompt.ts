@@ -7,7 +7,7 @@ import type {
 import { XllmError } from './errors'
 import { canonicalJson } from './json'
 import {
-  RUNTIME_PROTOCOL_VERSION, buildCmdManualSystemText, buildContextsSystemText, buildRulesSystemText, buildRuntimeProtocol,
+  RUNTIME_PROTOCOL_VERSION, buildCapabilitiesText, buildCmdManualSystemText, buildContextsSystemText, buildRuntimeProtocol,
 } from './protocol'
 import type { MergedConfig } from './config'
 import { rustTrim, rustTrimEnd } from './rust_text'
@@ -135,6 +135,8 @@ export interface PromptAssembly {
   tools: EffectiveTools
   env: TemplateEnv
   json: boolean
+  /** `TaskOverrides.web_search`. */
+  webSearch?: boolean
 }
 
 /** System prompt of a run that xllm assembles itself (`assemble_prompt`). */
@@ -189,7 +191,7 @@ export function assemblePrompt(a: PromptAssembly): PromptPlan {
   if (mode === 'standard') {
     for (const sec of sections) {
       const text = sec.line === 20 ? buildContextsSystemText(a.env.runtime, referenced)
-        : sec.line === 30 ? buildRulesSystemText(a.loopModel, a.tools)
+        : sec.line === 30 ? buildCapabilitiesText(a.loopModel, a.tools, a.webSearch === true)
           : sec.line === 40 ? buildCmdManualSystemText(a.tools) : undefined
       if (text !== undefined) sec.system_text = text
       else delete sec.system_text
@@ -199,7 +201,7 @@ export function assemblePrompt(a: PromptAssembly): PromptPlan {
   let system = ''
   if (mode === 'custom') {
     if (customSystem !== undefined) system += rustTrimEnd(customSystem) + '\n\n'
-    system += '## capabilities\n' + buildRulesSystemText(a.loopModel, a.tools)
+    system += '## capabilities\n' + buildCapabilitiesText(a.loopModel, a.tools, a.webSearch === true)
     const manual = buildCmdManualSystemText(a.tools)
     if (manual !== undefined) system += '\n\n' + manual
     system += '\n\n'

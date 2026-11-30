@@ -302,6 +302,7 @@ describe('aiws extension controls (shared drivers)', () => {
     const template = {
       id: 'team', title: 'Team board', snapshot: 'templates/team/snapshot.json', digest: await aiwsTemplateDigest(bundle, 'team'),
       requires: { host_api: { declarative: 1 }, controls: ['did:bns:alice#kpi'] }, params: { team_name: { type: 'string', title: 'Team', default: 'Team' } }, reset: { tables: ['tasks'] },
+      meta: { kind: 'reading', mode: 'issue', roles: { lead: '导语：两三句' } },
     }
     expect(template.digest).toBe(await aiwsContentDigest([['snapshot.json', bundle.get('templates/team/snapshot.json')!], ['objects/obj1', enc.encode('{}')]]))
     const control = { ident: 'did:bns:alice#kpi', name: 'kpi', kind: 'declarative', version: 1, digest, dir: 'controls/kpi/' }
@@ -323,6 +324,12 @@ describe('aiws extension controls (shared drivers)', () => {
       'aiws-manifest.json: template team: params.team_name.type: string, number or boolean',
       'aiws-manifest.json: template team: reset.tables: at most 64 distinct table ids',
     ])
+    // `meta`: any JSON object of at most 4096 bytes of JSON text (UTF-8), as the service takes it
+    const metaOf = async (meta: unknown) => errors(withManifest({ ...manifest, workspace_templates: [{ ...template, meta }] }))
+    expect(await metaOf({ note: '画'.repeat(1360) })).toEqual([])
+    for (const meta of ['issue', ['a'], { note: '画'.repeat(1362) }]) {
+      expect(await metaOf(meta)).toEqual(['aiws-manifest.json: template team: meta: a JSON object of at most 4096 bytes (its JSON text)'])
+    }
     const changed = withManifest(manifest)
     changed.set('templates/team/chunks/c1', enc.encode('bytes'))
     changed.set('templates/other/snapshot.json', enc.encode('{}'))

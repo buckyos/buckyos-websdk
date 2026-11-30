@@ -2,7 +2,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import * as nodePath from "node:path";
 import { resolve as resolve$5, dirname as dirname$3 } from "node:path";
-import { BuckyOSSDK, RuntimeType, buckyos, namelib, VerifyHubClient, createAppInstanceId, parseSessionTokenClaims, ndn, verifyBundle, controlSkeleton, aiwsContentDigest, AIWS_MANIFEST_VERSION, AIWS_MANIFEST_FILE, taskMgrTaskEventPath, ndm_proxy, objectUrl as objectUrl$1, ExecutorCommandStream, resolveBindings, noUiDialogs, createOps, orderKeyBetween, bindingsPayload, AIWS_PROTOCOL_VERSION, BindFailure, aiwsTarget, watchControl, buildControl, pullControl, exportBundle, AiwsFailure, tableDelete, optionAdd, fieldAdd, tableSet, tableInsert, textAppend, textDeleteBlocks, textReplaceBlock, move, rename, setProps, NfspClient, AiwsSourceError, packBuildFiles, commitOps, templateDir, isSourcePath } from "buckyos/node";
+import { BuckyOSSDK, RuntimeType, buckyos, namelib, VerifyHubClient, createAppInstanceId, parseSessionTokenClaims, ndn, verifyBundle, controlSkeleton, aiwsContentDigest, AIWS_MANIFEST_VERSION, AIWS_MANIFEST_FILE, taskMgrTaskEventPath, ndm_proxy, objectUrl as objectUrl$1, ExecutorCommandStream, resolveBindings, noUiDialogs, createOps, orderKeyBetween, bindingsPayload, AIWS_PROTOCOL_VERSION, BindFailure, aiwsTarget, watchControl, buildControl, pullControl, exportBundle, AiwsFailure, tableDelete, optionAdd, fieldAdd, tableSet, tableInsert, textAppend, textDeleteBlocks, textReplaceAll, textReplaceBlock, move, rename, setProps, folderCreate, canvasCreate, blockCreate, NfspClient, AiwsSourceError, packBuildFiles, commitOps, aiwsPageUrl, templateDir, isSourcePath } from "buckyos/node";
 import * as provisionSdk from "buckyos/provision";
 import { providerErrorFromRpc, AiccLlmClient, LLMComputeException } from "buckyos/xllm";
 import { createHash } from "node:crypto";
@@ -6270,7 +6270,7 @@ async function readSkillDirectory(root, limit) {
   await walk(realRoot, "");
   return { files, ignored };
 }
-const PACKAGE_VERSION = "0.7.209";
+const PACKAGE_VERSION = "0.7.210";
 const TOOL_VERSION = PACKAGE_VERSION;
 const SDK_VERSION = PACKAGE_VERSION;
 const PROTOCOL_VERSION = "1";
@@ -13301,7 +13301,7 @@ function createBucketModule() {
   return {
     name: "bucket",
     summary: "Read and write application object buckets (key -> object, retained by the Zone)",
-    commands: [lsCommand$1(), statCommand$1(), putCommand(), getCommand(), rmCommand(), linkCommand(), s3KeysCommand(), s3KeyCreateCommand(), s3KeyRevokeCommand()]
+    commands: [lsCommand$1(), statCommand$1(), putCommand(), getCommand(), rmCommand$1(), linkCommand(), s3KeysCommand(), s3KeyCreateCommand(), s3KeyRevokeCommand()]
   };
 }
 function parseBucketTarget(value, keyRequired) {
@@ -13525,7 +13525,7 @@ function getCommand() {
     }
   };
 }
-function rmCommand() {
+function rmCommand$1() {
   return {
     verb: "rm",
     summary: "Unbind a key (the bucket stops retaining its content)",
@@ -14562,7 +14562,7 @@ const aclCommand = {
 const aclEditCommand = {
   verb: "acl-edit",
   summary: "Change permissions: `set <subject> <path> --allow … --deny …` (replaces that entry; both empty removes it), `rm <subject> <path>`, `group-add <id> [--title]`, `group-rm <id>`, `member-add <group> <members>`, `member-rm <group> <members>`, `anonymous on|off`, `bind <wish> <group|none> [--mode]`, `entry-add <group> --methods …`, `entry-close <entry_id> [--remove-members]`, `publish <path> [--name]`, `unpublish <path>`",
-  description: "Needs manage (giving or taking manage, or changing the members of a group holding it, is the owner's). Members: a principal, group:<system group>, contact:<your did>#<tag>, * (every unrestricted account of the Zone); a group is never a member of a group. @all and @guest never get manage or run; @guest exists only while anonymous access is on. A share entry leads into a group holding neither manage nor run.",
+  description: "Needs manage (giving or taking manage, or changing the members of a group holding it, is the owner's). Members: a principal, group:<system group>, contact:<your did>#<tag>, * (every unrestricted account of the Zone); a group is never a member of a group. @all and @guest never get manage or run; @guest exists only while anonymous access is on. A share entry leads into a group holding neither manage nor run. A canvas's data lives in its content folder, outside the canvas: set / rm on a canvas write the same entry on its content folder too, and on a canvas folder (or /surfaces) on the content folder of every canvas under it, all in one acl.set (as the Desktop's rule editor pairs a canvas with its content folder); `linked` in the answer lists them. Canvases made later are not covered: run the same set again (it is idempotent). One acl.set takes at most 500 entries: past 499 canvases, set the sub-folders one by one.",
   positionals: [
     { name: "action", description: "set | rm | group-add | group-rm | member-add | member-rm | anonymous | bind | entry-add | entry-close | publish | unpublish", required: true },
     { name: "target", description: `set / rm: ${SUBJECT_HELP}; group-*, member-*, entry-add: group id; anonymous: on | off; bind, publish, unpublish: ${PATH_HELP}; entry-close: entry id`, required: false },
@@ -14606,6 +14606,7 @@ const aclEditCommand = {
     "buckyos aiws acl-edit member-add teachers group:staff,bob --workspace ws_abc",
     "buckyos aiws acl-edit set @teachers /data/成绩 --allow read,update --workspace ws_abc",
     "buckyos aiws acl-edit set @all /data/工资 --deny read --workspace ws_abc",
+    "buckyos aiws acl-edit set @topic-a-friends /surfaces/topic-a --allow read,comment,update --workspace ws_abc",
     "buckyos aiws acl-edit anonymous on --workspace ws_abc",
     "buckyos aiws acl-edit entry-add visitors --methods guest,password --workspace ws_abc"
   ],
@@ -14613,12 +14614,11 @@ const aclEditCommand = {
     const workspace_id = requiredInputString(input, "workspace_id");
     const target = () => requiredInputString(input, "target");
     const arg = inputString(input, "arg");
-    const entityId = async (path) => String((await aiws(ctx, "doc.resolve", { workspace_id, ...path.startsWith("/") || path.startsWith("~") ? { path } : { reference: { entity_id: path, mode: "live" } } })).entity_id);
     switch (requiredInputString(input, "action")) {
       case "set":
-        return aiws(ctx, "acl.set", { workspace_id, changes: [{ subject: target(), resource: arg ?? "/", allow: caps(inputString(input, "allow")), deny: caps(inputString(input, "deny")) }] });
+        return setEntry(ctx, workspace_id, target(), arg ?? "/", { allow: caps(inputString(input, "allow")), deny: caps(inputString(input, "deny")) });
       case "rm":
-        return aiws(ctx, "acl.set", { workspace_id, changes: [{ subject: target(), resource: arg ?? "/" }] });
+        return setEntry(ctx, workspace_id, target(), arg ?? "/", {});
       case "group-add":
         return aiws(ctx, "acl.set_group", { workspace_id, group_id: target(), ...given(input, { title: "title", description: "description" }) });
       case "group-rm":
@@ -14642,14 +14642,38 @@ const aclEditCommand = {
       case "entry-close":
         return aiws(ctx, "ws.close_entry", { workspace_id, entry_id: target(), ...given(input, { remove_members: "remove_members" }) });
       case "publish":
-        return aiws(ctx, "ws.publish", { workspace_id, entity_id: await entityId(target()), ...given(input, { name: "name" }) });
+        return aiws(ctx, "ws.publish", { workspace_id, entity_id: await entityIdOf(ctx, workspace_id, target()), ...given(input, { name: "name" }) });
       case "unpublish":
-        return aiws(ctx, "ws.unpublish", { workspace_id, entity_id: await entityId(target()) });
+        return aiws(ctx, "ws.unpublish", { workspace_id, entity_id: await entityIdOf(ctx, workspace_id, target()) });
       default:
         throw new UsageError("AIWS_USAGE", "acl-edit: set, rm, group-add, group-rm, member-add, member-rm, anonymous, bind, entry-add, entry-close, publish or unpublish");
     }
   }
 };
+async function setEntry(ctx, workspace_id, subject, resource, entry) {
+  const paired = await contentFoldersOf(ctx, workspace_id, resource);
+  const result = await aiws(ctx, "acl.set", { workspace_id, changes: [resource, ...paired.map((p) => p.folder)].map((r) => ({ subject, resource: r, ...entry })) });
+  const changes = Array.isArray(result.changes) ? result.changes : [];
+  return { ...result, linked: paired.map((p, i) => ({ canvas_id: p.canvas, ...changes[i + 1]?.resource })) };
+}
+async function contentFoldersOf(ctx, ws, resource) {
+  if (resource === "/")
+    return [];
+  let id;
+  try {
+    id = await entityIdOf(ctx, ws, resource);
+  } catch (error) {
+    if (error instanceof ToolError && error.code === "NOT_FOUND")
+      return [];
+    throw error;
+  }
+  const tree = await outlineOf(ctx, ws);
+  const entity = tree.byId.get(id);
+  if (!entity)
+    return [];
+  const canvases = entity.kind === "surface" ? [entity] : entity.kind === "surfaces" || inCanvasTree(tree, entity) ? tree.descendants(id).filter((e) => e.kind === "surface") : [];
+  return canvases.flatMap((c) => c.content_folder_id && tree.byId.has(c.content_folder_id) ? [{ canvas: c.entity_id, folder: c.content_folder_id }] : []);
+}
 const statCommand = {
   verb: "stat",
   summary: "What an entity is: path, name, title, type, schema, parent, versions, body state and size, children, your capabilities and the Commit operations its type takes",
@@ -14899,19 +14923,20 @@ const tableCommand = {
 };
 const textCommand = {
   verb: "text",
-  summary: "Write a rich text by blocks from Markdown: `append <doc> --file <md>`, `replace <doc> <block_id> --file <md>`, `rm <doc> <block_id>[,…]`",
-  description: "Markdown: headings, paragraphs, bullet / ordered / task lists, fenced code, quotes, rules, pipe tables, inline code, strong, emphasis, strike and links ([label](entity:<id>) links an entity). Block ids are in the rich text as `doc.read` answers it (content.blocks) and in the selectors of `grep` hits; a replaced or removed block is expected at the version just read (REVISION_CONFLICT when it changed meanwhile). replace keeps the block id for the first block of the Markdown and inserts the rest after it.",
+  summary: "Write a rich text by blocks from Markdown: `append <doc> --file <md>`, `replace <doc> <block_id> --file <md>`, `replace <doc> --all --file <md>`, `rm <doc> <block_id>[,…]`; <doc> may be a Block showing the rich text",
+  description: 'Markdown: headings, paragraphs, bullet / ordered / task lists, fenced code, quotes, rules, pipe tables, inline code, strong, emphasis, strike and links ([label](entity:<id>) links an entity). <doc> is the rich text or a Block (Cell) showing it: the ids `template create` answers (`ids["<role>"]`) fill their Blocks. Block ids are in the rich text as `doc.read` answers it (content.blocks) and in the selectors of `grep` hits; a replaced or removed block is expected at the version just read (REVISION_CONFLICT when it changed meanwhile). replace <block_id> keeps the block id for the first block of the Markdown and inserts the rest after it, so Markdown of several blocks (a blank line starts another) adds them again when run again. replace --all makes the whole rich text the Markdown in one Commit: its first block keeps its id (what is anchored there stays), the other blocks go; running it again gives the same text.',
   positionals: [
     { name: "action", description: "append | replace | rm", required: true },
-    { name: "doc", description: `The rich text: ${PATH_HELP}`, required: true },
-    { name: "block", description: "replace: block id; rm: block ids, comma-separated", required: false }
+    { name: "doc", description: `The rich text, or a Block showing it: ${PATH_HELP}`, required: true },
+    { name: "block", description: "replace: block id (or --all); rm: block ids, comma-separated", required: false }
   ],
   options: [
     WORKSPACE_OPTION,
     { name: "file", property: "file", description: "append / replace: a local Markdown file", type: "string" },
-    { name: "text", property: "text", description: "append / replace: the Markdown itself", type: "string" }
+    { name: "text", property: "text", description: "append / replace: the Markdown itself", type: "string" },
+    { name: "all", property: "all", description: "replace: the whole rich text, instead of one block", type: "boolean" }
   ],
-  inputSchema: workspaceInput({ action: { type: "string", enum: ["append", "replace", "rm"] }, doc: { type: "string", minLength: 1 }, block: { type: "string" }, file: { type: "string" }, text: { type: "string" } }, ["action", "doc"]),
+  inputSchema: workspaceInput({ action: { type: "string", enum: ["append", "replace", "rm"] }, doc: { type: "string", minLength: 1 }, block: { type: "string" }, file: { type: "string" }, text: { type: "string" }, all: { type: "boolean" } }, ["action", "doc"]),
   outputSchema: OBJECT_OUTPUT,
   resultSchemaVersion: 1,
   access: WRITE_ACCESS,
@@ -14920,6 +14945,7 @@ const textCommand = {
   examples: [
     "buckyos aiws text append /docs/周报 --file notes.md --workspace ws_abc",
     'buckyos aiws text replace /docs/周报 b12 --text "## 下周计划" --workspace ws_abc',
+    "buckyos aiws text replace c7d1… --all --file story.md --workspace ws_abc",
     "buckyos aiws text rm /docs/周报 b12,b13 --workspace ws_abc"
   ],
   handler: (ctx, input) => writing(async () => {
@@ -14928,25 +14954,39 @@ const textCommand = {
     const target = requiredInputString(input, "doc");
     if (action === "append") {
       const markdown2 = await markdownInput(input);
-      const doc2 = String((await aiws(ctx, "doc.read", { workspace_id: ws, ...aiwsTarget(target), as: "meta" })).entity_id);
+      const doc2 = String((await richTextOf(ctx, ws, target, true)).entity_id);
       const ops2 = textAppend(doc2, markdown2);
       const blocks = ops2[0].blocks.map((b) => b.attrs.block_id);
       return { ...await commit(ctx, ws, ops2, "append text"), doc: doc2, blocks };
     }
     if (action !== "replace" && action !== "rm")
       throw new UsageError("AIWS_USAGE", `text: append, replace or rm, not ${action}`);
+    const all = action === "replace" && input.all === true;
+    if (all && inputString(input, "block"))
+      throw new UsageError("AIWS_USAGE", "text replace: a block id or --all, not both");
     const markdown = action === "replace" ? await markdownInput(input) : "";
-    const doc = await aiws(ctx, "doc.read", { workspace_id: ws, ...aiwsTarget(target) });
+    const doc = await richTextOf(ctx, ws, target);
     if (action === "rm") {
       const blocks = ids(requiredInputString(input, "block"));
       return { ...await commit(ctx, ws, textDeleteBlocks(doc, blocks), `delete ${blocks.length} block(s)`), doc: doc.entity_id, removed: blocks };
     }
-    const block = requiredInputString(input, "block");
-    const ops = textReplaceBlock(doc, block, markdown);
-    const added = ops.length > 1 ? ops[1].blocks.map((b) => b.attrs.block_id) : [];
-    return { ...await commit(ctx, ws, ops, `replace block ${block}`), doc: doc.entity_id, blocks: [block, ...added] };
+    const block = all ? void 0 : requiredInputString(input, "block");
+    const ops = all ? textReplaceAll(doc, markdown) : textReplaceBlock(doc, block, markdown);
+    const written = ops.flatMap((op) => op.op === "richtext.replace_block" ? [String(op.block_id)] : op.op === "richtext.insert_blocks" ? op.blocks.map((b) => b.attrs.block_id) : []);
+    return { ...await commit(ctx, ws, ops, all ? "replace the text" : `replace block ${block}`), doc: doc.entity_id, blocks: written };
   })
 };
+async function richTextOf(ctx, ws, target, meta = false) {
+  const as = meta ? { as: "meta" } : {};
+  const read2 = await aiws(ctx, "doc.read", { workspace_id: ws, ...aiwsTarget(target), ...as });
+  if (read2.type_id !== "buckyos.cell")
+    return read2;
+  const cell = meta ? await aiws(ctx, "doc.read", { workspace_id: ws, entity_id: String(read2.entity_id) }) : read2;
+  const source = cell.content?.payload?.source_ref?.entity_id;
+  if (typeof source !== "string")
+    throw new UsageError("AIWS_USAGE", `${target} is a Block showing no data`);
+  return aiws(ctx, "doc.read", { workspace_id: ws, entity_id: source, ...as });
+}
 const mvCommand = {
   verb: "mv",
   summary: "Move an entity under another parent, after its last child (a following name moves aside if taken there)",
@@ -15027,6 +15067,327 @@ const setPropCommand = {
     return { ...await commit(ctx, ws, [setProps(entity, key, props)], `set ${key} of ${entity.entity_id}`), entity_id: entity.entity_id };
   })
 };
+async function outlineOf(ctx, ws) {
+  const answer = await aiws(ctx, "doc.outline", { workspace_id: ws });
+  const live = (Array.isArray(answer.entities) ? answer.entities : []).filter((e) => !e.deleted);
+  const kids = /* @__PURE__ */ new Map();
+  for (const e of live) {
+    if (!e.parent_id)
+      continue;
+    if (!kids.has(e.parent_id))
+      kids.set(e.parent_id, []);
+    kids.get(e.parent_id).push(e);
+  }
+  const children = (id) => kids.get(id) ?? [];
+  const descendants = (id) => children(id).flatMap((e) => [e, ...descendants(e.entity_id)]);
+  const lastKey = (id) => children(id).map((e) => e.order_key).filter((k) => typeof k === "string" && k !== "").at(-1) ?? null;
+  return { byId: new Map(live.map((e) => [e.entity_id, e])), children, descendants, lastKey, epoch: String(answer.epoch ?? "") };
+}
+function inCanvasTree(tree, e) {
+  const under = (x) => !!x?.parent_id && (x.parent_id === "surfaces" || under(tree.byId.get(x.parent_id)));
+  return e.kind === "folder" && under(e);
+}
+async function entityIdOf(ctx, ws, target) {
+  const t = aiwsTarget(target);
+  if ("entity_id" in t)
+    return t.entity_id;
+  return String(expectObject$4((await aiws(ctx, "doc.resolve", { workspace_id: ws, path: t.path })).reference, "doc.resolve.reference").entity_id);
+}
+function chosenId(input, suffix) {
+  const id = inputString(input, "id");
+  if (id !== void 0 && !(/^[a-z0-9][a-z0-9_-]*$/.test(id) && id.length + suffix.length <= 64)) {
+    throw new UsageError("AIWS_USAGE", `--id ${id}: [a-z0-9][a-z0-9_-], at most ${64 - suffix.length} characters`);
+  }
+  return id;
+}
+function madeBefore(found, parentId, same) {
+  if (!found)
+    return false;
+  if (found.parent_id === parentId && same(found))
+    return true;
+  throw new ToolError("INVALID_OPERATION", `INVALID_OPERATION/ID_CONFLICT: entity_id ${found.entity_id} is already something else here`, void 0, false, { sub_code: "ID_CONFLICT" });
+}
+const pathOf = async (ctx, ws, id) => (await aiws(ctx, "doc.read", { workspace_id: ws, entity_id: id, as: "meta" })).path;
+const newCommand = {
+  verb: "new",
+  summary: "Create a folder (--folder: in a data folder, or a canvas folder under /surfaces) or an empty canvas (--canvas: under /surfaces or a canvas folder, with its content folder) after the last child of a parent",
+  description: "Its name (path segment) follows --title (`-2`, `-3`… when taken there). --id gives it a chosen entity id ([a-z0-9][a-z0-9_-]; a canvas's content folder is `<id>-content`): when that id already is such a folder or canvas under the same parent nothing is written and the answer says `created: false`, so a job can run it again; elsewhere it is ID_CONFLICT. A canvas is a flow page (Blocks one below the other, what `add` fills without coordinates) unless --layout free. Answers entity_id, path, kind (folder | surface), created and, for a canvas, content_folder_id.",
+  positionals: [{ name: "parent", description: `The parent: ${PATH_HELP}`, required: true }],
+  options: [
+    WORKSPACE_OPTION,
+    { name: "folder", property: "folder", description: "Create a folder", type: "boolean" },
+    { name: "canvas", property: "canvas", description: "Create an empty canvas", type: "boolean" },
+    { name: "layout", property: "layout", description: "canvas: flow (default) or free", type: "string", enum: ["flow", "free"] },
+    { name: "title", property: "title", description: "Its title", type: "string", required: true },
+    { name: "id", property: "id", description: "A chosen entity id: running again with it writes nothing", type: "string" }
+  ],
+  inputSchema: workspaceInput({ parent: { type: "string", minLength: 1 }, folder: { type: "boolean" }, canvas: { type: "boolean" }, layout: { type: "string", enum: ["flow", "free"] }, title: { type: "string", minLength: 1 }, id: { type: "string" } }, ["parent", "title"]),
+  outputSchema: OBJECT_OUTPUT,
+  resultSchemaVersion: 1,
+  access: WRITE_ACCESS,
+  asyncMode: "sync",
+  requiresSession: true,
+  examples: [
+    'buckyos aiws new /surfaces --folder --title "AI 芯片" --workspace ws_abc',
+    'buckyos aiws new "/surfaces/AI 芯片" --folder --title 2026-11 --id ai-chips-2611 --workspace ws_abc',
+    'buckyos aiws new "/surfaces/AI 芯片" --canvas --title 赛季进展 --workspace ws_abc'
+  ],
+  handler: (ctx, input) => writing(async () => {
+    const ws = requiredInputString(input, "workspace_id");
+    if (input.folder === true === (input.canvas === true))
+      throw new UsageError("AIWS_USAGE", "new: pass --folder or --canvas");
+    if (input.layout !== void 0 && input.canvas !== true)
+      throw new UsageError("AIWS_USAGE", "--layout goes with --canvas");
+    const kind = input.canvas === true ? "surface" : "folder";
+    const id = chosenId(input, kind === "surface" ? "-content" : "");
+    const title = requiredInputString(input, "title");
+    const tree = await outlineOf(ctx, ws);
+    const parent = await entityIdOf(ctx, ws, requiredInputString(input, "parent"));
+    const found = id ? tree.byId.get(id) : void 0;
+    if (madeBefore(found, parent, (e) => e.type_id === "buckyos.container" && e.kind === kind)) {
+      return { ok: true, created: false, entity_id: id, kind, path: await pathOf(ctx, ws, id), ...kind === "surface" ? { content_folder_id: found.content_folder_id } : {} };
+    }
+    const after = tree.lastKey(parent);
+    const ops = kind === "folder" ? [folderCreate(parent, title, { id, after })] : canvasCreate(parent, title, { id, after, layout: input.layout === "free" ? "free" : "flow", contentAfter: tree.lastKey("canvas-content") });
+    const entity_id = String(ops.at(-1).entity_id);
+    const result = await commit(ctx, ws, ops, `new ${kind} ${title}`);
+    return { ...result, created: true, entity_id, kind, path: await pathOf(ctx, ws, entity_id), ...kind === "surface" ? { content_folder_id: `${entity_id}-content` } : {} };
+  })
+};
+const num = (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0;
+function pointOf(text2) {
+  const [x, y] = text2.split(",").map((s) => s.trim() === "" ? NaN : Number(s));
+  if (!Number.isFinite(x) || !Number.isFinite(y) || text2.split(",").length !== 2)
+    throw new UsageError("AIWS_USAGE", `--at ${text2}: x,y`);
+  return { x, y };
+}
+function blockSize(picture, image) {
+  if (!image)
+    return picture ? { w: 320, h: 240 } : { w: 420, h: 220 };
+  const k = Math.min(1, 480 / Math.max(image.width, image.height, 1));
+  return { w: Math.max(24, Math.round(image.width * k)), h: Math.max(24, Math.round(image.height * k)) };
+}
+function freeSpot(siblings, after, at) {
+  if (at)
+    return at;
+  if (after)
+    return { x: num(after.placement?.x) ?? 40, y: (num(after.placement?.y) ?? 0) + (num(after.placement?.h) ?? 0) + 24 };
+  const bottom = Math.max(0, ...siblings.map((e) => (num(e.placement?.y) ?? 0) + (num(e.placement?.h) ?? 0)));
+  return { x: 40, y: bottom > 0 ? bottom + 40 : 40 };
+}
+const addCommand = {
+  verb: "add",
+  summary: "Add a Block to a canvas (or a group on one) with data of its own: rich text from Markdown (--richtext <file.md> or --text), or a picture or file already in the Zone (--asset <ObjId>: referenced, not uploaded again)",
+  description: "The data goes into the canvas's content folder and the Block owns it; one Commit. A flow page takes the Block at its end or right after --after <Block id>; a free canvas below what is on it, below --after, or at --at x,y. --asset stages a ready FileObject you may read (`asset.import_object { obj_id }`: a cyfile picture of the Spider library, a generated picture) without copying it. Markdown: as `text append`. --id gives the Block a chosen id (its data is `<id>-d`): when that Block already is on this canvas nothing is written and the answer says `created: false`. Give it a --title (an article's title): the data is named after it too (moved aside, `-2`, from a name the content folder holds). Change it later with `text replace|append <data_id>`, `set-prop`, `mv`, `rename`. Answers entity_id (the Block), data_id, created and, for an asset, object_id and media_type.",
+  positionals: [{ name: "canvas", description: `The canvas, or a group on one: ${PATH_HELP}`, required: true }],
+  options: [
+    WORKSPACE_OPTION,
+    { name: "richtext", property: "file", description: "A local Markdown file: a rich-text Block", type: "string" },
+    { name: "text", property: "text", description: "The Markdown itself: a rich-text Block", type: "string" },
+    { name: "asset", property: "asset", description: "An object id (cyfile:…): a picture or file Block", type: "string" },
+    { name: "title", property: "title", description: "The Block's title and its data's name (an article's title): what comments on it, its context window and comments left after it is deleted call it", type: "string" },
+    { name: "id", property: "id", description: "A chosen Block id: running again with it writes nothing", type: "string" },
+    { name: "after", property: "after", description: "Right after this Block (id)", type: "string" },
+    { name: "at", property: "at", description: "x,y on a free canvas", type: "string" }
+  ],
+  inputSchema: workspaceInput({ canvas: { type: "string", minLength: 1 }, file: { type: "string" }, text: { type: "string" }, asset: { type: "string" }, title: { type: "string" }, id: { type: "string" }, after: { type: "string" }, at: { type: "string" } }, ["canvas"]),
+  outputSchema: OBJECT_OUTPUT,
+  resultSchemaVersion: 1,
+  access: WRITE_ACCESS,
+  asyncMode: "sync",
+  requiresSession: true,
+  examples: [
+    'buckyos aiws add "/surfaces/AI 芯片/2026-11/11-30" --richtext lead.md --after c3f2a… --workspace ws_abc',
+    'buckyos aiws add "/surfaces/AI 芯片/赛季进展" --text "## 11 月 30 日" --id s-1130 --workspace ws_abc',
+    'buckyos aiws add "/surfaces/AI 芯片/赛季进展" --asset cyfile:1a2b… --after s-1130 --workspace ws_abc',
+    'buckyos aiws add /surfaces/看板 --text "**本周**" --at 40,600 --workspace ws_abc'
+  ],
+  handler: (ctx, input) => writing(async () => {
+    const ws = requiredInputString(input, "workspace_id");
+    if (["file", "text", "asset"].filter((k) => input[k] !== void 0).length !== 1)
+      throw new UsageError("AIWS_USAGE", "add: pass one of --richtext <file.md>, --text <markdown> or --asset <ObjId>");
+    const afterId = inputString(input, "after");
+    const at = inputString(input, "at") ? pointOf(inputString(input, "at")) : void 0;
+    if (afterId && at)
+      throw new UsageError("AIWS_USAGE", "--after and --at are exclusive");
+    const id = chosenId(input, "-d");
+    const assetId = inputString(input, "asset");
+    const markdown = assetId ? void 0 : await markdownInput(input);
+    const canvas = requiredInputString(input, "canvas");
+    const tree = await outlineOf(ctx, ws);
+    const parentId = await entityIdOf(ctx, ws, canvas);
+    const parent = tree.byId.get(parentId);
+    let surface = parent;
+    while (surface && surface.kind !== "surface")
+      surface = surface.parent_id ? tree.byId.get(surface.parent_id) : void 0;
+    if (!parent || parent.type_id !== "buckyos.container" || parent.kind !== "surface" && parent.kind !== "group" || !surface?.content_folder_id) {
+      throw new UsageError("AIWS_USAGE", `${canvas} is not a canvas or a group on one`);
+    }
+    const found = id ? tree.byId.get(id) : void 0;
+    if (madeBefore(found, parentId, (e) => e.type_id === "buckyos.cell"))
+      return { ok: true, created: false, entity_id: id, data_id: found.source_id ?? null };
+    const flow = parent.layout?.mode === "flow";
+    if (flow && at)
+      throw new UsageError("AIWS_USAGE", "--at places a Block on a free canvas; a flow page orders its Blocks (--after <Block id>)");
+    const siblings = tree.children(parentId);
+    const index = afterId ? siblings.findIndex((e) => e.entity_id === afterId) : -1;
+    if (afterId && index < 0)
+      throw new UsageError("AIWS_USAGE", `--after ${afterId} is not a Block of ${canvas}`);
+    const staged = assetId ? await aiws(ctx, "asset.import_object", { workspace_id: ws, obj_id: assetId }) : void 0;
+    const image = staged?.image;
+    const spot = flow ? void 0 : freeSpot(siblings, afterId ? siblings[index] : void 0, at);
+    const ops = blockCreate(parentId, surface.content_folder_id, staged ? { asset: { object_id: String(staged.object_id), ...image ? { image } : {} } } : { markdown }, {
+      id,
+      ...inputString(input, "title") ? { title: inputString(input, "title") } : {},
+      takenNames: new Set(tree.children(surface.content_folder_id).map((e) => e.name).filter((n) => typeof n === "string")),
+      after: afterId ? siblings[index].order_key ?? null : tree.lastKey(parentId),
+      before: afterId ? siblings.slice(index + 1).map((e) => e.order_key).find((k) => typeof k === "string" && k !== "") ?? null : null,
+      ...spot ? { placement: { ...spot, ...blockSize(Boolean(staged), image) } } : {},
+      dataAfter: tree.lastKey(surface.content_folder_id)
+    });
+    const result = await commit(ctx, ws, ops, `add a ${staged ? "picture" : "text"} Block`);
+    return { ...result, created: true, entity_id: ops[1].entity_id, data_id: ops[0].entity_id, ...staged ? { object_id: staged.object_id, media_type: staged.media_type } : {} };
+  })
+};
+const rmCommand = {
+  verb: "rm",
+  summary: "Delete an entity with everything under it (`entity.delete` with its subtree), one Commit: a Block (its own data goes with it unless something else shows it), a canvas (and its content folder), a canvas folder (and the canvases in it), a data folder or entity",
+  description: "What is under it is listed as it is read now: something added there meanwhile is REVISION_CONFLICT (run it again). Data another Block shows, a record or a rich text links, refuses with REFERENCE_BROKEN (`data.referrers`). Comments anchored on what goes stay, their anchor `target_deleted` (`notes`): take in what they say first. Nothing to delete — a path that resolves nothing, an id that is no live entity you read — answers `deleted: false` and writes nothing, so a job can run it again. Undo is the Desktop's (or `doc.undo` of the Commit). Answers entity_id, deleted and, when written, the Commit.",
+  positionals: [{ name: "path", description: PATH_HELP, required: true }],
+  options: [WORKSPACE_OPTION],
+  inputSchema: workspaceInput({ path: { type: "string", minLength: 1 } }, ["path"]),
+  outputSchema: OBJECT_OUTPUT,
+  resultSchemaVersion: 1,
+  access: { mode: "fixed", level: "destructive" },
+  asyncMode: "sync",
+  requiresSession: true,
+  examples: ["buckyos aiws rm c3f2a… --workspace ws_abc", 'buckyos aiws rm "/surfaces/AI 芯片/2026-10" --workspace ws_abc'],
+  handler: (ctx, input) => writing(async () => {
+    const ws = requiredInputString(input, "workspace_id");
+    const path = requiredInputString(input, "path");
+    const tree = await outlineOf(ctx, ws);
+    let id;
+    try {
+      id = await entityIdOf(ctx, ws, path);
+    } catch (error) {
+      if (error instanceof ToolError && error.code === "NOT_FOUND")
+        return { ok: true, deleted: false, path };
+      throw error;
+    }
+    const entity = tree.byId.get(id);
+    if (!entity)
+      return { ok: true, deleted: false, entity_id: id };
+    const ops = [];
+    const remove = (e) => {
+      const subtree = tree.descendants(e.entity_id).map((d) => d.entity_id);
+      ops.push({ op: "entity.delete", entity_id: e.entity_id, ...subtree.length ? { subtree: { delete: subtree } } : {}, expect: { rev: e.life_rev } });
+    };
+    const visit = (e) => {
+      if (inCanvasTree(tree, e)) {
+        tree.children(e.entity_id).forEach(visit);
+        ops.push({ op: "entity.delete", entity_id: e.entity_id, expect: { rev: e.life_rev } });
+        return;
+      }
+      remove(e);
+      const folder = e.kind === "surface" && e.content_folder_id ? tree.byId.get(e.content_folder_id) : void 0;
+      if (folder)
+        remove(folder);
+    };
+    visit(entity);
+    return { ...await commit(ctx, ws, ops, `delete ${entity.title ?? entity.name ?? id}`), deleted: true, entity_id: id };
+  })
+};
+async function commitTimes(ctx, ws, epoch, seqs) {
+  const out = /* @__PURE__ */ new Map();
+  const pending = [...new Set(seqs)].filter((s) => s > 0).sort((a, b) => a - b);
+  while (pending.length > 0) {
+    let changes;
+    try {
+      changes = (await aiws(ctx, "doc.get_changes", { workspace_id: ws, epoch, after_seq: pending[0] - 1, limit: 200, filter: { detail: "touched" } })).changes;
+    } catch (error) {
+      if (!(error instanceof ToolError && error.code === "BASE_TOO_OLD"))
+        throw error;
+      out.set(pending.shift(), null);
+      continue;
+    }
+    for (const c of changes)
+      if (typeof c.accepted_at === "string")
+        out.set(c.seq, Date.parse(c.accepted_at));
+    const last = changes.at(-1)?.seq ?? Infinity;
+    while (pending.length > 0 && pending[0] <= last) {
+      const seq = pending.shift();
+      if (!out.has(seq))
+        out.set(seq, null);
+    }
+  }
+  return out;
+}
+const notesCommand = {
+  verb: "notes",
+  summary: "The comments and sticky notes on the canvases under a path (a canvas, a canvas folder, /surfaces) or on another entity: body, author, the Block each is on, and when it was written",
+  description: "kind: comment (anchored: `block` is the Block it is on, `target` the reference, `quote` the text it marks, `anchor` resolved | degraded | target_deleted | unsupported — a deleted Block leaves target_deleted) or sticky_note (a note of its own on the canvas: `block` is the Block showing it). created_at / updated_at are unix ms of the Commits that made it and last changed it (null past the Workspace's history, 30 days); --since <ms> keeps those changed after it. Oldest first, canvas by canvas.",
+  positionals: [{ name: "path", description: PATH_HELP, required: true }],
+  options: [WORKSPACE_OPTION, { name: "since", property: "since", description: "Only notes made or changed after this time (unix ms)", type: "integer" }],
+  inputSchema: workspaceInput({ path: { type: "string", minLength: 1 }, since: { type: "integer", minimum: 0 } }, ["path"]),
+  outputSchema: OBJECT_OUTPUT,
+  resultSchemaVersion: 1,
+  access: READ_ACCESS,
+  asyncMode: "sync",
+  requiresSession: true,
+  examples: ['buckyos aiws notes "/surfaces/AI 芯片" --workspace ws_abc', 'buckyos aiws notes "/surfaces/AI 芯片/赛季进展" --since 1764460800000 --workspace ws_abc'],
+  handler: async (ctx, input) => {
+    const ws = requiredInputString(input, "workspace_id");
+    const path = requiredInputString(input, "path");
+    const tree = await outlineOf(ctx, ws);
+    const root = tree.byId.get(await entityIdOf(ctx, ws, path));
+    if (!root)
+      throw new ToolError("NOT_FOUND", `NOT_FOUND: ${path}`);
+    const scopes = root.kind === "surface" ? [root] : tree.descendants(root.entity_id).filter((e) => e.kind === "surface");
+    if (scopes.length === 0)
+      scopes.push(root);
+    const seen = /* @__PURE__ */ new Set();
+    const found = [];
+    for (const scope of scopes) {
+      const blocks = [scope, ...tree.descendants(scope.entity_id)];
+      const folder = scope.kind === "surface" ? scope.content_folder_id ?? void 0 : void 0;
+      const targets = [...new Set([...blocks.flatMap((e) => [e.entity_id, e.source_id ?? ""]), ...folder ? tree.descendants(folder).map((e) => e.entity_id) : []].filter(Boolean))];
+      const shownBy = (id) => blocks.find((e) => e !== scope && (e.entity_id === id || e.source_id === id))?.entity_id ?? null;
+      for (let i = 0; i < targets.length; i += 1e3) {
+        const listed = await aiws(ctx, "doc.list_annotations", { workspace_id: ws, target_ids: targets.slice(i, i + 1e3), ...i === 0 ? { parent_id: folder ?? scope.entity_id } : {} });
+        for (const a of Array.isArray(listed.annotations) ? listed.annotations : []) {
+          const id = String(a.entity_id);
+          if (seen.has(id))
+            continue;
+          seen.add(id);
+          const content = a.content ?? {};
+          const p = content.payload ?? {};
+          const target = p.target;
+          const quote = p.context?.quote?.exact;
+          found.push({
+            note: {
+              entity_id: id,
+              kind: target ? "comment" : "sticky_note",
+              canvas: scope.kind === "surface" ? scope.entity_id : null,
+              block: shownBy(target?.entity_id ?? id),
+              body: p.body ?? "",
+              author: p.author ?? a.created_by ?? null,
+              ...p.author_name ? { author_name: p.author_name } : {},
+              ...target ? { target } : {},
+              ...quote ? { quote } : {},
+              ...target && content.anchor?.state ? { anchor: content.anchor.state } : {}
+            },
+            created: Number(a.life_rev ?? 0),
+            updated: Math.max(Number(a.life_rev ?? 0), Number(a.content_rev ?? 0))
+          });
+        }
+      }
+    }
+    const times = await commitTimes(ctx, ws, tree.epoch, found.flatMap((f) => [f.created, f.updated]));
+    const since = typeof input.since === "number" ? input.since : void 0;
+    const notes = found.map((f) => ({ ...f.note, created_at: times.get(f.created) ?? null, updated_at: times.get(f.updated) ?? null })).filter((n) => since === void 0 || n.updated_at !== null && n.updated_at > since);
+    return { ok: true, notes };
+  }
+};
 const infoCommand = {
   verb: "info",
   summary: "Workspace info: versions, capabilities of the caller, usage, where wish runs execute by default",
@@ -15039,6 +15400,21 @@ const infoCommand = {
   requiresSession: true,
   examples: ["buckyos aiws info --workspace ws_abc"],
   handler: (ctx, input) => aiws(ctx, "ws.get_info", { workspace_id: requiredInputString(input, "workspace_id") })
+};
+const wsEnsureCommand = {
+  verb: "ws-ensure",
+  summary: "Your workspace of a name, created when you have none: workspace_id, name, title, epoch, head_seq, created",
+  description: "The name ([a-z0-9][a-z0-9._-], ≤ 64) is unique among your workspaces and fixed; the title (--title when it is created, else the name) stays editable. Concurrent calls create one. For a workspace a job keeps coming back to, e.g. one per kind of paper.",
+  positionals: [{ name: "name", description: "The workspace name", required: true }],
+  options: [{ name: "title", property: "title", description: "Its title when it is created (default: the name)", type: "string" }],
+  inputSchema: { type: "object", properties: { name: { type: "string", minLength: 1 }, title: { type: "string" } }, required: ["name"], additionalProperties: false },
+  outputSchema: OBJECT_OUTPUT,
+  resultSchemaVersion: 1,
+  access: WRITE_ACCESS,
+  asyncMode: "sync",
+  requiresSession: true,
+  examples: ["buckyos aiws ws-ensure paper-reading --title 阅读画报"],
+  handler: (ctx, input) => aiws(ctx, "ws.ensure", { name: requiredInputString(input, "name"), ...given(input, { title: "title" }) })
 };
 const runGetCommand = {
   verb: "run-get",
@@ -15818,7 +16194,7 @@ async function pikgVerb(ctx, verb, input) {
   return expectObject$4(await command2.handler(ctx, input), `pikg ${verb}`);
 }
 async function uploadPackage(ctx, path) {
-  const bucket_id = `user/aiworkspace/${ctx.principal.id}/exports`;
+  const bucket_id = `user/aiworkspace/${String((await aiws(ctx, "ext.list_library", {})).owner)}/exports`;
   const key = `aiws/${Date.now()}-${getHost().path.basename(path)}`;
   const bytes = await getHost().readFile(path);
   if (bytes.byteLength > 32 * 1024 * 1024)
@@ -15939,6 +16315,7 @@ const extUpgradeCommand = {
 const libraryCommand = {
   verb: "library",
   summary: "Your AI Workspace control library: `list` (each control with the identities it depends on, `deps`, and the package’s templates), `install <file.pikg>` (an aiws package, dev mode), `remove <pkg_id>`, `bundle <pkg_id> --out <file.json>` (the controls with their bytes, for `ext-import --bundle` in another Zone)",
+  description: "An Agent has no library of its own: it uses its owner's (`owner` in the `list` answer), as the Workspaces it creates are its owner's — what it installs the owner sees in AI Workspace, and the owner's packages and templates are there for it. A read-only Agent only lists.",
   positionals: [{ name: "action", description: "list | install | remove | bundle", required: true }, { name: "target", description: "install: local .pikg path; remove, bundle: package id", required: false }],
   options: [
     { name: "out", property: "out", description: "bundle: the JSON file to write", type: "string" },
@@ -16048,7 +16425,7 @@ const extImportCommand = {
 };
 function createParams(text2, declared) {
   const out = {};
-  for (const pair of text2.split(",").map((s) => s.trim()).filter(Boolean)) {
+  for (const pair of text2.split(/,(?=\s*[^\s,=]+=)/).map((s) => s.trim()).filter(Boolean)) {
     const cut = pair.indexOf("=");
     const name = cut > 0 ? pair.slice(0, cut) : "";
     if (!Object.hasOwn(declared, name))
@@ -16127,14 +16504,16 @@ async function exportTemplate(ctx, input) {
 }
 const templateCommand = {
   verb: "template",
-  summary: "Workspace templates (snapshots carried in control packages): `list` (the templates of your library), `create <pkg_id>#<template_id>` (a new Workspace from one: answers its workspace_id), `export` (Surfaces of a Workspace as a template bundle; --pikg / --install pack it with the controls it needs and install it)",
-  description: "create: --title names the new Workspace; --param k=v[,k=v…] sets the template’s params (typed as the template declares them; `template list` shows them). Installing a template never creates a Workspace; each create makes an independent one. export: --workspace, --surfaces s1,s2, --id and --title are required; --data e1,e2 carries data entities along, --param name:type[:default][,…] (type string | number | boolean) declares what a creator fills into {{params.<name>}}, --reset t1,t2 names tables a new Workspace starts without rows. It writes <out>/aiws/ (aiws-manifest.json at manifest_version 3 with the template in workspace_templates, controls/<dir>/ of the controls it needs, templates/<id>/), then packs and installs it as `ext-export` does.",
+  summary: "Workspace templates (snapshots carried in control packages): `list` (the templates of your library), `create <pkg_id>#<template_id>` (a new Workspace from one: answers its workspace_id; with --workspace --parent its canvases in a Workspace you have), `export` (Surfaces of a Workspace as a template bundle; --pikg / --install pack it with the controls it needs and install it)",
+  description: "create: --title names the new Workspace; --param k=v[,k=v…] sets the template’s params (typed as the template declares them; `template list` shows them; a comma not followed by `<name>=` stays in the value). Installing a template never creates a Workspace; each create makes an independent one. create --workspace <ws> --parent <path or id> puts the template’s canvases with their Blocks, content and the controls they need into that Workspace under the parent (/surfaces or a canvas folder) in one Commit, --title naming the first canvas: ids are remapped from --seed (default: --idempotency-key, else a new one), so the same seed again makes nothing and answers the canvases already there (`created: false`). It answers root_id (the first canvas), roots, ids (the template’s entity ids → the new ones: find a Block the template names, e.g. `ids.lead`), created, path and, when the Workspace has a public origin, url (the canvas’s page). export: --workspace, --surfaces s1,s2, --id and --title are required; --data e1,e2 carries data entities along, --param name:type[:default][,…] (type string | number | boolean) declares what a creator fills into {{params.<name>}}, --reset t1,t2 names tables a new Workspace starts without rows. It writes <out>/aiws/ (aiws-manifest.json at manifest_version 3 with the template in workspace_templates, controls/<dir>/ of the controls it needs, templates/<id>/), then packs and installs it as `ext-export` does.",
   positionals: [{ name: "action", description: "list | create | export", required: true }, { name: "target", description: "create: <pkg_id>#<template_id>", required: false }],
   options: [
-    { name: "workspace", property: "workspace_id", description: "export: Workspace id (ws_…)", type: "string" },
+    { name: "workspace", property: "workspace_id", description: "create: the Workspace to put the canvases in (default: a new one); export: Workspace id (ws_…)", type: "string" },
+    { name: "parent", property: "parent", description: "create with --workspace: where the canvases go, /surfaces or a canvas folder (path or id)", type: "string" },
+    { name: "seed", property: "seed", description: "create with --workspace: the seed of the new ids (default: --idempotency-key, else a new one); the same seed again makes nothing", type: "string" },
     { name: "surfaces", property: "surfaces", description: "export: Surface ids, comma-separated", type: "string" },
     { name: "id", property: "id", description: "export: template id ([a-z0-9][a-z0-9-]{0,63})", type: "string" },
-    { name: "title", property: "title", description: "create: title of the new Workspace; export: title of the template", type: "string" },
+    { name: "title", property: "title", description: "create: title of the new Workspace (with --workspace: of the first canvas); export: title of the template", type: "string" },
     { name: "description", property: "description", description: "export: what the template is for", type: "string" },
     { name: "data", property: "data", description: "export: data entity ids to carry along, comma-separated", type: "string" },
     { name: "param", property: "param", description: "create: k=v[,k=v…]; export: name:type[:default][,…]", type: "string" },
@@ -16148,6 +16527,8 @@ const templateCommand = {
       action: { type: "string", enum: ["list", "create", "export"] },
       target: { type: "string" },
       workspace_id: { type: "string" },
+      parent: { type: "string" },
+      seed: { type: "string" },
       surfaces: { type: "string" },
       id: { type: "string" },
       title: { type: "string" },
@@ -16169,6 +16550,7 @@ const templateCommand = {
   examples: [
     "buckyos aiws template list",
     'buckyos aiws template create team-pack.alice.bns.did#team-board --title "Ops board" --param team_name=Ops',
+    'buckyos aiws template create paper.alice.bns.did#morning --workspace ws_abc --parent "/surfaces/AI 芯片/2026-11" --seed ai-chips-20261130-am --title "11 月 30 日早报" --param "topic=AI 芯片,date=2026-11-30"',
     'buckyos aiws template export --workspace ws_abc --surfaces sf_board --id team-board --title "Team task board" --param team_name:string:Team --reset tasks --out ./team-pack --install'
   ],
   handler: async (ctx, input) => {
@@ -16198,7 +16580,28 @@ const templateCommand = {
       params = createParams(param, found.params ?? {});
     }
     const title = inputString(input, "title");
-    return aiws(ctx, "ext.create_from_template", { pkg_id, template_id, ...title ? { title } : {}, ...params ? { params } : {} });
+    const ws = inputString(input, "workspace_id");
+    if (!ws) {
+      if (inputString(input, "parent") || inputString(input, "seed"))
+        throw new UsageError("AIWS_USAGE", "--parent and --seed go with --workspace");
+      return aiws(ctx, "ext.create_from_template", { pkg_id, template_id, ...title ? { title } : {}, ...params ? { params } : {} });
+    }
+    const parent = inputString(input, "parent");
+    if (!parent)
+      throw new UsageError("AIWS_USAGE", "template create --workspace: pass --parent <path or id> (/surfaces or a canvas folder)");
+    const made = await aiws(ctx, "ext.add_from_template", {
+      workspace_id: ws,
+      pkg_id,
+      template_id,
+      parent_id: await entityIdOf(ctx, ws, parent),
+      id_seed: inputString(input, "seed") ?? ctx.idempotencyKey ?? crypto.randomUUID(),
+      ...title ? { title } : {},
+      ...params ? { params } : {}
+    });
+    const root = await aiws(ctx, "doc.read", { workspace_id: ws, entity_id: String(made.root_id), as: "meta" });
+    const info = await aiws(ctx, "ws.get_info", { workspace_id: ws });
+    const url = aiwsPageUrl(info.public_base, String(info.title ?? ""), { id: String(made.root_id), title: String(root.title ?? "") });
+    return { ...made, path: root.path, ...url ? { url } : {} };
   }
 };
 const selectNameCommand = {
@@ -16218,8 +16621,8 @@ const selectNameCommand = {
 function createAiwsModule() {
   return {
     name: "aiws",
-    summary: "AI Workspace: find and read a workspace by path (ls, find, grep, stat, cat, resolve, read), its permissions (acl, acl-edit), query its tables in SQL (sql), write tables, rich text and common properties (table, text, mv, rename, set-prop), resolve conflicting workspace names (select-name), Block-controls (catalogue, import, export), extension controls (build, pull, export, library, import, upgrade), Workspace templates (list, create, export), and execute wish runs as their executor (claim, heartbeat, report) or roll one back",
-    commands: [infoCommand, selectNameCommand, lsCommand, findCommand, grepCommand, statCommand, aclCommand, aclEditCommand, catCommand, resolveCommand, readCommand, sqlCommand, tableCommand, textCommand, mvCommand, renameCommand, setPropCommand, placeCommand, controlsCommand, importCommand, exportCommand, buildCommand, pullCommand, extExportCommand, libraryCommand, extImportCommand, extUpgradeCommand, templateCommand, runGetCommand, runClaimCommand, runHeartbeatCommand, runFilesCommand, runToolCommand, runExecCommand, runProgramCommand, runReportCommand, runRollbackCommand, runStartCommand]
+    summary: "AI Workspace: find a workspace by name or make it (ws-ensure), find and read a workspace by path (ls, find, grep, stat, cat, resolve, read) and the notes left on its canvases (notes), its permissions (acl, acl-edit), query its tables in SQL (sql), write tables, rich text and common properties (table, text, mv, rename, set-prop), make and delete folders, canvases and Blocks (new, add, rm), resolve conflicting workspace names (select-name), Block-controls (catalogue, import, export), extension controls (build, pull, export, library, import, upgrade), Workspace templates (list, create — a new Workspace or canvases in one you have —, export), and execute wish runs as their executor (claim, heartbeat, report) or roll one back",
+    commands: [infoCommand, wsEnsureCommand, selectNameCommand, lsCommand, findCommand, grepCommand, notesCommand, statCommand, aclCommand, aclEditCommand, catCommand, resolveCommand, readCommand, sqlCommand, tableCommand, textCommand, newCommand, addCommand, rmCommand, mvCommand, renameCommand, setPropCommand, placeCommand, controlsCommand, importCommand, exportCommand, buildCommand, pullCommand, extExportCommand, libraryCommand, extImportCommand, extUpgradeCommand, templateCommand, runGetCommand, runClaimCommand, runHeartbeatCommand, runFilesCommand, runToolCommand, runExecCommand, runProgramCommand, runReportCommand, runRollbackCommand, runStartCommand]
   };
 }
 const VERSION = TOOL_VERSION;

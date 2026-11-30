@@ -676,6 +676,9 @@ export function compatManifest(value: unknown): AiwsManifest {
 }
 
 const TEMPLATE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/
+/** A template's `meta`: anything its author keeps with it, a JSON object of at most this many bytes of JSON text (the
+ * service's `MAX_META_BYTES`); never read by the service. */
+const AIWS_TEMPLATE_META_BYTES = 4096
 
 /** Where a Workspace template's files sit in a bundle: `templates/<id>/` (`snapshot.json`, `objects/`, `chunks/`). */
 export function templateDir(id: string): string {
@@ -693,9 +696,10 @@ export async function aiwsTemplateDigest(files: Iterable<[string, Uint8Array]>, 
 
 /** The shape of a `workspace_templates` item (schemas/template.schema.json); `controls` are the manifest's identities. */
 function templateProblems(t: unknown, controls: Set<string>): string[] {
-  if (!isRecord(t)) return ['a template is an object { id, title, snapshot, digest, requires, description?, params?, reset? }']
+  if (!isRecord(t)) return ['a template is an object { id, title, snapshot, digest, requires, description?, params?, reset?, meta? }']
   const out: string[] = []
-  for (const k of Object.keys(t)) if (!['id', 'title', 'description', 'snapshot', 'digest', 'requires', 'params', 'reset'].includes(k)) out.push(`unknown key ${k}`)
+  for (const k of Object.keys(t)) if (!['id', 'title', 'description', 'snapshot', 'digest', 'requires', 'params', 'reset', 'meta'].includes(k)) out.push(`unknown key ${k}`)
+  if (t.meta !== undefined && (!isRecord(t.meta) || encoder.encode(JSON.stringify(t.meta)).length > AIWS_TEMPLATE_META_BYTES)) out.push(`meta: a JSON object of at most ${AIWS_TEMPLATE_META_BYTES} bytes (its JSON text)`)
   if (typeof t.id !== 'string' || !TEMPLATE_ID.test(t.id)) out.push('id: [a-z0-9][a-z0-9-]{0,63}')
   else if (t.snapshot !== `${templateDir(t.id)}snapshot.json`) out.push(`snapshot must be ${templateDir(t.id)}snapshot.json`)
   if (typeof t.title !== 'string' || !t.title || t.title.length > 256) out.push('title: 1…256 characters')

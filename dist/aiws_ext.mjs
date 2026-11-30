@@ -1,4 +1,4 @@
-import { av as checkBindSteps } from "./aiws_bind-16246660.mjs";
+import { aw as checkBindSteps } from "./aiws_bind-76ab520d.mjs";
 import "./object_url-20e94b67.mjs";
 import "./ndn_types-0fac2499.mjs";
 const AIWS_COMPONENT_FILE = "component.json";
@@ -849,6 +849,7 @@ function compatManifest(value) {
   return { manifest_version: version, purpose: "aiws", host_api: m.host_api ?? {}, controls: m.controls, workspace_templates: Array.isArray(m.workspace_templates) ? m.workspace_templates : [] };
 }
 const TEMPLATE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const AIWS_TEMPLATE_META_BYTES = 4096;
 function templateDir(id) {
   return `templates/${id}/`;
 }
@@ -862,11 +863,13 @@ async function aiwsTemplateDigest(files, id) {
 }
 function templateProblems(t, controls) {
   if (!isRecord(t))
-    return ["a template is an object { id, title, snapshot, digest, requires, description?, params?, reset? }"];
+    return ["a template is an object { id, title, snapshot, digest, requires, description?, params?, reset?, meta? }"];
   const out = [];
   for (const k of Object.keys(t))
-    if (!["id", "title", "description", "snapshot", "digest", "requires", "params", "reset"].includes(k))
+    if (!["id", "title", "description", "snapshot", "digest", "requires", "params", "reset", "meta"].includes(k))
       out.push(`unknown key ${k}`);
+  if (t.meta !== void 0 && (!isRecord(t.meta) || encoder.encode(JSON.stringify(t.meta)).length > AIWS_TEMPLATE_META_BYTES))
+    out.push(`meta: a JSON object of at most ${AIWS_TEMPLATE_META_BYTES} bytes (its JSON text)`);
   if (typeof t.id !== "string" || !TEMPLATE_ID.test(t.id))
     out.push("id: [a-z0-9][a-z0-9-]{0,63}");
   else if (t.snapshot !== `${templateDir(t.id)}snapshot.json`)

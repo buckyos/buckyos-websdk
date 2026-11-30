@@ -646,6 +646,8 @@ export interface EffectiveConfig {
     json: boolean;
     json_schema?: JsonValue;
     disable_capabilities?: string[];
+    /** The model's own web search (`--web-search`); omitted when off. */
+    web_search?: boolean;
     tools: EffectiveTools;
     config_files: string[];
     sources: Record<string, string>;

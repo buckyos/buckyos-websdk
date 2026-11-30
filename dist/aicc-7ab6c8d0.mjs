@@ -501,11 +501,12 @@ class AiccLlmClient {
       execution_mode: "immediate"
     };
     const exact = req.model_alias.includes("@");
-    const method = exact ? "chat.completions.create" : "helper.llm_chat";
+    const webSearch = isObject(req.provider_options) && req.provider_options.web_search === true;
+    const method = `${exact ? "chat.completions.create" : "helper.llm_chat"}${webSearch ? " with web search" : ""}`;
     let response;
     try {
       if (exact) {
-        const r = { exact_model: req.model_alias, ...common };
+        const r = { exact_model: req.model_alias, ...webSearch ? { web_search: true } : {}, ...common };
         response = await this.client.chatCompletionsCreate(r);
       } else {
         const requirements = {};
@@ -520,6 +521,10 @@ class AiccLlmClient {
           ...Object.keys(disable).length ? { disable } : {},
           ...this.options.route_group ? { route_group: this.options.route_group } : {}
         };
+        if (webSearch) {
+          await this.checkWebSearch(r);
+          r.requirements = { ...requirements, web_search: true };
+        }
         response = await this.client.helperLlmChat(r);
       }
     } catch (e) {
@@ -554,6 +559,35 @@ class AiccLlmClient {
     throw providerError(
       "permanent",
       `aicc ${method} returned async task \`${response.task_id}\`; xllm does not poll async tasks — use a synchronous-capable model`
+    );
+  }
+  /**
+   * The model a routed request lands on must search by itself (Rust
+   * `check_web_search`): AICC never switches models, and requiring
+   * `web_search` would route past the usecase's own model to one that can.
+   */
+  async checkWebSearch(r) {
+    var _a, _b;
+    let route;
+    try {
+      route = await this.client.routeResolve({
+        api_type: "llm",
+        logical_model: r.logical_model,
+        execution_mode: "immediate",
+        ...r.trace_id ? { trace_id: r.trace_id } : {},
+        ...r.requirements ? { requirements: r.requirements } : {},
+        ...r.disable ? { disable: r.disable } : {},
+        ...r.route_group ? { route_group: r.route_group } : {}
+      });
+    } catch (e) {
+      throw providerErrorFromRpc("aicc route.resolve failed", e);
+    }
+    if ((_a = route.enabled_capabilities) == null ? void 0 : _a.includes("web_search"))
+      return;
+    const why = ((_b = route.disabled_capabilities) == null ? void 0 : _b.includes("web_search")) ? `web search is turned off on \`${r.logical_model}\`` : "the model has no web search";
+    throw providerError(
+      refused(REFUSED_UNSUPPORTED_OPERATION),
+      `web search unavailable: \`${r.logical_model}\` uses \`${route.selected_exact_model}\` and ${why}; AICC does not switch models for it, so search another way or choose a model with web search`
     );
   }
 }
@@ -593,4 +627,4 @@ export {
   mergeUsage as y,
   rustTextContent as z
 };
-//# sourceMappingURL=aicc-58de0711.mjs.map
+//# sourceMappingURL=aicc-7ab6c8d0.mjs.map

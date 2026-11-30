@@ -80,6 +80,7 @@ describe('vectors: prompt_assembly', () => {
             const plan = assemblePrompt({
               merged, overrideSystem: c.override_system, overrideSelect: c.override_select, groupName,
               group: groupName !== undefined ? merged.prompt.groups?.[groupName] : undefined, loopModel: c.loop_model, tools: c.tools, env, json: c.json,
+              webSearch: c.web_search === true,
             })
             got = { mode: plan.mode, system_prompt: plan.system_prompt, runtime_protocol: plan.runtime_protocol, sections: plan.sections,
               template_vars: plan.template_vars, ...(plan.user_request !== undefined ? { user_request: plan.user_request } : {}) }

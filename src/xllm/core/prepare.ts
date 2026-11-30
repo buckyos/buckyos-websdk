@@ -15,7 +15,7 @@ import {
 } from './config'
 import type { MergedConfig } from './config'
 import { TemplateEnv, assemblePrompt, runtimeTemplateValues } from './prompt'
-import { RUNTIME_PROTOCOL_VERSION, buildRulesSystemText, buildRuntimeProtocol } from './protocol'
+import { RUNTIME_PROTOCOL_VERSION, buildCapabilitiesText, buildRuntimeProtocol } from './protocol'
 import { checkSiteConfig, SITE_KIND } from './site_policy'
 import { textMessage } from './messages'
 import { xmlEscape } from './xml'
@@ -58,6 +58,8 @@ export interface TaskOverrides {
   json?: boolean
   json_schema?: JsonValue
   disable_capabilities?: string[]
+  /** Ask for the model's own web search; a model without it fails the call (AICC does not switch models). */
+  web_search?: boolean
 }
 
 function summarize(text: string): string {
@@ -210,6 +212,16 @@ export async function prepareTask(llmContext: JsonValue | undefined, origin: str
   if (jsonOut && loopModel === 'behavior' && resultFormat.kind === 'raw') {
     throw XllmError.capability('--json cannot be satisfied with `loop_model: behavior` and `result_format: raw` (the raw behavior response is XML); use e.g. `result_format: result.report`')
   }
+  const webSearch = overrides.web_search === true
+  if (webSearch) {
+    if ((provider.kind ?? 'buckyos') !== 'buckyos') {
+      throw XllmError.capability("--web-search needs the buckyos provider: the model's own web search goes through AICC")
+    }
+    if (overrides.disable_capabilities?.includes('web_search')) {
+      throw XllmError.input('web_search is both enabled and in disable_capabilities')
+    }
+    sources.web_search = 'cli'
+  }
 
   const structured = input.structured !== undefined
   const groupName = selectPromptGroup(merged, overrides, structured)
@@ -226,12 +238,13 @@ export async function prepareTask(llmContext: JsonValue | undefined, origin: str
     prompt = {
       mode: 'custom', loop_model: loopModel, sections: [], custom_system_source: 'structured input', runtime_protocol: runtimeProtocol,
       protocol_version: RUNTIME_PROTOCOL_VERSION,
-      system_prompt: `## capabilities\n${buildRulesSystemText(loopModel, tools)}\n\n## runtime_protocol\n${runtimeProtocol.trimEnd()}\n`,
+      system_prompt: `## capabilities\n${buildCapabilitiesText(loopModel, tools, webSearch)}\n\n## runtime_protocol\n${runtimeProtocol.trimEnd()}\n`,
       user_request_source: 'structured', template_vars: {}, runtime_vars: runtimeTemplateValues(info),
     }
   } else {
     prompt = assemblePrompt({
       merged, overrideSystem: overrides.system, overrideSelect: overrides.select, groupName, group, loopModel, tools, env, json: jsonOut,
+      webSearch,
     })
   }
 
@@ -296,6 +309,7 @@ export async function prepareTask(llmContext: JsonValue | undefined, origin: str
   if (fileModel !== undefined) config.file_model = fileModel
   if (jsonSchema !== undefined) config.json_schema = jsonSchema
   if (overrides.disable_capabilities?.length) config.disable_capabilities = [...overrides.disable_capabilities]
+  if (webSearch) config.web_search = true
   const inputRecord: InputRecord = { request_source: requestSource, attachments: records }
   if (request !== undefined) inputRecord.request = request
   if (stdinRole !== undefined) inputRecord.stdin_role = stdinRole

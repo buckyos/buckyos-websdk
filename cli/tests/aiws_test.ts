@@ -18,6 +18,11 @@ Deno.test('aiws verbs are registered with their access levels', () => {
   for (
     const [verb, level] of [
       ['info', 'read'],
+      ['ws-ensure', 'write'],
+      ['new', 'write'],
+      ['add', 'write'],
+      ['rm', 'destructive'],
+      ['notes', 'read'],
       ['read', 'read'],
       ['ls', 'read'],
       ['find', 'read'],
@@ -96,7 +101,7 @@ Deno.test('finding and reading map onto doc.list / doc.find / doc.query / doc.re
 
 Deno.test('acl and acl-edit map onto acl.* by path (permission model: entries, groups, anonymous access, entries, publications)', async () => {
   const calls: RecordedCall[] = []
-  const clients = clientsFor(calls, (method) => (method === 'doc.resolve' ? { ok: true, entity_id: 'grades' } : { ok: true, method }))
+  const clients = clientsFor(calls, (method) => (method === 'doc.resolve' ? { ok: true, reference: { entity_id: 'grades', workspace_id: 'ws_a' }, path: '/data/成绩' } : { ok: true, method }))
   const registry = createRegistry()
   assertEquals(parseCommandArgs(registry.get('aiws', 'acl-edit'), ['set', '@teachers', '/data/成绩', '--allow', 'read,update', '--deny', 'delete', '--workspace', 'ws_a'], undefined).input,
     { action: 'set', target: '@teachers', arg: '/data/成绩', allow: 'read,update', deny: 'delete', workspace_id: 'ws_a' })
@@ -122,6 +127,64 @@ Deno.test('acl and acl-edit map onto acl.* by path (permission model: entries, g
   assertEquals([calls.at(-1)?.method, calls.at(-1)?.params], ['ws.create_entry', { workspace_id: 'ws_a', group_id: 'visitors', methods: { guest: true, password: true }, max_joins: 20 }])
   await run('acl-edit', { workspace_id: 'ws_a', action: 'publish', target: '/data/成绩', name: 'grades' }, clients)
   assertEquals([calls.at(-1)?.method, calls.at(-1)?.params], ['ws.publish', { workspace_id: 'ws_a', entity_id: 'grades', name: 'grades' }])
+})
+
+Deno.test('acl-edit set and rm on a canvas or a canvas folder take its canvases\' content folders along, in one acl.set', async () => {
+  const entities = [
+    { entity_id: 'surfaces', parent_id: 'root', kind: 'surfaces' },
+    { entity_id: 'topic-a', parent_id: 'surfaces', kind: 'folder' },
+    { entity_id: 'month', parent_id: 'topic-a', kind: 'folder' },
+    { entity_id: 'c1', parent_id: 'month', kind: 'surface', content_folder_id: 'c1-content' },
+    { entity_id: 'b1', parent_id: 'c1', type_id: 'buckyos.cell' },
+    { entity_id: 'c2', parent_id: 'topic-a', kind: 'surface', content_folder_id: 'c2-content' },
+    { entity_id: 'topic-b', parent_id: 'surfaces', kind: 'folder' },
+    { entity_id: 'c3', parent_id: 'topic-b', kind: 'surface', content_folder_id: 'c3-content' },
+    { entity_id: 'c1-content', parent_id: 'canvas-content', kind: 'folder' },
+    { entity_id: 'c2-content', parent_id: 'canvas-content', kind: 'folder' },
+    { entity_id: 'c3-content', parent_id: 'canvas-content', kind: 'folder' },
+    { entity_id: 'notes', parent_id: 'data', kind: 'folder' },
+  ]
+  const paths: Record<string, string> = { '/surfaces': 'surfaces', '/surfaces/topic-a': 'topic-a', '/data/notes': 'notes' }
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (method, params) => {
+    if (method === 'doc.resolve') {
+      const id = paths[String(params.path)]
+      return id ? { ok: true, reference: { entity_id: id } } : { ok: false, error: { code: 'NOT_FOUND', detail: 'no such path' } }
+    }
+    if (method === 'doc.outline') return { ok: true, epoch: 'ep', entities }
+    if (method === 'acl.set') {
+      const changes = params.changes as { subject: string; resource: string; allow?: string[] }[]
+      return { ok: true, acl_rev: 3, changes: changes.map((c) => ({ ...c, resource: { entity_id: c.resource, path: `/p/${c.resource}` } })) }
+    }
+    throw new Error(method)
+  })
+  const sets = () => calls.filter((c) => c.method === 'acl.set')
+  // a canvas folder: the folder, and the content folder of each canvas under it at any depth
+  const shared = await run('acl-edit', { workspace_id: 'ws_a', action: 'set', target: '@friends', arg: '/surfaces/topic-a', allow: 'read,comment,update' }, clients)
+  const allow = ['read', 'comment', 'update']
+  assertEquals(sets().at(-1)?.params, { workspace_id: 'ws_a', changes: [
+    { subject: '@friends', resource: '/surfaces/topic-a', allow, deny: [] },
+    { subject: '@friends', resource: 'c1-content', allow, deny: [] },
+    { subject: '@friends', resource: 'c2-content', allow, deny: [] },
+  ] })
+  assertEquals(shared.linked, [{ canvas_id: 'c1', entity_id: 'c1-content', path: '/p/c1-content' }, { canvas_id: 'c2', entity_id: 'c2-content', path: '/p/c2-content' }])
+  assertEquals(sets().length, 1)
+  // a canvas by id: its own content folder; rm removes both
+  await run('acl-edit', { workspace_id: 'ws_a', action: 'set', target: 'bob', arg: 'c3', deny: 'read' }, clients)
+  assertEquals(sets().at(-1)?.params.changes, [{ subject: 'bob', resource: 'c3', allow: [], deny: ['read'] }, { subject: 'bob', resource: 'c3-content', allow: [], deny: ['read'] }])
+  await run('acl-edit', { workspace_id: 'ws_a', action: 'rm', target: 'bob', arg: 'c3' }, clients)
+  assertEquals(sets().at(-1)?.params.changes, [{ subject: 'bob', resource: 'c3' }, { subject: 'bob', resource: 'c3-content' }])
+  // /surfaces: every canvas
+  await run('acl-edit', { workspace_id: 'ws_a', action: 'set', target: '@all', arg: '/surfaces', allow: 'read' }, clients)
+  assertEquals((sets().at(-1)?.params.changes as { resource: string }[]).map((c) => c.resource), ['/surfaces', 'c1-content', 'c2-content', 'c3-content'])
+  // anything else, the workspace, or what resolves to nothing (an entry left on something deleted): the entry alone
+  for (const arg of ['/data/notes', undefined, '/gone', 'c-deleted']) {
+    calls.length = 0
+    const answer = await run('acl-edit', { workspace_id: 'ws_a', action: 'rm', target: 'bob', ...(arg ? { arg } : {}) }, clients)
+    assertEquals([sets().length, sets()[0].params.changes, answer.linked], [1, [{ subject: 'bob', resource: arg ?? '/' }], []])
+  }
+  const help = createRegistry().describe('aiws', 'acl-edit') as { description?: string }
+  assertEquals(help.description?.includes('run the same set again'), true)
 })
 
 Deno.test('sql sends one SELECT with its aliases and parameters', async () => {
@@ -211,6 +274,234 @@ Deno.test('text, mv, rename and set-prop build their operations from what they r
   await assertRejects(() => run('rename', { workspace_id: 'ws_a', path: '/data/draft' }, clients), 'AIWS_USAGE')
   await run('set-prop', { workspace_id: 'ws_a', path: '/surfaces/board/kpi', key: 'config', props: '{"label":"Sales","color":null}' }, clients)
   assertEquals(calls.at(-1)?.params.operations, [{ op: 'entity.set_props', entity_id: 'blk', key: 'config', props: { label: 'Sales', color: null }, expect: { label: 5, color: 0 } }])
+})
+
+Deno.test('text takes a Block showing the rich text, and replace --all makes the whole text the Markdown, the same again on a rerun', async () => {
+  const calls: RecordedCall[] = []
+  const story = { ok: true, entity_id: 's1-i1-d', type_id: 'buckyos.richtext', content: {
+    blocks: { 's1-i1': { hash: 'h1', struct_rev: 4 }, x2: { hash: 'h2', struct_rev: 5 }, li: { hash: 'h3', struct_rev: 5 } },
+    content: { type: 'doc', content: [{ type: 'paragraph', attrs: { block_id: 's1-i1' } }, { type: 'bullet_list', attrs: { block_id: 'x2' }, content: [{ type: 'list_item', attrs: { block_id: 'li' } }] }] },
+  } }
+  const clients = clientsFor(calls, (method, params) => {
+    if (method === 'ws.get_info') return { ok: true, epoch: 'ep_a' }
+    if (method === 'doc.commit') return { status: 'accepted', commit_id: 'cm', seq: 3 }
+    if (method === 'doc.read' && params.entity_id === 's1-i1') return params.as === 'meta' ? { ok: true, entity_id: 's1-i1', type_id: 'buckyos.cell' } : { ok: true, entity_id: 's1-i1', type_id: 'buckyos.cell', content: { payload: { view: { type: 'richtext' }, source_ref: { entity_id: 's1-i1-d' } } } }
+    if (method === 'doc.read' && params.entity_id === 'shape') return { ok: true, entity_id: 'shape', type_id: 'buckyos.cell', content: { payload: { view: { type: 'shape' } } } }
+    if (method === 'doc.read' && params.entity_id === 's1-i1-d') return params.as === 'meta' ? { ok: true, entity_id: 's1-i1-d', type_id: 'buckyos.richtext' } : story
+    throw new Error(`${method} ${JSON.stringify(params)}`)
+  })
+  const ops = () => calls.findLast((c) => c.method === 'doc.commit')!.params.operations as Record<string, unknown>[]
+  // the Block's id reaches the rich text it shows
+  await run('text', { workspace_id: 'ws_a', action: 'append', doc: 's1-i1', text: 'more' }, clients)
+  assertEquals([ops()[0].op, ops()[0].entity_id], ['richtext.insert_blocks', 's1-i1-d'])
+  await run('text', { workspace_id: 'ws_a', action: 'replace', doc: 's1-i1', block: 's1-i1', text: '**Headline**' }, clients)
+  assertEquals([ops()[0].op, ops()[0].entity_id, ops()[0].block_id], ['richtext.replace_block', 's1-i1-d', 's1-i1'])
+  // --all: the first top-level block takes the first Markdown block, the other top-level blocks go, the rest follows it
+  const answer = await run('text', { workspace_id: 'ws_a', action: 'replace', doc: 's1-i1', all: true, text: '**Headline**\n\nTwo sentences.\n\n[Original ↗](https://example.com) · example.com' }, clients)
+  const [replace, remove, insert] = ops()
+  assertEquals([replace.op, replace.block_id, replace.expect, (replace.node as { attrs: { block_id: string } }).attrs.block_id], ['richtext.replace_block', 's1-i1', { hash: 'h1' }, 's1-i1'])
+  assertEquals(remove, { op: 'richtext.delete_blocks', entity_id: 's1-i1-d', blocks: [{ block_id: 'x2', expect: { hash: 'h2', struct_rev: 5 } }] })
+  assertEquals([insert.op, insert.position, (insert.blocks as unknown[]).length, ops().length], ['richtext.insert_blocks', { after: 's1-i1' }, 2, 3])
+  assertEquals([(answer.blocks as string[]).length, (answer.blocks as string[])[0], answer.doc], [3, 's1-i1', 's1-i1-d'])
+  await assertRejects(() => run('text', { workspace_id: 'ws_a', action: 'replace', doc: 's1-i1', block: 's1-i1', all: true, text: 'x' }, clients), 'AIWS_USAGE')
+  await assertRejects(() => run('text', { workspace_id: 'ws_a', action: 'replace', doc: 's1-i1', text: 'x' }, clients), 'INVALID_ARGUMENT')
+  await assertRejects(() => run('text', { workspace_id: 'ws_a', action: 'replace', doc: 'shape', all: true, text: 'x' }, clients), 'AIWS_USAGE')
+})
+
+// a paper workspace: /surfaces/AI 芯片/2026-11/早报 (a flow page) and /surfaces/看板 (a free canvas)
+const OUTLINE = {
+  ok: true, epoch: 'ep_a', head_seq: 40,
+  entities: [
+    { entity_id: 'surfaces', type_id: 'buckyos.container', parent_id: 'root', order_key: 'b', kind: 'surfaces' },
+    { entity_id: 'canvas-content', type_id: 'buckyos.container', parent_id: 'root', order_key: 'c', kind: 'folder' },
+    { entity_id: 'topic', type_id: 'buckyos.container', parent_id: 'surfaces', order_key: 'a', kind: 'folder', title: 'AI 芯片', life_rev: 1 },
+    { entity_id: 'month', type_id: 'buckyos.container', parent_id: 'topic', order_key: 'a', kind: 'folder', title: '2026-11', life_rev: 2 },
+    { entity_id: 'issue', type_id: 'buckyos.container', parent_id: 'month', order_key: 'a', kind: 'surface', layout: { mode: 'flow' }, content_folder_id: 'issue-content', title: '早报', life_rev: 3 },
+    { entity_id: 'hd', type_id: 'buckyos.cell', parent_id: 'issue', order_key: 'a', source_id: 'hd-d' },
+    { entity_id: 'lead', type_id: 'buckyos.cell', parent_id: 'issue', order_key: 'b', source_id: 'lead-d', life_rev: 6 },
+    { entity_id: 'sticky', type_id: 'buckyos.cell', parent_id: 'issue', order_key: 'c', source_id: 'n2' },
+    { entity_id: 'gone', type_id: 'buckyos.cell', parent_id: 'issue', order_key: 'd', deleted: true },
+    { entity_id: 'board', type_id: 'buckyos.container', parent_id: 'surfaces', order_key: 'b', kind: 'surface', layout: { mode: 'free' }, content_folder_id: 'board-content', title: '看板' },
+    { entity_id: 'k1', type_id: 'buckyos.cell', parent_id: 'board', order_key: 'a', placement: { x: 40, y: 40, w: 300, h: 200 } },
+    { entity_id: 'issue-content', type_id: 'buckyos.container', parent_id: 'canvas-content', order_key: 'a', kind: 'folder', life_rev: 3 },
+    { entity_id: 'hd-d', type_id: 'buckyos.richtext', parent_id: 'issue-content', order_key: 'a' },
+    { entity_id: 'lead-d', type_id: 'buckyos.richtext', parent_id: 'issue-content', order_key: 'b', name: '导语', life_rev: 6 },
+    { entity_id: 'n2', type_id: 'buckyos.annotation', parent_id: 'issue-content', order_key: 'c' },
+    { entity_id: 'board-content', type_id: 'buckyos.container', parent_id: 'canvas-content', order_key: 'b', kind: 'folder' },
+  ],
+}
+
+const committed = (calls: RecordedCall[]) => (calls.findLast((c) => c.method === 'doc.commit')?.params.operations ?? []) as Record<string, unknown>[]
+
+Deno.test('ws-ensure maps onto ws.ensure', async () => {
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (_method, params) => ({ ok: true, workspace_id: 'ws_p', name: params.name, title: params.title ?? params.name, epoch: 'e', head_seq: 1, created: true }))
+  assertEquals(parseCommandArgs(createRegistry().get('aiws', 'ws-ensure'), ['paper-reading', '--title', '阅读画报'], undefined).input, { name: 'paper-reading', title: '阅读画报' })
+  const made = await run('ws-ensure', { name: 'paper-reading', title: '阅读画报' }, clients)
+  assertEquals([calls[0].method, calls[0].params, made.workspace_id, made.created], ['ws.ensure', { name: 'paper-reading', title: '阅读画报' }, 'ws_p', true])
+  await run('ws-ensure', { name: 'paper-work' }, clients)
+  assertEquals(calls[1].params, { name: 'paper-work' })
+  await assertRejects(() => run('ws-ensure', {}, clients), 'INVALID_ARGUMENT')
+})
+
+Deno.test('new makes a folder or a canvas after the last child; a chosen id made before is answered, not written again', async () => {
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (method, params) => {
+    if (method === 'doc.outline') return OUTLINE
+    if (method === 'doc.resolve') return { ok: true, reference: { entity_id: 'topic' }, path: params.path }
+    if (method === 'ws.get_info') return { ok: true, epoch: 'ep_a' }
+    if (method === 'doc.commit') return { status: 'accepted', commit_id: 'cm', seq: 41 }
+    if (method === 'doc.read') return { ok: true, entity_id: params.entity_id, path: `/surfaces/AI 芯片/${params.entity_id}` }
+    throw new Error(method)
+  })
+  assertEquals(parseCommandArgs(createRegistry().get('aiws', 'new'), ['/surfaces/AI 芯片', '--folder', '--title', '2026-12', '--id', 'ai-2612', '--workspace', 'ws_a'], undefined).input,
+    { parent: '/surfaces/AI 芯片', folder: true, title: '2026-12', id: 'ai-2612', workspace_id: 'ws_a' })
+  const folder = await run('new', { workspace_id: 'ws_a', parent: '/surfaces/AI 芯片', folder: true, title: '2026-12', id: 'ai-2612' }, clients)
+  assertEquals(committed(calls), [{ op: 'entity.create', entity_id: 'ai-2612', type_id: 'buckyos.container', parent_id: 'topic', order_key: 'a0000001', payload: { kind: 'folder', title: '2026-12' } }])
+  assertEquals([folder.created, folder.entity_id, folder.kind, folder.path, folder.seq], [true, 'ai-2612', 'folder', '/surfaces/AI 芯片/ai-2612', 41])
+  const canvas = await run('new', { workspace_id: 'ws_a', parent: 'topic', canvas: true, title: '赛季进展', id: 'season' }, clients)
+  const [content, surface] = committed(calls)
+  assertEquals([content.entity_id, content.parent_id, content.order_key, (content.payload as { surface_id: string }).surface_id], ['season-content', 'canvas-content', 'b0000001', 'season'])
+  assertEquals([surface.entity_id, surface.parent_id, surface.payload], ['season', 'topic', { kind: 'surface', layout: { mode: 'flow' }, title: '赛季进展', content_folder_id: 'season-content' }])
+  assertEquals([canvas.kind, canvas.content_folder_id], ['surface', 'season-content'])
+  await run('new', { workspace_id: 'ws_a', parent: 'topic', canvas: true, title: '看板', layout: 'free' }, clients)
+  assertEquals((committed(calls)[1].payload as { layout: unknown }).layout, { mode: 'free' })
+  // the month folder an earlier run made: answered, nothing written; the same id as something else is a conflict
+  calls.length = 0
+  const again = await run('new', { workspace_id: 'ws_a', parent: 'topic', folder: true, title: '2026-11', id: 'month' }, clients)
+  assertEquals([again.created, again.entity_id, again.path, calls.some((c) => c.method === 'doc.commit')], [false, 'month', '/surfaces/AI 芯片/month', false])
+  await assertRejects(() => run('new', { workspace_id: 'ws_a', parent: 'topic', canvas: true, title: 'x', id: 'month' }, clients), 'INVALID_OPERATION')
+  // usage errors come before anything is read
+  calls.length = 0
+  for (const bad of [{ folder: true, canvas: true }, {}, { folder: true, layout: 'free' }, { folder: true, id: 'Bad Id' }, { canvas: true, id: 'x'.repeat(60) }]) {
+    await assertRejects(() => run('new', { workspace_id: 'ws_a', parent: 'topic', title: 't', ...bad }, clients), 'AIWS_USAGE')
+  }
+  assertEquals(calls.length, 0)
+})
+
+Deno.test('add puts a Block with data of its own on a canvas: Markdown or a referenced asset, after a Block, placed on a free canvas', async () => {
+  const dir = await Deno.makeTempDir()
+  await Deno.writeTextFile(`${dir}/lead.md`, '## 导语\n\n今天的要点')
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (method, params) => {
+    if (method === 'doc.outline') return OUTLINE
+    if (method === 'doc.resolve') return { ok: true, reference: { entity_id: params.path === '/surfaces/看板' ? 'board' : 'issue' } }
+    if (method === 'ws.get_info') return { ok: true, epoch: 'ep_a' }
+    if (method === 'asset.import_object') return { ok: true, object_id: params.obj_id, media_type: 'image/webp', size: 9, image: { width: 1200, height: 800 } }
+    if (method === 'doc.commit') return { status: 'accepted', commit_id: 'cm', seq: 42 }
+    throw new Error(method)
+  })
+  assertEquals(parseCommandArgs(createRegistry().get('aiws', 'add'), ['/surfaces/看板', '--richtext', 'lead.md', '--after', 'k1', '--id', 's1', '--workspace', 'ws_a'], undefined).input,
+    { canvas: '/surfaces/看板', file: 'lead.md', after: 'k1', id: 's1', workspace_id: 'ws_a' })
+  // rich text from a file right after `hd` on a flow page: no placement, between hd and lead; its data after the last in the content folder
+  const text = await run('add', { workspace_id: 'ws_a', canvas: '/surfaces/AI 芯片/2026-11/早报', file: `${dir}/lead.md`, id: 's1', after: 'hd' }, clients)
+  const [data, cell] = committed(calls)
+  assertEquals([data.entity_id, data.type_id, data.parent_id, data.order_key], ['s1-d', 'buckyos.richtext', 'issue-content', 'c0000001'])
+  assertEquals((data.payload as { content: { content: { type: string }[] } }).content.content.map((b) => b.type), ['heading', 'paragraph'])
+  assertEquals(cell, { op: 'entity.create', entity_id: 's1', type_id: 'buckyos.cell', parent_id: 'issue', order_key: 'ai', payload: { view: { type: 'richtext' }, source_ref: { entity_id: 's1-d' } } })
+  assertEquals([text.created, text.entity_id, text.data_id, text.seq], [true, 's1', 's1-d', 42])
+  assertEquals(data.name, undefined)
+  // --title names the data too, moved aside from a name the content folder holds
+  await run('add', { workspace_id: 'ws_a', canvas: 'issue', text: '要点', title: '导语' }, clients)
+  assertEquals(committed(calls).map((op) => [op.type_id, op.name, (op.payload as { title?: string }).title]), [['buckyos.richtext', '导语-2', undefined], ['buckyos.cell', undefined, '导语']])
+  // a picture by its object id on a free canvas: staged, not uploaded; below what is there, at its proportions within 480
+  const picture = await run('add', { workspace_id: 'ws_a', canvas: '/surfaces/看板', asset: 'cyfile:abc', title: '配图' }, clients)
+  assertEquals(calls.find((c) => c.method === 'asset.import_object')?.params, { workspace_id: 'ws_a', obj_id: 'cyfile:abc' })
+  const [asset, assetCell] = committed(calls)
+  assertEquals([asset.type_id, asset.parent_id, asset.name, asset.payload], ['buckyos.asset-ref', 'board-content', '配图', { object_id: 'cyfile:abc', image: { width: 1200, height: 800 } }])
+  assertEquals([assetCell.parent_id, assetCell.placement, assetCell.payload], ['board', { x: 40, y: 280, w: 480, h: 320 }, { view: { type: 'asset' }, source_ref: { entity_id: asset.entity_id }, title: '配图' }])
+  assertEquals([picture.object_id, picture.media_type], ['cyfile:abc', 'image/webp'])
+  // --at, inline Markdown; below a Block with --after
+  await run('add', { workspace_id: 'ws_a', canvas: 'board', text: '**本周**', at: '100,600' }, clients)
+  assertEquals(committed(calls)[1].placement, { x: 100, y: 600, w: 420, h: 220 })
+  await run('add', { workspace_id: 'ws_a', canvas: 'board', text: 'x', after: 'k1' }, clients)
+  assertEquals(committed(calls)[1].placement, { x: 40, y: 264, w: 420, h: 220 })
+  // a Block an earlier run made is answered, nothing written
+  calls.length = 0
+  const again = await run('add', { workspace_id: 'ws_a', canvas: 'issue', text: 'x', id: 'lead' }, clients)
+  assertEquals([again.created, again.entity_id, again.data_id, calls.some((c) => c.method === 'doc.commit')], [false, 'lead', 'lead-d', false])
+  for (const bad of [{ text: 'x', asset: 'cyfile:a' }, {}, { text: 'x', after: 'hd', at: '1,2' }, { text: 'x', at: '1' }, { text: 'x', id: 'Nope' }]) {
+    await assertRejects(() => run('add', { workspace_id: 'ws_a', canvas: 'issue', ...bad }, clients), 'AIWS_USAGE')
+  }
+  // a flow page takes no coordinates, --after names a Block of it, and a folder is no canvas
+  await assertRejects(() => run('add', { workspace_id: 'ws_a', canvas: 'issue', text: 'x', at: '1,2' }, clients), 'AIWS_USAGE')
+  await assertRejects(() => run('add', { workspace_id: 'ws_a', canvas: 'issue', text: 'x', after: 'k1' }, clients), 'AIWS_USAGE')
+  await assertRejects(() => run('add', { workspace_id: 'ws_a', canvas: 'month', text: 'x' }, clients), 'AIWS_USAGE')
+  assertEquals(calls.some((c) => c.method === 'doc.commit'), false)
+})
+
+Deno.test('rm deletes an entity with what is under it: a Block, a canvas with its content folder, a canvas folder deepest first; nothing to delete writes nothing', async () => {
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (method, params) => {
+    if (method === 'doc.outline') return OUTLINE
+    if (method === 'doc.resolve') {
+      if (params.path === '/surfaces/AI 芯片/2026-11/早报') return { ok: true, reference: { entity_id: 'issue' } }
+      return { ok: false, error: { code: 'NOT_FOUND', retryable: false, detail: 'path segment "x" not found' } }
+    }
+    if (method === 'ws.get_info') return { ok: true, epoch: 'ep_a' }
+    if (method === 'doc.commit') {
+      const [op] = params.operations as { entity_id: string }[]
+      if (op.entity_id === 'lead-d') return { status: 'rejected', errors: [{ code: 'REFERENCE_BROKEN', detail: 'entity is still referenced', data: { referrers: [{ entity_id: 'lead', kind: 'bind', target: 'lead-d' }] } }] }
+      return { status: 'accepted', commit_id: 'cm', seq: 43 }
+    }
+    throw new Error(method)
+  })
+  assertEquals(parseCommandArgs(createRegistry().get('aiws', 'rm'), ['/surfaces/AI 芯片/2026-11/早报', '--workspace', 'ws_a'], undefined).input, { path: '/surfaces/AI 芯片/2026-11/早报', workspace_id: 'ws_a' })
+  // a Block: its own data goes with it on the service side
+  const block = await run('rm', { workspace_id: 'ws_a', path: 'lead' }, clients)
+  assertEquals([committed(calls), block], [[{ op: 'entity.delete', entity_id: 'lead', expect: { rev: 6 } }], { ok: true, status: 'accepted', commit_id: 'cm', seq: 43, deleted: true, entity_id: 'lead' }])
+  // a canvas: its Blocks, then its content folder with what is in it (the sticky note's annotation too)
+  await run('rm', { workspace_id: 'ws_a', path: '/surfaces/AI 芯片/2026-11/早报' }, clients)
+  assertEquals(committed(calls), [
+    { op: 'entity.delete', entity_id: 'issue', subtree: { delete: ['hd', 'lead', 'sticky'] }, expect: { rev: 3 } },
+    { op: 'entity.delete', entity_id: 'issue-content', subtree: { delete: ['hd-d', 'lead-d', 'n2'] }, expect: { rev: 3 } },
+  ])
+  // a canvas folder goes only empty: the canvases in it first, then the folders, deepest first
+  await run('rm', { workspace_id: 'ws_a', path: 'topic' }, clients)
+  assertEquals(committed(calls).map((op) => [op.entity_id, 'subtree' in op]), [['issue', true], ['issue-content', true], ['month', false], ['topic', false]])
+  // nothing to delete: a path that resolves nothing, an entity already gone
+  calls.length = 0
+  assertEquals(await run('rm', { workspace_id: 'ws_a', path: '/surfaces/x' }, clients), { ok: true, deleted: false, path: '/surfaces/x' })
+  assertEquals(await run('rm', { workspace_id: 'ws_a', path: 'gone' }, clients), { ok: true, deleted: false, entity_id: 'gone' })
+  assertEquals(calls.some((c) => c.method === 'doc.commit'), false)
+  // data a Block still shows: the service's refusal with its referrers
+  let details: Record<string, unknown> | undefined
+  await assertRejects(() => run('rm', { workspace_id: 'ws_a', path: 'lead-d' }, clients).catch((error: unknown) => { details = (error as { details?: Record<string, unknown> }).details; throw error }), 'REFERENCE_BROKEN')
+  assertEquals(((details?.data as { errors: { data: { referrers: unknown[] } }[] }).errors[0].data.referrers).length, 1)
+})
+
+Deno.test('notes lists the comments and sticky notes of the canvases under a path, with their Block and times, since a time', async () => {
+  const at = (seq: number) => `2026-11-30T0${seq % 10}:00:00.000Z`
+  const annotations = [
+    { entity_id: 'n1', life_rev: 30, content_rev: 35, created_by: 'alice', content: { payload: { target: { entity_id: 'lead-d', selector: { kind: 'richtext_block', block_id: 'b1' } }, kind: 'note', body: '多写点', author: 'alice', context: { quote: { exact: '要点' } } }, anchor: { state: 'resolved', level: 'range' } } },
+    { entity_id: 'n2', life_rev: 38, content_rev: 38, content: { payload: { kind: 'note', body: '下期看英伟达', author: 'bob', author_name: 'Bob' }, anchor: { state: 'resolved', level: 'none' } } },
+    { entity_id: 'n3', life_rev: 5, content_rev: 5, content: { payload: { target: { entity_id: 'gone' }, kind: 'note', body: '旧的', author: 'alice' }, anchor: { state: 'target_deleted', level: 'entity' } } },
+  ]
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (method, params) => {
+    if (method === 'doc.outline') return OUTLINE
+    if (method === 'doc.resolve') return { ok: true, reference: { entity_id: params.path === '/surfaces' ? 'surfaces' : 'issue' } }
+    if (method === 'doc.list_annotations') return { ok: true, head_seq: 40, annotations: params.parent_id === 'issue-content' ? annotations : [] }
+    if (method === 'doc.get_changes') {
+      if (Number(params.after_seq) < 9) return { ok: false, error: { code: 'BASE_TOO_OLD', detail: 'history below seq 9 is no longer available' } }
+      return { ok: true, epoch: 'ep_a', changes: [29, 30, 35, 38].filter((s) => s > Number(params.after_seq)).map((seq) => ({ seq, accepted_at: at(seq), touched: [] })), more: false }
+    }
+    throw new Error(method)
+  })
+  const all = await run('notes', { workspace_id: 'ws_a', path: '/surfaces' }, clients)
+  const listed = calls.filter((c) => c.method === 'doc.list_annotations').map((c) => c.params)
+  assertEquals(listed.map((p) => p.parent_id), ['issue-content', 'board-content'])
+  assertEquals((listed[0].target_ids as string[]).sort(), ['hd', 'hd-d', 'issue', 'lead', 'lead-d', 'n2', 'sticky'])
+  assertEquals(calls.filter((c) => c.method === 'doc.get_changes').map((c) => [c.params.epoch, c.params.after_seq, c.params.filter]), [['ep_a', 4, { detail: 'touched' }], ['ep_a', 29, { detail: 'touched' }]])
+  assertEquals(all.notes, [
+    { entity_id: 'n1', kind: 'comment', canvas: 'issue', block: 'lead', body: '多写点', author: 'alice', target: { entity_id: 'lead-d', selector: { kind: 'richtext_block', block_id: 'b1' } }, quote: '要点', anchor: 'resolved', created_at: Date.parse(at(30)), updated_at: Date.parse(at(35)) },
+    { entity_id: 'n2', kind: 'sticky_note', canvas: 'issue', block: 'sticky', body: '下期看英伟达', author: 'bob', author_name: 'Bob', created_at: Date.parse(at(38)), updated_at: Date.parse(at(38)) },
+    { entity_id: 'n3', kind: 'comment', canvas: 'issue', block: null, body: '旧的', author: 'alice', target: { entity_id: 'gone' }, anchor: 'target_deleted', created_at: null, updated_at: null },
+  ])
+  // one canvas; --since keeps what was made or changed after it
+  calls.length = 0
+  const recent = await run('notes', parseCommandArgs(createRegistry().get('aiws', 'notes'), ['/surfaces/AI 芯片/2026-11/早报', '--since', String(Date.parse(at(35))), '--workspace', 'ws_a'], undefined).input, clients)
+  assertEquals([(recent.notes as { entity_id: string }[]).map((n) => n.entity_id), calls.filter((c) => c.method === 'doc.list_annotations').length], [['n2'], 1])
 })
 
 Deno.test('controls takes its kind only for describe', () => {
@@ -473,6 +764,41 @@ Deno.test('template list / create: the library templates, typed params, the new 
     await assertRejects(() => run('template', { action: 'create', ...bad }, clients))
   }
   await assertRejects(() => run('template', { action: 'apply' }, clients))
+})
+
+Deno.test('template create --workspace puts the canvases into a Workspace you have: parent by path, seed, typed params, path and page url', async () => {
+  const command = createRegistry().get('aiws', 'template')
+  assertEquals(parseCommandArgs(command, ['create', 'paper.alice.bns.did#morning', '--workspace', 'ws_a', '--parent', '/surfaces/AI 芯片/2026-11', '--seed', 'ai-20261130-am', '--param', 'topic=AI'], undefined).input, {
+    action: 'create', target: 'paper.alice.bns.did#morning', workspace_id: 'ws_a', parent: '/surfaces/AI 芯片/2026-11', seed: 'ai-20261130-am', param: 'topic=AI',
+  })
+  const library = { ok: true, packages: [{ pkg_id: 'paper.alice.bns.did', version: '0.1.0', controls: [], templates: [{ id: 'morning', title: '早报', params: { topic: { type: 'string' }, issue: { type: 'number' } }, requires: { controls: [] } }] }] }
+  let publicBase: string | null = 'https://aiws-2611a0b3.alice.example'
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (method, params) => {
+    if (method === 'ext.list_library') return library
+    if (method === 'doc.resolve') return { ok: true, reference: { entity_id: 'month' } }
+    if (method === 'ext.add_from_template') return { ok: true, workspace_id: 'ws_a', root_id: 'c9f', roots: ['c9f'], ids: { sf_morning: 'c9f', lead: 'c1a' }, created: true, head_seq: 50 }
+    if (method === 'doc.read') return { ok: true, entity_id: params.entity_id, path: '/surfaces/AI 芯片/2026-11/11 月 30 日早报', title: '11 月 30 日早报 Morning' }
+    if (method === 'ws.get_info') return { ok: true, workspace_id: 'ws_a', title: 'Reading Paper', public_base: publicBase }
+    throw new Error(method)
+  })
+  const made = await run('template', { action: 'create', target: 'paper.alice.bns.did#morning', workspace_id: 'ws_a', parent: '/surfaces/AI 芯片/2026-11', seed: 'ai-20261130-am', title: '11 月 30 日早报', param: 'topic=AI, chips and you,issue=12' }, clients)
+  assertEquals(calls.find((c) => c.method === 'ext.add_from_template')?.params, {
+    workspace_id: 'ws_a', pkg_id: 'paper.alice.bns.did', template_id: 'morning', parent_id: 'month', id_seed: 'ai-20261130-am', title: '11 月 30 日早报', params: { topic: 'AI, chips and you', issue: 12 },
+  })
+  assertEquals([made.root_id, made.created, (made.ids as Record<string, string>).lead, made.path, made.url], ['c9f', true, 'c1a', '/surfaces/AI 芯片/2026-11/11 月 30 日早报', 'https://aiws-2611a0b3.alice.example/reading-paper/11-30-morning?id=c9f'])
+  // no public origin: no url; no seed: a new one
+  publicBase = null
+  calls.length = 0
+  const bare = await run('template', { action: 'create', target: 'paper.alice.bns.did#morning', workspace_id: 'ws_a', parent: 'month' }, clients)
+  const sent = calls.find((c) => c.method === 'ext.add_from_template')!.params
+  assertEquals([sent.parent_id, typeof sent.id_seed, String(sent.id_seed).length > 0, 'url' in bare, calls.some((c) => c.method === 'doc.resolve')], ['month', 'string', true, false, false])
+  // --parent and --seed go with --workspace, which needs --parent
+  calls.length = 0
+  for (const bad of [{ parent: 'month' }, { seed: 's' }, { workspace_id: 'ws_a' }]) {
+    await assertRejects(() => run('template', { action: 'create', target: 'paper.alice.bns.did#morning', ...bad }, clients), 'AIWS_USAGE')
+  }
+  assertEquals(calls.length, 0)
 })
 
 Deno.test('template export writes one bundle: the template files, the controls it needs, the current manifest version', async () => {

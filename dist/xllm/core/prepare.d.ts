@@ -42,6 +42,8 @@ export interface TaskOverrides {
     json?: boolean;
     json_schema?: JsonValue;
     disable_capabilities?: string[];
+    /** Ask for the model's own web search; a model without it fails the call (AICC does not switch models). */
+    web_search?: boolean;
 }
 /** The prompt group a task uses (`select_prompt_group`): none for structured input or a custom prompt. */
 export declare function selectPromptGroup(merged: MergedConfig, overrides: Pick<TaskOverrides, 'select' | 'system'>, structured?: boolean): string | undefined;

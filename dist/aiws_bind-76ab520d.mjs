@@ -40,6 +40,17 @@ function parseAiwsReferenceUrl(url) {
     reference.version = JSON.parse(parsed.query.version);
   return reference;
 }
+function pubName(text) {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+}
+const RESERVED_WORKSPACE_SLUGS = /* @__PURE__ */ new Set(["home", "kapi", "api", "s3", "bucket", "ndm", "nfs", "assets", "aiworkspace", "messagehub"]);
+function aiwsPageUrl(publicBase, workspaceTitle, surface) {
+  if (!publicBase)
+    return null;
+  const slug = pubName(workspaceTitle);
+  const base = `${publicBase.replace(/\/+$/, "")}/${!slug || RESERVED_WORKSPACE_SLUGS.has(slug) ? "workspace" : slug}`;
+  return surface ? `${base}/${pubName(surface.title) || "surface"}?${new URLSearchParams({ id: surface.id })}` : base;
+}
 function aiwsTarget(target) {
   return target.startsWith("/") || target.startsWith("~") ? { path: target } : { entity_id: target };
 }
@@ -177,6 +188,11 @@ class AiWorkspaceClient {
   sourceQuery(workspace_id, source_id, params) {
     return this.call("doc.source_query", { workspace_id, source_id, ...params });
   }
+  /** `doc.list_annotations`: annotations anchored to `target_ids` and / or placed under `parent_id` (a canvas's
+   * content folder holds its sticky notes and comments). */
+  listAnnotations(workspace_id, params) {
+    return this.call("doc.list_annotations", { workspace_id, ...params });
+  }
   outline(workspace_id) {
     return this.call("doc.outline", { workspace_id });
   }
@@ -255,6 +271,12 @@ class AiWorkspaceClient {
   /** A new Workspace from a template of the caller's library (installing a template never creates one). */
   extCreateFromTemplate(params) {
     return this.call("ext.create_from_template", params);
+  }
+  /** A template's Surfaces into an existing Workspace, under `parent_id` (`surfaces` or a canvas folder; ids remapped by
+   * `id_seed`, default a random one; one Commit): the same seed again answers `created: false` and writes nothing. `ids`
+   * maps the template's entity ids to the new ones. */
+  extAddFromTemplate(params) {
+    return this.call("ext.add_from_template", params);
   }
   extListLibrary() {
     return this.call("ext.list_library", {});
@@ -2715,91 +2737,92 @@ function checkBindSteps(onBind, onInit, decls, actions) {
   return out;
 }
 export {
-  deleteRecordsOp as $,
+  insertRecordOp as $,
   AIWORKSPACE_SERVICE_NAME as A,
-  seriesStartOf as B,
-  originalOf as C,
-  occurrenceId as D,
-  parseOccurrenceId as E,
-  describeRRule as F,
-  recurrencePresets as G,
-  CALENDAR_SCHEMA_ID as H,
-  SCHEDULE_TODO_ID as I,
-  SCHEDULE_CALENDAR_ID as J,
-  SCHEDULE_SURFACE_ID as K,
-  TODO_DONE as L,
-  AIWS_PROTOCOL_VERSION as M,
-  scheduleLabel as N,
-  todoFields as O,
-  calendarFields as P,
-  standardTableOp as Q,
+  expandSeries as B,
+  seriesStartOf as C,
+  originalOf as D,
+  occurrenceId as E,
+  parseOccurrenceId as F,
+  describeRRule as G,
+  recurrencePresets as H,
+  CALENDAR_SCHEMA_ID as I,
+  SCHEDULE_TODO_ID as J,
+  SCHEDULE_CALENDAR_ID as K,
+  SCHEDULE_SURFACE_ID as L,
+  TODO_DONE as M,
+  AIWS_PROTOCOL_VERSION as N,
+  scheduleLabel as O,
+  todoFields as P,
+  calendarFields as Q,
   RRuleError as R,
   SCHEDULE_WORKSPACE_NAME as S,
   TODO_SCHEMA_ID as T,
-  isOrderKey as U,
-  orderKeyBetween as V,
+  standardTableOp as U,
+  isOrderKey as V,
   WEEKDAYS as W,
-  orderKeysBetween as X,
-  newRecordId as Y,
-  setValuesOps as Z,
-  insertRecordOp as _,
+  orderKeyBetween as X,
+  orderKeysBetween as Y,
+  newRecordId as Z,
+  setValuesOps as _,
   AiwsFailure as a,
-  canonicalOriginal as a0,
-  todoItem as a1,
-  sortTodos as a2,
-  todoAddOps as a3,
-  todoCompleteOps as a4,
-  todoMoveOps as a5,
-  todoUpdateOps as a6,
-  orderAt as a7,
-  localDate as a8,
-  viewerTimeZone as a9,
-  calendarOccurrences as aa,
-  eventAddOps as ab,
-  eventEditOps as ac,
-  eventDeleteOps as ad,
-  eventSkipOps as ae,
-  eventPostponeOps as af,
-  ScheduleClient as ag,
-  findOccurrence as ah,
-  scheduleBoardOps as ai,
-  BindFailure as aj,
-  STANDARD_SCHEMAS as ak,
-  bindingAccepts as al,
-  noUiDialogs as am,
-  checkBindResult as an,
-  defaultOnBind as ao,
-  stepsOnBind as ap,
-  defaultOnInit as aq,
-  resolveBindings as ar,
-  createOps as as,
-  bindingsPayload as at,
-  boundIds as au,
-  checkBindSteps as av,
+  deleteRecordsOp as a0,
+  canonicalOriginal as a1,
+  todoItem as a2,
+  sortTodos as a3,
+  todoAddOps as a4,
+  todoCompleteOps as a5,
+  todoMoveOps as a6,
+  todoUpdateOps as a7,
+  orderAt as a8,
+  localDate as a9,
+  viewerTimeZone as aa,
+  calendarOccurrences as ab,
+  eventAddOps as ac,
+  eventEditOps as ad,
+  eventDeleteOps as ae,
+  eventSkipOps as af,
+  eventPostponeOps as ag,
+  ScheduleClient as ah,
+  findOccurrence as ai,
+  scheduleBoardOps as aj,
+  BindFailure as ak,
+  STANDARD_SCHEMAS as al,
+  bindingAccepts as am,
+  noUiDialogs as an,
+  checkBindResult as ao,
+  defaultOnBind as ap,
+  stepsOnBind as aq,
+  defaultOnInit as ar,
+  resolveBindings as as,
+  createOps as at,
+  bindingsPayload as au,
+  boundIds as av,
+  checkBindSteps as aw,
   aiwsReferenceUrl as b,
-  aiwsTarget as c,
-  AIWS_COMMIT_PART_BYTES as d,
-  AIWS_COMMIT_MAX_BYTES as e,
-  AIWS_COMMIT_MAX_OPERATIONS as f,
-  commitOverLimit as g,
-  commitWithParts as h,
-  AiWorkspaceClient as i,
-  parseRRule as j,
-  formatRRule as k,
-  isDate as l,
-  isLeap as m,
-  daysInMonth as n,
-  dayNumber as o,
+  aiwsPageUrl as c,
+  aiwsTarget as d,
+  AIWS_COMMIT_PART_BYTES as e,
+  AIWS_COMMIT_MAX_BYTES as f,
+  AIWS_COMMIT_MAX_OPERATIONS as g,
+  commitOverLimit as h,
+  commitWithParts as i,
+  AiWorkspaceClient as j,
+  parseRRule as k,
+  formatRRule as l,
+  isDate as m,
+  isLeap as n,
+  daysInMonth as o,
   parseAiwsReferenceUrl as p,
-  dayOf as q,
-  dateOf as r,
+  dayNumber as q,
+  dayOf as r,
   splitCommitOperations as s,
-  isTimeZone as t,
-  zonedToUtc as u,
-  localDay as v,
+  dateOf as t,
+  isTimeZone as u,
+  zonedToUtc as v,
   weekdayOf as w,
-  expandSeries as x,
+  localDay as x,
   ymdOf as y,
   zonedParts as z
 };
-//# sourceMappingURL=aiws_bind-16246660.mjs.map
+//# sourceMappingURL=aiws_bind-76ab520d.mjs.map

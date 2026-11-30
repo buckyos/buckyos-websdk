@@ -105,6 +105,6 @@ export * from './aiws_rrule';
 export * from './aiws_schedule';
 export * from './aiws_write';
 export * from './aiws_bind';
-export { AiwsFailure, aiwsTarget, commitWithParts } from './aiworkspace_client';
+export { AiwsFailure, aiwsPageUrl, aiwsTarget, commitWithParts } from './aiworkspace_client';
 export { NfspClient } from './nfsp';
 //# sourceMappingURL=node.d.ts.map

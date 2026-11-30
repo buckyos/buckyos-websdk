@@ -167,7 +167,9 @@ export function runRequest(cfg: EffectiveConfig, owner: JsonValue, trace: string
     objective,
     input,
     model_policy: {
-      preferred: cfg.model, fallbacks: [], temperature: null, max_completion_tokens: cfg.limits.max_tokens ?? null, provider_options: null,
+      preferred: cfg.model, fallbacks: [], temperature: null, max_completion_tokens: cfg.limits.max_tokens ?? null,
+      // `{web_search: true}` asks the AICC client for the model's own web search.
+      provider_options: cfg.web_search ? { web_search: true } : null,
     },
     tool_policy: runToolPolicy(cfg),
     output: { kind: 'text' },

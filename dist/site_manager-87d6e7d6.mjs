@@ -1,4 +1,4 @@
-import { n as canonicalJson, r as rustTrim, o as jsonEqual, L as LLMComputeException, i as isObject, m as cloneJson, t as textMessage, q as nowMs, u as textContent, c as computeErrorMessage, v as validateResponse, w as toolCalls, a as asComputeError, x as toolObservationMessage, y as mergeUsage, l as llmCorrectable, f as rustTrimEnd, X as XllmError, z as rustTextContent, B as compareCodePoints, s as serdeJson, C as charOffset, D as collapseWhitespace, d as charCount, e as errorSource, E as addRecordUsage, F as refusedCode } from "./aicc-58de0711.mjs";
+import { n as canonicalJson, r as rustTrim, o as jsonEqual, L as LLMComputeException, i as isObject, m as cloneJson, t as textMessage, q as nowMs, u as textContent, c as computeErrorMessage, v as validateResponse, w as toolCalls, a as asComputeError, x as toolObservationMessage, y as mergeUsage, l as llmCorrectable, f as rustTrimEnd, X as XllmError, z as rustTextContent, B as compareCodePoints, s as serdeJson, C as charOffset, D as collapseWhitespace, d as charCount, e as errorSource, E as addRecordUsage, F as refusedCode } from "./aicc-7ab6c8d0.mjs";
 function utf8Length(s) {
   let n = 0;
   for (let i = 0; i < s.length; i++) {
@@ -2002,6 +2002,12 @@ function buildRulesSystemText(loopModel, tools) {
   lines2.push("Do not claim a tool or command exists unless it is listed here.");
   return lines2.join("\n");
 }
+const WEB_SEARCH_CAPABILITY = "Web search is on for this run: the provider's built-in web search stays available whatever this prompt says about tools and actions. Besides the submitted material, search the web when the task needs current or outside information, and give the full URL of every web page you rely on, exactly as the search returned it.";
+function buildCapabilitiesText(loopModel, tools, webSearch) {
+  const text = buildRulesSystemText(loopModel, tools);
+  return webSearch ? `${text}
+${WEB_SEARCH_CAPABILITY}` : text;
+}
 function buildCmdManualSystemText(tools) {
   if (!tools.enabled || !tools.exec_enabled)
     return void 0;
@@ -2208,7 +2214,7 @@ function assemblePrompt(a) {
   const referenced = a.env.usedVars();
   if (mode === "standard") {
     for (const sec of sections) {
-      const text = sec.line === 20 ? buildContextsSystemText(a.env.runtime, referenced) : sec.line === 30 ? buildRulesSystemText(a.loopModel, a.tools) : sec.line === 40 ? buildCmdManualSystemText(a.tools) : void 0;
+      const text = sec.line === 20 ? buildContextsSystemText(a.env.runtime, referenced) : sec.line === 30 ? buildCapabilitiesText(a.loopModel, a.tools, a.webSearch === true) : sec.line === 40 ? buildCmdManualSystemText(a.tools) : void 0;
       if (text !== void 0)
         sec.system_text = text;
       else
@@ -2221,7 +2227,7 @@ function assemblePrompt(a) {
   if (mode === "custom") {
     if (customSystem !== void 0)
       system += rustTrimEnd(customSystem) + "\n\n";
-    system += "## capabilities\n" + buildRulesSystemText(a.loopModel, a.tools);
+    system += "## capabilities\n" + buildCapabilitiesText(a.loopModel, a.tools, a.webSearch === true);
     const manual = buildCmdManualSystemText(a.tools);
     if (manual !== void 0)
       system += "\n\n" + manual;
@@ -3851,7 +3857,7 @@ function selectPromptGroup(merged, overrides, structured = false) {
   return sel;
 }
 async function prepareTask(llmContext, origin, input, overrides, deps) {
-  var _a, _b, _c, _d;
+  var _a, _b, _c, _d, _e;
   const runtime = deps.runtime;
   const descriptor = runtime.descriptor();
   const atts = input.attachments ?? [];
@@ -3924,11 +3930,21 @@ async function prepareTask(llmContext, origin, input, overrides, deps) {
   if (jsonOut && loopModel === "behavior" && resultFormat.kind === "raw") {
     throw XllmError.capability("--json cannot be satisfied with `loop_model: behavior` and `result_format: raw` (the raw behavior response is XML); use e.g. `result_format: result.report`");
   }
+  const webSearch = overrides.web_search === true;
+  if (webSearch) {
+    if ((provider.kind ?? "buckyos") !== "buckyos") {
+      throw XllmError.capability("--web-search needs the buckyos provider: the model's own web search goes through AICC");
+    }
+    if ((_b = overrides.disable_capabilities) == null ? void 0 : _b.includes("web_search")) {
+      throw XllmError.input("web_search is both enabled and in disable_capabilities");
+    }
+    sources.web_search = "cli";
+  }
   const structured = input.structured !== void 0;
   const groupName = selectPromptGroup(merged, overrides, structured);
   if (groupName !== void 0 && overrides.select !== void 0)
     sources["prompt.select"] = "cli";
-  const group = groupName !== void 0 ? (_b = merged.prompt.groups) == null ? void 0 : _b[groupName] : void 0;
+  const group = groupName !== void 0 ? (_c = merged.prompt.groups) == null ? void 0 : _c[groupName] : void 0;
   const { cfg: toolsCfg, sources: toolSources } = computeToolsConfig(merged, group, overrides.tools, group !== void 0);
   const { tools, manager, runtimeConfig } = await openRuntime(runtime, merged.runtime, descriptor.workdir, loopModel, toolSources, toolsCfg, deps.tasks);
   const info = await runtime.info();
@@ -3947,7 +3963,7 @@ async function prepareTask(llmContext, origin, input, overrides, deps) {
       runtime_protocol: runtimeProtocol,
       protocol_version: RUNTIME_PROTOCOL_VERSION,
       system_prompt: `## capabilities
-${buildRulesSystemText(loopModel, tools)}
+${buildCapabilitiesText(loopModel, tools, webSearch)}
 
 ## runtime_protocol
 ${runtimeProtocol.trimEnd()}
@@ -3966,10 +3982,11 @@ ${runtimeProtocol.trimEnd()}
       loopModel,
       tools,
       env,
-      json: jsonOut
+      json: jsonOut,
+      webSearch
     });
   }
-  const explicit = ((_c = input.user) == null ? void 0 : _c.trim()) || void 0;
+  const explicit = ((_d = input.user) == null ? void 0 : _d.trim()) || void 0;
   let request;
   let requestSource;
   let stdinRole;
@@ -4047,8 +4064,10 @@ ${input.stdin.trimEnd()}
     config.file_model = fileModel;
   if (jsonSchema !== void 0)
     config.json_schema = jsonSchema;
-  if ((_d = overrides.disable_capabilities) == null ? void 0 : _d.length)
+  if ((_e = overrides.disable_capabilities) == null ? void 0 : _e.length)
     config.disable_capabilities = [...overrides.disable_capabilities];
+  if (webSearch)
+    config.web_search = true;
   const inputRecord = { request_source: requestSource, attachments: records };
   if (request !== void 0)
     inputRecord.request = request;
@@ -5205,7 +5224,8 @@ function runRequest(cfg, owner, trace, objective, behaviorName, input, hosted) {
       fallbacks: [],
       temperature: null,
       max_completion_tokens: cfg.limits.max_tokens ?? null,
-      provider_options: null
+      // `{web_search: true}` asks the AICC client for the model's own web search.
+      provider_options: cfg.web_search ? { web_search: true } : null
     },
     tool_policy: runToolPolicy(cfg),
     output: { kind: "text" },
@@ -6399,7 +6419,7 @@ class SiteToolManager {
   }
 }
 export {
-  XllmTask as $,
+  XllmRun as $,
   buildCmdManualSystemText as A,
   ByteHeuristicTokenizer as B,
   buildRulesSystemText as C,
@@ -6422,60 +6442,61 @@ export {
   ToolDispatchException as T,
   rewritableHistory as U,
   HOST_PROMPT_SECTIONS_ALL as V,
-  HOST_PROMPT_SECTIONS_NONE as W,
+  WEB_SEARCH_CAPABILITY as W,
   XllmActionParser as X,
-  REFUSED_CREDENTIALS as Y,
-  XllmInterrupter as Z,
-  XllmRun as _,
+  HOST_PROMPT_SECTIONS_NONE as Y,
+  REFUSED_CREDENTIALS as Z,
+  XllmInterrupter as _,
   utf8Length as a,
-  classifyError as a0,
-  inFlightCall as a1,
-  isTerminal as a2,
-  runRequest as a3,
-  MAX_IMAGE_ATTACHMENT_BYTES as a4,
-  MAX_TEXT_ATTACHMENT_BYTES as a5,
-  envelopeObservation as a6,
-  isIdempotent as a7,
-  AGENT_TOOL_PROTOCOL_VERSION as a8,
-  asToolResult as a9,
-  followupGeneralHint as aA,
-  followupHint as aB,
-  inCallWaitMs as aC,
-  resultView as aD,
-  taskStateObservation as aE,
-  waitUntilMs as aF,
-  TimeoutLlmClient as aG,
-  normalizePath as aH,
-  PLANNED_RUNTIME_KINDS as aI,
-  BUILTIN_TOOL_GROUP_BASH as aJ,
-  BUILTIN_TOOL_GROUP_BASH_CORE as aK,
-  resolveConfigPath as aL,
-  fitResultBudget as aa,
-  fullText as ab,
-  observationText as ac,
-  toHost as ad,
-  RESULT_BUDGET_TOKENS as ae,
-  clipToBudget as af,
-  clipToDefaultBudget as ag,
-  XmlStepRenderer as ah,
-  toolResultViewFromHost as ai,
-  LlmSummarizeCompressor as aj,
-  SUMMARIZE_MODEL_ALIAS as ak,
-  compactionTargetTokens as al,
-  compress as am,
-  compressHistory as an,
-  compressOptions as ao,
-  isSummaryMessage as ap,
-  parseSummaryMessage as aq,
-  summaryMessage as ar,
-  summaryModel as as,
-  HINT_NS_DEDUP as at,
-  HINT_NS_ONCE as au,
-  MemoryHintLedger as av,
-  applyHints as aw,
-  dedupText as ax,
-  renderHintBlock as ay,
-  renderWithHints as az,
+  XllmTask as a0,
+  classifyError as a1,
+  inFlightCall as a2,
+  isTerminal as a3,
+  runRequest as a4,
+  MAX_IMAGE_ATTACHMENT_BYTES as a5,
+  MAX_TEXT_ATTACHMENT_BYTES as a6,
+  envelopeObservation as a7,
+  isIdempotent as a8,
+  AGENT_TOOL_PROTOCOL_VERSION as a9,
+  renderWithHints as aA,
+  followupGeneralHint as aB,
+  followupHint as aC,
+  inCallWaitMs as aD,
+  resultView as aE,
+  taskStateObservation as aF,
+  waitUntilMs as aG,
+  TimeoutLlmClient as aH,
+  normalizePath as aI,
+  PLANNED_RUNTIME_KINDS as aJ,
+  BUILTIN_TOOL_GROUP_BASH as aK,
+  BUILTIN_TOOL_GROUP_BASH_CORE as aL,
+  resolveConfigPath as aM,
+  asToolResult as aa,
+  fitResultBudget as ab,
+  fullText as ac,
+  observationText as ad,
+  toHost as ae,
+  RESULT_BUDGET_TOKENS as af,
+  clipToBudget as ag,
+  clipToDefaultBudget as ah,
+  XmlStepRenderer as ai,
+  toolResultViewFromHost as aj,
+  LlmSummarizeCompressor as ak,
+  SUMMARIZE_MODEL_ALIAS as al,
+  compactionTargetTokens as am,
+  compress as an,
+  compressHistory as ao,
+  compressOptions as ap,
+  isSummaryMessage as aq,
+  parseSummaryMessage as ar,
+  summaryMessage as as,
+  summaryModel as at,
+  HINT_NS_DEDUP as au,
+  HINT_NS_ONCE as av,
+  MemoryHintLedger as aw,
+  applyHints as ax,
+  dedupText as ay,
+  renderHintBlock as az,
   SNAPSHOT_FORMAT_VERSION as b,
   stateFromRequest as c,
   describeToolSource as d,
@@ -6502,4 +6523,4 @@ export {
   assemblePrompt as y,
   RUNTIME_PROTOCOL_VERSION as z
 };
-//# sourceMappingURL=site_manager-6223228b.mjs.map
+//# sourceMappingURL=site_manager-87d6e7d6.mjs.map

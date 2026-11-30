@@ -155,6 +155,15 @@ export function buildRulesSystemText(loopModel: LoopModel, tools: EffectiveTools
   return lines.join('\n')
 }
 
+/** The capabilities line of a run with the model's own web search on. */
+export const WEB_SEARCH_CAPABILITY = "Web search is on for this run: the provider's built-in web search stays available whatever this prompt says about tools and actions. Besides the submitted material, search the web when the task needs current or outside information, and give the full URL of every web page you rely on, exactly as the search returned it."
+
+/** System text of the `capabilities` (30): the tools, and the model's own web search when it is on. */
+export function buildCapabilitiesText(loopModel: LoopModel, tools: EffectiveTools, webSearch: boolean): string {
+  const text = buildRulesSystemText(loopModel, tools)
+  return webSearch ? `${text}\n${WEB_SEARCH_CAPABILITY}` : text
+}
+
 /** System text of the `cmd_manual` section (40), only when `shell` is enabled. */
 export function buildCmdManualSystemText(tools: EffectiveTools): string | undefined {
   if (!tools.enabled || !tools.exec_enabled) return undefined

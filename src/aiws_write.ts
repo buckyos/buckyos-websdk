@@ -1,10 +1,10 @@
 /* Write helpers of AI Workspace (buckyos notepads/aiws-core-api-design.md §9, core API TODO §4 R13): pure functions
  * that build the Commit operations of the frequent writes — table records, cells, fields and options; rich text blocks
- * from Markdown; rename, move and Block properties — doing the three things a hand-written operation most often gets
- * wrong: field names → field ids and option labels → option ids, `expect` from what was read, Markdown → rich text
- * blocks. `commitOps` sends them as one Commit: an idempotency key, parts when large, and on an unknown result
- * `doc.get_submission` then a resend with the same key. The operations are those of buckyos
- * src/frame/aiworkspace/schemas/operations.json (planner: core/src/plan_table.rs, plan_richtext.rs, plan.rs). */
+ * from Markdown; rename, move and Block properties; new folders, canvases and Blocks — doing the three things a
+ * hand-written operation most often gets wrong: field names → field ids and option labels → option ids, `expect` from
+ * what was read, Markdown → rich text blocks. `commitOps` sends them as one Commit: an idempotency key, parts when
+ * large, and on an unknown result `doc.get_submission` then a resend with the same key. The operations are those of
+ * buckyos src/frame/aiworkspace/schemas/operations.json (planner: core/src/plan_table.rs, plan_richtext.rs, plan.rs). */
 
 import { AiwsFailure, commitOverLimit, commitWithParts, type AiwsCall } from './aiworkspace_client'
 import {
@@ -51,7 +51,8 @@ export interface AiwsBlockState { block_id: string; hash: string; struct_rev: nu
 /** A rich text as `doc.read` answers it: `content.blocks` holds each block's `hash` and `struct_rev`. */
 export interface AiwsRichTextRead {
   entity_id: string
-  content?: { blocks?: Record<string, { hash: string; struct_rev: number }> } | null
+  /** `blocks`: each block's state; `content`: the document, its top-level blocks in order (as `doc.read` answers). */
+  content?: { blocks?: Record<string, { hash: string; struct_rev: number }>; content?: { content?: { attrs?: Record<string, unknown> }[] } } | null
 }
 
 /** A block as `doc.read` with a `richtext_block` selector answers it (in `content`), or its state itself. */
@@ -305,6 +306,16 @@ export function textReplaceBlock(doc: AiwsRichTextRead, blockId: string, markdow
   return ops
 }
 
+/** The whole rich text from `markdown` (as read in `doc`, with its document): its first block takes the first block of
+ * `markdown` and keeps its id — what is anchored there stays —, its other blocks go, and the rest of `markdown` follows
+ * the first; each block expected as read. The same Markdown again gives the same text: nothing is added twice. */
+export function textReplaceAll(doc: AiwsRichTextRead, markdown: string, opts: { prefix?: string } = {}): Op[] {
+  const top = (doc.content?.content?.content ?? []).map((node) => node.attrs?.block_id).filter((id): id is string => typeof id === 'string')
+  if (top.length === 0) return textAppend(doc, markdown, opts)
+  const [replace, ...insert] = textReplaceBlock(doc, top[0], markdown, undefined, opts)
+  return [replace, ...textDeleteBlocks(doc, top.slice(1)), ...insert]
+}
+
 /** `richtext.delete_blocks`, each block expected at the hash and position it was read with. */
 export function textDeleteBlocks(doc: AiwsRichTextRead, blockIds: string[], reads?: AiwsBlockRead[]): Op[] {
   if (blockIds.length === 0) return []
@@ -339,6 +350,77 @@ export function setProps(entity: AiwsEntityRead | string, key: 'config' | 'bindi
     op: 'entity.set_props', entity_id: idOf(entity), key, props: props as Json,
     ...(revs ? { expect: Object.fromEntries(Object.keys(props).map((n) => [n, revs[`p:${key}.${n}`] ?? 0])) } : {}),
   }
+}
+
+// ---- new folders, canvases and Blocks (what the Desktop's “new” and insertion commit; core plan.rs `entity_create`)
+
+/** Where a new entity goes among its siblings: between the order keys `after` (the last child's key appends; neither:
+ * the parent has no children) and `before`. */
+export interface AiwsOrder { after?: string | null; before?: string | null }
+
+/** `entity.create` of a folder under `parentId`: a data folder, or a canvas folder under `surfaces`. */
+export function folderCreate(parentId: string, title: string, opts: AiwsOrder & { id?: string } = {}): Op {
+  return { op: 'entity.create', entity_id: opts.id ?? newRecordId('f'), type_id: 'buckyos.container', parent_id: parentId, order_key: orderKeyBetween(opts.after ?? null, opts.before ?? null), payload: { kind: 'folder', title } }
+}
+
+/** An empty canvas (Surface) under `parentId` (`surfaces` or a canvas folder) and its content folder `<id>-content`
+ * under `canvas-content`, after `contentAfter` (the last order key there). */
+export function canvasCreate(parentId: string, title: string, opts: AiwsOrder & { id?: string; layout?: 'flow' | 'free'; contentAfter?: string | null } = {}): Op[] {
+  const id = opts.id ?? newRecordId('sf')
+  const folderId = `${id}-content`
+  return [
+    { op: 'entity.create', entity_id: folderId, type_id: 'buckyos.container', parent_id: 'canvas-content', order_key: orderKeyBetween(opts.contentAfter ?? null, null), payload: { kind: 'folder', title, system: 'surface_content', surface_id: id } },
+    { op: 'entity.create', entity_id: id, type_id: 'buckyos.container', parent_id: parentId, order_key: orderKeyBetween(opts.after ?? null, opts.before ?? null), payload: { kind: 'surface', layout: { mode: opts.layout ?? 'flow' }, title, content_folder_id: folderId } },
+  ]
+}
+
+/** What a new Block shows: rich text from Markdown (`markdownToBlocks`), or an asset staged by `asset.import_object`. */
+export type AiwsBlockData =
+  | { markdown: string }
+  | { asset: { object_id: string; image?: { width: number; height: number }; file_name?: string } }
+
+export interface AiwsBlockOptions extends AiwsOrder {
+  /** The Cell's id (default: a new one); its data is `<id>-d`. */
+  id?: string
+  /** The Cell's title, and its data's name (as the Desktop names the data of a new Block): what a comment on it, its
+   * context window and a comment left after it was deleted call it. */
+  title?: string
+  /** Names already used in the content folder: the data's name moves aside from them (`-2`, …). */
+  takenNames?: ReadonlySet<string>
+  /** Its box on a free canvas; a flow page orders its Blocks and needs none. */
+  placement?: { x: number; y: number; w: number; h: number }
+  /** The last order key in the content folder. */
+  dataAfter?: string | null
+}
+
+/** A name made from a title as the service makes one (core `naming.rs` `slug`: no control characters, `/` → `-`, no
+ * leading `~`, at most 64 characters), moved aside (`-2`, …) from `taken`; `undefined` when nothing is left. */
+function nameFromTitle(title: string, taken: ReadonlySet<string> = new Set()): string | undefined {
+  // eslint-disable-next-line no-control-regex -- control characters are what a name may not hold
+  const cut = [...title.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').replace(/\//g, '-').replace(/^[\s~]+/, '').trim()].slice(0, 64).join('').trim()
+  if (cut === '' || cut === '.' || cut === '..') return undefined
+  let name = cut
+  for (let n = 2; taken.has(name); n += 1) name = `${cut}-${n}`
+  return name
+}
+
+/** A Block under `parentId` (a canvas, or a group on one) showing new data created with it in the canvas's content
+ * folder, so the Block owns it: a `buckyos.richtext` and a `richtext` Cell, or a `buckyos.asset-ref` and an `asset`
+ * Cell. A title names the data too. */
+export function blockCreate(parentId: string, contentFolderId: string, data: AiwsBlockData, opts: AiwsBlockOptions = {}): Op[] {
+  const id = opts.id ?? newRecordId('c')
+  const dataId = `${id}-d`
+  const [typeId, view, payload]: [string, string, Record<string, Json>] = 'markdown' in data
+    ? ['buckyos.richtext', 'richtext', { content: { type: 'doc', content: markdownToBlocks(data.markdown) as unknown as Json } }]
+    : ['buckyos.asset-ref', 'asset', { ...data.asset } as Record<string, Json>]
+  const name = opts.title ? nameFromTitle(opts.title, opts.takenNames) : undefined
+  return [
+    { op: 'entity.create', entity_id: dataId, type_id: typeId, parent_id: contentFolderId, order_key: orderKeyBetween(opts.dataAfter ?? null, null), ...(name ? { name } : {}), payload },
+    {
+      op: 'entity.create', entity_id: id, type_id: 'buckyos.cell', parent_id: parentId, order_key: orderKeyBetween(opts.after ?? null, opts.before ?? null),
+      ...(opts.placement ? { placement: opts.placement } : {}), payload: { view: { type: view }, source_ref: { entity_id: dataId }, ...(opts.title ? { title: opts.title } : {}) },
+    },
+  ]
 }
 
 // ---- commit

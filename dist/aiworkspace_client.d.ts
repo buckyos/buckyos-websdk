@@ -44,6 +44,12 @@ export interface AiwsReference {
 export declare function aiwsReferenceUrl(reference: AiwsReference, workspaceId?: string): string;
 /** The Reference an `obj://aiworkspace/<ws>/entities/<entity_id>[?...]` URL projects. */
 export declare function parseAiwsReferenceUrl(url: string): AiwsReference;
+/** A Workspace's page for people: `<public_base>/<workspace slug>[/<surface slug>?id=<surface id>]` (aiworkspace
+ * server/src/pages.rs `page_url`); `public_base` is `ws.get_info.public_base`, null without one. */
+export declare function aiwsPageUrl(publicBase: string | null | undefined, workspaceTitle: string, surface?: {
+    id: string;
+    title: string;
+} | null): string | null;
 /** An entity argument: a path (`/data/销售`, `~<entity_id>/…`, from the Workspace root or an entity) or an entity id. */
 export declare function aiwsTarget(target: string): {
     path: string;
@@ -379,6 +385,9 @@ export interface AiwsTemplateItem {
     reset?: {
         tables?: string[];
     };
+    /** Anything the template's author keeps with it (a picture template's `{ kind, mode, roles }`): a JSON object of at
+     * most 4096 bytes of JSON text, never read by the service. */
+    meta?: Record<string, unknown>;
 }
 /** One template to export (`ext.export_template`, `ext.pack` / `ext.install` `templates`): chosen Surfaces (and data
  * entities) of the Workspace. */
@@ -393,6 +402,7 @@ export interface AiwsTemplateExport {
         reset?: {
             tables: string[];
         };
+        meta?: Record<string, unknown>;
     };
 }
 /** `ext.build` / `ext.import`: one entry per control (`created | rebuilt | unchanged | satisfied`), the first also at the top. */
@@ -443,6 +453,7 @@ export interface AiwsLibraryPackage {
         description?: string;
         params?: Record<string, AiwsTemplateParam>;
         requires: AiwsTemplateItem['requires'];
+        meta: Record<string, unknown> | null;
     }[];
 }
 /** `ext.pack`: the `.pikg` the service wrote into the caller's `exports` bucket. */
@@ -576,6 +587,15 @@ export declare class AiWorkspaceClient {
     sql(workspace_id: string, sql: string, params?: AiwsSqlParams): Promise<AiwsSqlResult>;
     /** `doc.source_query`: rows of a URL table from its remote source. */
     sourceQuery(workspace_id: string, source_id: string, params: AiwsSourceQueryParams): Promise<Record<string, unknown>>;
+    /** `doc.list_annotations`: annotations anchored to `target_ids` and / or placed under `parent_id` (a canvas's
+     * content folder holds its sticky notes and comments). */
+    listAnnotations(workspace_id: string, params: {
+        target_ids?: string[];
+        parent_id?: string;
+    }): Promise<{
+        annotations: Record<string, unknown>[];
+        head_seq: number;
+    }>;
     outline(workspace_id: string): Promise<Record<string, unknown>>;
     private raw;
     prepare(workspace_id: string, request: Record<string, unknown>): Promise<Record<string, unknown>>;
@@ -702,6 +722,26 @@ export declare class AiWorkspaceClient {
         params?: Record<string, string | number | boolean>;
     }): Promise<{
         workspace_id: string;
+    }>;
+    /** A template's Surfaces into an existing Workspace, under `parent_id` (`surfaces` or a canvas folder; ids remapped by
+     * `id_seed`, default a random one; one Commit): the same seed again answers `created: false` and writes nothing. `ids`
+     * maps the template's entity ids to the new ones. */
+    extAddFromTemplate(params: {
+        workspace_id: string;
+        pkg_id: string;
+        template_id: string;
+        parent_id: string;
+        id_seed?: string;
+        title?: string;
+        params?: Record<string, string | number | boolean>;
+    }): Promise<{
+        workspace_id: string;
+        root_id: string;
+        roots: string[];
+        ids: Record<string, string>;
+        created: boolean;
+        head_seq: number;
+        commit_id?: string | undefined;
     }>;
     extListLibrary(): Promise<{
         packages: AiwsLibraryPackage[];
