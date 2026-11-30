@@ -187,7 +187,7 @@ Deno.exit(0)
 `)
   const imports: Record<string, unknown>[] = []
   const clients = {
-    call: (service: string, method: string, params: Record<string, unknown>) => {
+    call: (service: string, _method: string, params: Record<string, unknown>) => {
       if (service === 'aicc') {
         // a detailed kRPC error: AICC's code, its `AiccError` as data
         return Promise.reject(Object.assign(new Error(`${params.code}: refused`), { code: params.code, data: { code: params.code, message: 'refused' } }))
