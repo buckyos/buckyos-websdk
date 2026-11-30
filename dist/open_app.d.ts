@@ -26,7 +26,8 @@ export interface AppWindowDeclaration {
     resizable: boolean;
     allow_minimize: boolean;
     allow_maximize: boolean;
-    mobile_header: 'standard' | 'compact';
+    /** The phone header: `immersive` (the default) floats over the App's page, which runs to the top of the screen; `standard` sits on its own ground above it. */
+    mobile_header: 'immersive' | 'standard';
 }
 /** Reads a declaration leniently: a missing or invalid field takes its default. */
 export declare function readAppWindowDeclaration(value: unknown): AppWindowDeclaration;

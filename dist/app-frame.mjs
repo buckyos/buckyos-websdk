@@ -5,6 +5,8 @@ import { MAX_CONTENT_REFS, CONTENT_REFS_FORMAT, readContentRefs, newOfferId } fr
 import "./object_url-20e94b67.mjs";
 import "./ndn_types-0fac2499.mjs";
 const dialogErrorCode = (value) => SYSTEM_DIALOG_ERROR_CODES.includes(value) ? value : "protocol";
+const HEADER_EVENTS = ["search", "item", "menu", "title", "list", "address"];
+const HEADER_V2_CAPABILITY = "header.v2";
 const text = (value, max) => typeof value === "string" ? value.slice(0, max) : void 0;
 function readHeaderList(value, read) {
   if (!Array.isArray(value))
@@ -16,15 +18,52 @@ function readHeaderList(value, read) {
     return [read(v, { id: v.id, label: v.label.slice(0, 128) })];
   });
 }
+const readItems = (value) => readHeaderList(value, (v, base) => ({ ...base, ...v.active === true ? { active: true } : {} }));
+const readMenu = (value) => readHeaderList(value, (v, base) => ({
+  ...base,
+  ...typeof v.icon === "string" ? { icon: v.icon.slice(0, 2048) } : {},
+  ...v.danger === true ? { danger: true } : {},
+  ...v.active === true ? { active: true } : {}
+}));
+function readSecondRow(value) {
+  if (value === null)
+    return null;
+  if (!value || typeof value !== "object")
+    return void 0;
+  const v = value;
+  if (v.kind === "tabs" || v.kind === "path")
+    return { kind: v.kind, items: readItems(v.items) };
+  if (v.kind !== "address")
+    return void 0;
+  const placeholder = text(v.placeholder, 128);
+  return {
+    kind: "address",
+    value: text(v.value, 2048) ?? "",
+    ...placeholder !== void 0 ? { placeholder } : {},
+    ...v.loading === true ? { loading: true } : {},
+    ...v.secure === true ? { secure: true } : {}
+  };
+}
 function readHeader(p) {
   const header = {};
   const title = text(p.title, 256);
   if (title !== void 0)
     header.title = title;
-  if (Array.isArray(p.second_row))
-    header.second_row = readHeaderList(p.second_row, (v, base) => ({ ...base, ...v.active === true ? { active: true } : {} }));
+  if (p.subtitle === null)
+    header.subtitle = null;
+  else if (typeof p.subtitle === "string")
+    header.subtitle = p.subtitle.slice(0, 256);
+  if (Array.isArray(p.title_menu))
+    header.title_menu = readMenu(p.title_menu);
+  if (p.list === null)
+    header.list = null;
+  else if (p.list && typeof p.list === "object")
+    header.list = p.list.active === true ? { active: true } : {};
+  const secondRow = readSecondRow(p.second_row);
+  if (secondRow !== void 0)
+    header.second_row = secondRow;
   if (Array.isArray(p.menu))
-    header.menu = readHeaderList(p.menu, (v, base) => ({ ...base, ...typeof v.icon === "string" ? { icon: v.icon.slice(0, 2048) } : {}, ...v.danger === true ? { danger: true } : {} }));
+    header.menu = readMenu(p.menu);
   if (p.search === null)
     header.search = null;
   else if (p.search && typeof p.search === "object") {
@@ -35,6 +74,13 @@ function readHeader(p) {
   if (typeof p.back === "boolean")
     header.back = p.back;
   return header;
+}
+const px = (value) => typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(Math.round(value), 0), 4096) : 0;
+function readInsets(value) {
+  if (!value || typeof value !== "object")
+    return void 0;
+  const v = value;
+  return { top: px(v.top), bottom: px(v.bottom) };
 }
 function windowTransport(peer, origin) {
   return {
@@ -350,7 +396,7 @@ class AppFrameHost {
     }
   }
   receive(m, ports) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n;
     if (!isMessage(m))
       return;
     const p = m.payload;
@@ -411,6 +457,8 @@ class AppFrameHost {
       this.header = { ...this.header, ...readHeader(p) };
       (_j = (_i = this.callbacks).onHeader) == null ? void 0 : _j.call(_i, this.header);
     }
+    if (m.type === "frame.scroll" && typeof p.top === "number" && Number.isFinite(p.top))
+      (_l = (_k = this.callbacks).onScroll) == null ? void 0 : _l.call(_k, { top: Math.max(p.top, 0), end: p.end === true });
     if (m.type === "app.open" && typeof m.id === "string")
       void this.appOpen(m.id, p);
     if (m.type === "sysdlg.open" && typeof m.id === "string")
@@ -419,7 +467,7 @@ class AppFrameHost {
       const request = { ...p.request, requestId: crypto.randomUUID() };
       if (!isOpenRequest(request) || this.limited("content.open"))
         return;
-      (_l = (_k = this.callbacks).onContentOpen) == null ? void 0 : _l.call(_k, request, p.target, { newWindow: p.newWindow === true, hints: readContentHints(p.hints) });
+      (_n = (_m = this.callbacks).onContentOpen) == null ? void 0 : _n.call(_m, request, p.target, { newWindow: p.newWindow === true, hints: readContentHints(p.hints) });
     }
   }
   update(init) {
@@ -435,6 +483,15 @@ class AppFrameHost {
   /** Tells the App what happened in the header the host draws for it. */
   headerEvent(event) {
     this.send("header.event", event);
+  }
+  /** Tells the App how much of its page the host covers (`header.v2`); only a change is sent. */
+  setInsets(insets) {
+    var _a;
+    const next = { top: px(insets.top), bottom: px(insets.bottom) };
+    if (((_a = this.init.insets) == null ? void 0 : _a.top) === next.top && this.init.insets.bottom === next.bottom)
+      return;
+    this.init = { ...this.init, insets: next };
+    this.send("frame.insets", next);
   }
   send(type, payload) {
     if (this.ready)
@@ -646,6 +703,7 @@ class AppFrameClient {
     this.detach = this.channel.onMessage((message) => {
       void this.receive(message);
     });
+    this.applyInsets({ top: 0, bottom: 0 });
     if ((bridge || window.parent !== window) && this.nonce) {
       const hello = () => this.channel.post(envelope("frame.hello", { nonce: this.nonce, appCapabilities: [
         ...options.onOpen ? ["open"] : [],
@@ -659,7 +717,7 @@ class AppFrameClient {
     }
   }
   async receive(m) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r;
     if (!isMessage(m))
       return;
     const p = m.payload;
@@ -672,10 +730,13 @@ class AppFrameClient {
       this.showAppearance({ theme: this.init.theme.mode === "dark" ? "dark" : "light", accent: this.init.theme.accent ?? null, locale: this.init.locale });
       this.title = void 0;
       this.focused = void 0;
+      this.scrolled = void 0;
       if (Object.keys(this.header).length)
         this.send("header.set", this.header);
+      this.applyInsets(readInsets(p.insets) ?? { top: 0, bottom: 0 });
       (_b = (_a = this.options).onInit) == null ? void 0 : _b.call(_a, this.init);
       this.connectTransfer();
+      (_c = this.scrollSample) == null ? void 0 : _c.call(this);
       return;
     }
     if (m.type.startsWith("transfer.")) {
@@ -702,34 +763,42 @@ class AppFrameClient {
     if (m.type === "app.openResult") {
       const code = p.code === "not_found" || p.code === "denied" ? p.code : "unsupported";
       if (m.replyTo)
-        (_c = this.appOpens.get(m.replyTo)) == null ? void 0 : _c(p.ok === true ? { ok: true } : { ok: false, code });
+        (_d = this.appOpens.get(m.replyTo)) == null ? void 0 : _d(p.ok === true ? { ok: true } : { ok: false, code });
       return;
     }
     if (m.type === "header.event") {
-      if (p.kind !== "search" && p.kind !== "item" && p.kind !== "menu")
+      if (!HEADER_EVENTS.includes(p.kind))
         return;
-      (_e = (_d = this.options).onHeaderEvent) == null ? void 0 : _e.call(_d, { kind: p.kind, ...typeof p.id === "string" ? { id: p.id } : {}, ...typeof p.value === "string" ? { value: p.value } : {} });
+      (_f = (_e = this.options).onHeaderEvent) == null ? void 0 : _f.call(_e, { kind: p.kind, ...typeof p.id === "string" ? { id: p.id.slice(0, 128) } : {}, ...typeof p.value === "string" ? { value: p.value.slice(0, 2048) } : {} });
+      return;
+    }
+    if (m.type === "frame.insets") {
+      const insets = readInsets(p);
+      if (insets) {
+        this.init = { ...this.init, insets };
+        this.applyInsets(insets);
+      }
       return;
     }
     const reply = (payload) => this.channel.post(envelope(m.type + "Result", payload, { replyTo: m.id }));
     try {
       if (m.type === "frame.open" && isOpenRequest(p.request))
-        reply(await ((_g = (_f = this.options).onOpen) == null ? void 0 : _g.call(_f, p.request)) ?? { accepted: false });
+        reply(await ((_h = (_g = this.options).onOpen) == null ? void 0 : _h.call(_g, p.request)) ?? { accepted: false });
       if (m.type === "frame.beforeClose")
-        reply({ decision: await ((_i = (_h = this.options).onBeforeClose) == null ? void 0 : _i.call(_h, p.reason)) ?? "allow" });
+        reply({ decision: await ((_j = (_i = this.options).onBeforeClose) == null ? void 0 : _j.call(_i, p.reason)) ?? "allow" });
       if (m.type === "frame.back")
-        reply({ handled: await ((_k = (_j = this.options).onBack) == null ? void 0 : _k.call(_j)) ?? false });
+        reply({ handled: await ((_l = (_k = this.options).onBack) == null ? void 0 : _l.call(_k)) ?? false });
       if (m.type === "frame.themeChanged" && (p.mode === "dark" || p.mode === "light")) {
         this.showAppearance({ ...this.appearance, theme: p.mode, accent: typeof p.accent === "string" ? p.accent : null });
-        (_m = (_l = this.options).onTheme) == null ? void 0 : _m.call(_l, p);
+        (_n = (_m = this.options).onTheme) == null ? void 0 : _n.call(_m, p);
       }
       if (m.type === "frame.localeChanged" && typeof p.locale === "string") {
         this.showAppearance({ ...this.appearance, locale: p.locale });
-        (_o = (_n = this.options).onLocale) == null ? void 0 : _o.call(_n, p.locale);
+        (_p = (_o = this.options).onLocale) == null ? void 0 : _p.call(_o, p.locale);
       }
       if (m.type === "frame.focusChanged" && this.focused !== (p.focused === true)) {
         this.focused = p.focused === true;
-        (_q = (_p = this.options).onFocus) == null ? void 0 : _q.call(_p, this.focused);
+        (_r = (_q = this.options).onFocus) == null ? void 0 : _r.call(_q, this.focused);
       }
     } catch {
       if (m.type === "frame.open")
@@ -756,6 +825,62 @@ class AppFrameClient {
   setHeader(header) {
     this.header = { ...this.header, ...header };
     this.send("header.set", header);
+  }
+  /** What the host covers of this page now; zero where nothing is drawn over it. */
+  get insets() {
+    var _a;
+    return ((_a = this.init) == null ? void 0 : _a.insets) ?? { top: 0, bottom: 0 };
+  }
+  applyInsets(insets) {
+    var _a, _b, _c;
+    const style = typeof document !== "undefined" ? (_a = document.documentElement) == null ? void 0 : _a.style : void 0;
+    style == null ? void 0 : style.setProperty("--buckyos-inset-top", `${insets.top}px`);
+    style == null ? void 0 : style.setProperty("--buckyos-inset-bottom", `${insets.bottom}px`);
+    (_c = (_b = this.options).onInsets) == null ? void 0 : _c.call(_b, insets);
+  }
+  /**
+   * Reports where this page's main scroller is to a host of `header.v2`, which hides its floating bars while the
+   * content scrolls on. `element` is the scroller of an App that does not scroll the document. Calling it again watches
+   * the new element instead; the returned function stops watching.
+   */
+  observeScroll(element) {
+    var _a;
+    (_a = this.scrollStop) == null ? void 0 : _a.call(this);
+    const scroller = element ?? null;
+    const target = scroller ?? window;
+    let frame = 0;
+    const sample = () => {
+      var _a2;
+      frame = 0;
+      if (!((_a2 = this.init) == null ? void 0 : _a2.shellCapabilities.includes(HEADER_V2_CAPABILITY)))
+        return;
+      const el = scroller ?? document.scrollingElement ?? document.documentElement;
+      const top = Math.max(0, Math.round(el.scrollTop));
+      const end = el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
+      const key = `${top}/${end}`;
+      if (key === this.scrolled)
+        return;
+      this.scrolled = key;
+      this.send("frame.scroll", { top, end });
+    };
+    const schedule = () => {
+      if (!frame)
+        frame = requestAnimationFrame(sample);
+    };
+    target.addEventListener("scroll", schedule, { passive: true });
+    this.scrollSample = sample;
+    sample();
+    const stop = () => {
+      target.removeEventListener("scroll", schedule);
+      if (frame)
+        cancelAnimationFrame(frame);
+      if (this.scrollStop === stop) {
+        this.scrollStop = void 0;
+        this.scrollSample = void 0;
+      }
+    };
+    this.scrollStop = stop;
+    return stop;
   }
   /**
    * Opens another App, or a page of one, in this App's Zone (or in `zone`). The host decides between a new window and
@@ -960,13 +1085,14 @@ class AppFrameClient {
     setFrameAppearance(appearance);
   }
   dispose() {
-    var _a, _b;
+    var _a, _b, _c;
     clearInterval(this.helloTimer);
     clearTimeout(this.helloDeadline);
     this.detach();
+    (_a = this.scrollStop) == null ? void 0 : _a.call(this);
     if (this.appearance)
       setFrameAppearance(null);
-    (_a = this.transferLink) == null ? void 0 : _a.close();
+    (_b = this.transferLink) == null ? void 0 : _b.close();
     this.transferLink = void 0;
     this.transferPending.forEach((p) => {
       clearTimeout(p.timer);
@@ -976,7 +1102,7 @@ class AppFrameClient {
     this.appOpens.forEach((settle) => settle({ ok: false, code: "unsupported" }));
     this.dialogs.forEach((pending) => pending.reject(new SystemDialogError("closed")));
     this.dialogs.clear();
-    (_b = this.embedAbort) == null ? void 0 : _b.abort();
+    (_c = this.embedAbort) == null ? void 0 : _c.abort();
   }
 }
 const PREVIEW_EMBED = "buckyos.preview-embed";
@@ -1475,6 +1601,7 @@ export {
   CONVERSATION_EMBED_PATH,
   ConversationEmbed,
   ConversationEmbedHost,
+  HEADER_V2_CAPABILITY,
   PREVIEW_EMBED_PATH,
   PreviewEmbed,
   PreviewEmbedHost,

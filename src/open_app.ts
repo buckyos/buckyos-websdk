@@ -27,7 +27,8 @@ export interface AppWindowDeclaration {
   resizable: boolean
   allow_minimize: boolean
   allow_maximize: boolean
-  mobile_header: 'standard' | 'compact'
+  /** The phone header: `immersive` (the default) floats over the App's page, which runs to the top of the screen; `standard` sits on its own ground above it. */
+  mobile_header: 'immersive' | 'standard'
 }
 
 /** Reads a declaration leniently: a missing or invalid field takes its default. */
@@ -39,7 +40,7 @@ export function readAppWindowDeclaration(value: unknown): AppWindowDeclaration {
     resizable: v.resizable !== false,
     allow_minimize: v.allow_minimize !== false,
     allow_maximize: v.allow_maximize !== false,
-    mobile_header: v.mobile_header === 'compact' ? 'compact' : 'standard',
+    mobile_header: v.mobile_header === 'standard' ? 'standard' : 'immersive',
   }
   for (const key of ['width', 'height', 'min_width', 'min_height'] as const) {
     const size = v[key]

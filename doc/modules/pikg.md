@@ -120,11 +120,11 @@ Desktop 使用 `links.app_icon_url`，支持 HTTPS 地址、小图片 data URL�
   "resizable": true,
   "allow_minimize": true,
   "allow_maximize": true,
-  "mobile_header": "standard"
+  "mobile_header": "immersive"
 }
 ```
 
-`instance` 为 `single`（应用只有一个窗口）或 `multi`（按窗口路径多开）；`default_mode` 为 `windowed` 或 `maximized`；四个尺寸是 1 到 16384 的整数，没有缺省值，最小尺寸不能大于对应的尺寸；`resizable: false` 是固定大小；`mobile_header` 为 `standard`（固定底色）或 `compact`（浮在应用上面）。未知字段和非法值会在 build 时拒绝。打开规则见 [SDK 说明](../../SDK.md#打开应用)。
+`instance` 为 `single`（应用只有一个窗口）或 `multi`（按窗口路径多开）；`default_mode` 为 `windowed` 或 `maximized`；四个尺寸是 1 到 16384 的整数，没有缺省值，最小尺寸不能大于对应的尺寸；`resizable: false` 是固定大小；`mobile_header` 是手机上的标题行类型：`immersive`（全面屏，标题行浮在应用页面上，页面从屏幕顶边开始画）或 `standard`（标题行有整条底色，页面从它下方开始），见 [SDK 说明](../../SDK.md#移动端的-header)。未知字段和非法值会在 build 时拒绝。打开规则见 [SDK 说明](../../SDK.md#打开应用)。
 
 ## 4. `dapp_meta/pikg.json`
 

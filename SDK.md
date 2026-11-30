@@ -217,21 +217,41 @@ if (!reply.ok) { /* reply.code: not_found | denied | unsupported */ }
 
 ### 移动端的 Header
 
-移动容器的 Header 由宿主画，应用声明里面放什么。桌面上宿主忽略它。
+手机上一屏只有一条标题行，由宿主画（浏览器里是 Desktop 的移动壳，客户端里是移动容器）；应用不要在自己的页面顶部再画标题条，而是声明标题行里放什么。桌面窗口忽略这些声明。
 
 ```ts
 frame.setHeader({
   title: 'Notes',
-  second_row: [{ id: 'all', label: 'All', active: true }, { id: 'mine', label: 'Mine' }],
+  subtitle: '12 notes',                                        // 标题第二行
+  title_menu: [{ id: 'all', label: 'All', active: true }, { id: 'mine', label: 'Mine' }], // 非空时标题带下拉
+  list: { active: false },                                     // 头像/返回右侧的列表按钮，开关应用自己的列表抽屉
   search: { placeholder: 'Search' },
-  menu: [{ id: 'export', label: 'Export' }, { id: 'delete', label: 'Delete', danger: true }],
+  menu: [{ id: 'export', label: 'Export' }, { id: 'delete', label: 'Delete', danger: true }], // “更多”里应用的部分
+  second_row: { kind: 'tabs', items: [{ id: 'recent', label: 'Recent', active: true }, { id: 'starred', label: 'Starred' }] },
   back: true,
 })
-// 之后只给变化的字段；空数组、search: null 表示去掉
-frame.setHeader({ search: null })
+// 之后只给变化的字段；空数组、null 表示去掉
+frame.setHeader({ search: null, second_row: null })
 ```
 
-用户的操作从 `onHeaderEvent` 回来：`{ kind: 'search', value }`、`{ kind: 'item', id }`（第二行）、`{ kind: 'menu', id }`。返回键走 `onBack`。第二行只在窗口声明的 `mobile_header` 为 `standard` 时显示。
+第二行有三种：`{ kind: 'tabs', items }`、`{ kind: 'path', items }`（从根到当前位置，最后一项是当前位置）、`{ kind: 'address', value, placeholder?, loading?, secure? }`（可编辑的地址栏）。两种标题类型都显示第二行。
+
+用户的操作从 `onHeaderEvent` 回来：`{ kind: 'search', value }`（每次输入变化）、`{ kind: 'item', id }`（tabs / path 的一项）、`{ kind: 'menu', id }`、`{ kind: 'title', id }`（标题下拉）、`{ kind: 'list' }`、`{ kind: 'address', value }`（提交的地址）。返回键走 `onBack`。“更多”菜单里宿主的系统项排在应用的项之后，“最小化”是宿主的按钮。
+
+标题类型由窗口声明的 `mobile_header` 决定：`immersive`（全面屏，缺省）的标题行浮在页面上，页面从屏幕顶边开始画；`standard` 的标题行有整条底色，页面从它下方开始。宿主用两个 CSS 变量告诉页面被盖住了多少，页面用它们给首屏顶部和底部留白：
+
+```css
+.app-content { padding-top: var(--buckyos-inset-top, 0px); padding-bottom: var(--buckyos-inset-bottom, 0px); }
+```
+
+`AppFrameClient` 在握手和每次 `frame.insets` 时把它们设在 `document.documentElement` 上，没有宿主（独立的浏览器标签页）时为 `0px`；`frame.insets` 也作为 `onInsets` 回调给到应用。全面屏的第二行与底部 Tab 在内容向上滚动时收起，宿主靠页面上报的滚动位置判断：
+
+```ts
+frame.observeScroll()               // 观察文档滚动
+frame.observeScroll(listElement)    // SPA 的内部滚动容器；再次调用改为观察新的元素
+```
+
+这些由能力 `header.v2` 表示（`FrameInit.shellCapabilities`）；没有这项能力的宿主不发 `frame.insets`、不处理滚动上报，应用不需要分支。
 
 ## 音频
 

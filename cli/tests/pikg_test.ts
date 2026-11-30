@@ -287,7 +287,7 @@ Deno.test('AppDoc window declaration follows the Rust fields and is part of the 
       { width: 960 },
       {
         instance: 'multi', default_mode: 'maximized', width: 960, height: 640, min_width: 420, min_height: 280,
-        resizable: false, allow_minimize: true, allow_maximize: false, mobile_header: 'compact',
+        resizable: false, allow_minimize: true, allow_maximize: false, mobile_header: 'standard',
       },
     ]
   ) {
@@ -296,7 +296,7 @@ Deno.test('AppDoc window declaration follows the Rust fields and is part of the 
   }
   for (
     const window of [
-      null, 'multi', [], { instance: 'many' }, { default_mode: 'fullscreen' }, { mobile_header: 'none' }, { width: '960' }, { width: 0 },
+      null, 'multi', [], { instance: 'many' }, { default_mode: 'fullscreen' }, { mobile_header: 'none' }, { mobile_header: 'compact' }, { width: '960' }, { width: 0 },
       { height: 16385 }, { width: 1.5 }, { resizable: 'no' }, { width: 400, min_width: 500 }, { height: 200, min_height: 300 }, { opacity: 1 },
     ]
   ) {

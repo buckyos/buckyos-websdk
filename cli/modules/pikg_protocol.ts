@@ -1624,7 +1624,7 @@ export function stableJsonDigest(value: unknown): string {
 const APP_WINDOW_CHOICES: Record<string, readonly string[]> = {
   instance: ['single', 'multi'],
   default_mode: ['windowed', 'maximized'],
-  mobile_header: ['standard', 'compact'],
+  mobile_header: ['immersive', 'standard'],
 }
 const APP_WINDOW_SIZES = ['width', 'height', 'min_width', 'min_height']
 const APP_WINDOW_FLAGS = ['resizable', 'allow_minimize', 'allow_maximize']

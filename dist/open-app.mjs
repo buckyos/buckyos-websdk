@@ -6,7 +6,7 @@ function readAppWindowDeclaration(value) {
     resizable: v.resizable !== false,
     allow_minimize: v.allow_minimize !== false,
     allow_maximize: v.allow_maximize !== false,
-    mobile_header: v.mobile_header === "compact" ? "compact" : "standard"
+    mobile_header: v.mobile_header === "standard" ? "standard" : "immersive"
   };
   for (const key of ["width", "height", "min_width", "min_height"]) {
     const size = v[key];

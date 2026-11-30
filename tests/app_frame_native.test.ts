@@ -1,5 +1,5 @@
 import { SystemDialogError } from '../src/content'
-import { AppFrameClient, AppFrameHost, embedderOrigin, originInZone, type AppFrameHostCallbacks, type AppFrameMessage, type AppFrameTransport, type FrameInit, type HeaderEvent, type HeaderState } from '../src/app-frame'
+import { AppFrameClient, AppFrameHost, embedderOrigin, originInZone, HEADER_V2_CAPABILITY, type AppFrameHostCallbacks, type AppFrameMessage, type AppFrameTransport, type FrameInit, type FrameInsets, type FrameScroll, type HeaderEvent, type HeaderState } from '../src/app-frame'
 import { UserPreferencesStore } from '../src/user_preferences'
 
 const globals = globalThis as { window?: unknown; document?: unknown }
@@ -263,7 +263,7 @@ describe('app.open', () => {
 })
 
 describe('the header of a mobile container', () => {
-  const tabs = [{ id: 'all', label: 'All', active: true }, { id: 'mine', label: 'Mine' }]
+  const tabs = { kind: 'tabs' as const, items: [{ id: 'all', label: 'All', active: true }, { id: 'mine', label: 'Mine' }] }
 
   it('merges what the App sets and reports what the user does', async () => {
     const headers: HeaderState[] = [], events: HeaderEvent[] = []
@@ -274,6 +274,9 @@ describe('the header of a mobile container', () => {
     client.setHeader({ search: null })
     host.headerEvent({ kind: 'search', value: 'x' })
     host.headerEvent({ kind: 'item', id: 'mine' })
+    host.headerEvent({ kind: 'title', id: 'pages' })
+    host.headerEvent({ kind: 'list' })
+    host.headerEvent({ kind: 'address', value: 'https://a.example/' })
     host.send('header.event', { kind: 'swipe', id: 'mine' })
     await flush()
     expect(headers).toEqual([
@@ -281,7 +284,23 @@ describe('the header of a mobile container', () => {
       { title: 'Notes', search: { placeholder: 'Search' }, second_row: tabs, menu: [{ id: 'del', label: 'Delete', icon: 'trash', danger: true }], back: true },
       { title: 'Notes', search: null, second_row: tabs, menu: [{ id: 'del', label: 'Delete', icon: 'trash', danger: true }], back: true },
     ])
-    expect(events).toEqual([{ kind: 'search', value: 'x' }, { kind: 'item', id: 'mine' }])
+    expect(events).toEqual([{ kind: 'search', value: 'x' }, { kind: 'item', id: 'mine' }, { kind: 'title', id: 'pages' }, { kind: 'list' }, { kind: 'address', value: 'https://a.example/' }])
+    host.dispose(); client.dispose()
+  })
+
+  it('carries the subtitle, the title menu, the list button and each kind of second row', async () => {
+    const headers: HeaderState[] = []
+    const { client, host } = native({ host: { onHeader: header => headers.push(header) } })
+    await flush()
+    client.setHeader({ subtitle: '3 unread', title_menu: [{ id: 'home', label: 'Home', active: true }], list: { active: true }, second_row: { kind: 'path', items: [{ id: '/', label: 'Home' }, { id: '/a', label: 'a' }] } })
+    client.setHeader({ second_row: { kind: 'address', value: 'example.com', placeholder: 'Address', loading: true, secure: true } })
+    client.setHeader({ subtitle: null, list: null, title_menu: [], second_row: null })
+    await flush()
+    expect(headers).toEqual([
+      { subtitle: '3 unread', title_menu: [{ id: 'home', label: 'Home', active: true }], list: { active: true }, second_row: { kind: 'path', items: [{ id: '/', label: 'Home' }, { id: '/a', label: 'a' }] } },
+      { subtitle: '3 unread', title_menu: [{ id: 'home', label: 'Home', active: true }], list: { active: true }, second_row: { kind: 'address', value: 'example.com', placeholder: 'Address', loading: true, secure: true } },
+      { subtitle: null, title_menu: [], list: null, second_row: null },
+    ])
     host.dispose(); client.dispose()
   })
 
@@ -290,15 +309,24 @@ describe('the header of a mobile container', () => {
     const { view, host, client } = native({ host: { onHeader: header => headers.push(header) } })
     await flush()
     view.toHost.forEach(cb => cb(envelope('header.set', {
-      title: 'x'.repeat(300), search: 'on', back: 'yes', extra: 1,
-      second_row: [{ id: 'a', label: 'A', active: 'yes', html: '<b>' }, { id: '', label: 'B' }, null, 'c', { id: 'd' }],
+      title: 'x'.repeat(300), subtitle: 'y'.repeat(300), search: 'on', back: 'yes', extra: 1, list: 'open',
+      second_row: { kind: 'tabs', items: [{ id: 'a', label: 'A', active: 'yes', html: '<b>' }, { id: '', label: 'B' }, null, 'c', { id: 'd' }] },
+      title_menu: Array.from({ length: 40 }, (_, i) => ({ id: `t${i}`, label: 'T', active: 1 })),
       menu: Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, label: 'M' })),
     })))
-    expect(headers).toHaveLength(1)
+    view.toHost.forEach(cb => cb(envelope('header.set', { second_row: [{ id: 'a', label: 'A' }] })))
+    view.toHost.forEach(cb => cb(envelope('header.set', { second_row: { kind: 'html', value: '<b>' } })))
+    view.toHost.forEach(cb => cb(envelope('header.set', { second_row: { kind: 'address', value: 'u'.repeat(3000), placeholder: 7, loading: 'yes' } })))
+    expect(headers).toHaveLength(4)
     expect(headers[0].title).toHaveLength(256)
-    expect(headers[0].second_row).toEqual([{ id: 'a', label: 'A' }])
+    expect(headers[0].subtitle).toHaveLength(256)
+    expect(headers[0].second_row).toEqual({ kind: 'tabs', items: [{ id: 'a', label: 'A' }] })
     expect(headers[0].menu).toHaveLength(32)
-    expect(Object.keys(headers[0]).sort()).toEqual(['menu', 'second_row', 'title'])
+    expect(headers[0].title_menu).toHaveLength(32)
+    expect(headers[0].title_menu?.[0]).toEqual({ id: 't0', label: 'T' })
+    expect(Object.keys(headers[0]).sort()).toEqual(['menu', 'second_row', 'subtitle', 'title', 'title_menu'])
+    expect(headers[2].second_row).toEqual({ kind: 'tabs', items: [{ id: 'a', label: 'A' }] })
+    expect(headers[3].second_row).toEqual({ kind: 'address', value: 'u'.repeat(2048) })
     host.dispose(); client.dispose()
   })
 
@@ -315,6 +343,64 @@ describe('the header of a mobile container', () => {
     await flush()
     expect(headers).toEqual([{ title: 'One' }, {}, { back: true }])
     host.dispose(); next.dispose()
+  })
+})
+
+describe('the layout a header.v2 host shares with the page', () => {
+  const style = () => {
+    const values = new Map<string, string>()
+    globals.document = { documentElement: { style: { setProperty: (name: string, value: string) => values.set(name, value) } } }
+    return values
+  }
+
+  it('sets the insets on the page: zero before the handshake, then what the host covers', async () => {
+    const values = style()
+    const seen: FrameInsets[] = []
+    const { host, client } = native({ init: { insets: { top: 104, bottom: 92 }, shellCapabilities: [HEADER_V2_CAPABILITY] }, client: { onInsets: insets => seen.push(insets) } })
+    expect(values.get('--buckyos-inset-top')).toBe('0px')
+    await flush()
+    expect(values.get('--buckyos-inset-top')).toBe('104px')
+    expect(values.get('--buckyos-inset-bottom')).toBe('92px')
+    host.setInsets({ top: 52.4, bottom: -3 })
+    host.setInsets({ top: 52, bottom: 0 })
+    await flush()
+    expect(values.get('--buckyos-inset-top')).toBe('52px')
+    expect(values.get('--buckyos-inset-bottom')).toBe('0px')
+    expect(client.insets).toEqual({ top: 52, bottom: 0 })
+    expect(seen).toEqual([{ top: 0, bottom: 0 }, { top: 104, bottom: 92 }, { top: 52, bottom: 0 }])
+    host.dispose(); client.dispose()
+  })
+
+  it('reports the scroller once a frame, only when it changed, and only to a host that takes it', async () => {
+    style()
+    const frames: Array<() => void> = []
+    const raf = globalThis as { requestAnimationFrame?: unknown; cancelAnimationFrame?: unknown }
+    raf.requestAnimationFrame = (fn: () => void) => frames.push(fn)
+    raf.cancelAnimationFrame = () => {}
+    const scrolls: FrameScroll[] = []
+    const listeners: Array<() => void> = []
+    const el = { scrollTop: 0, scrollHeight: 2000, clientHeight: 800, addEventListener: (_: string, fn: () => void) => listeners.push(fn), removeEventListener: () => listeners.splice(0) }
+    const { host, client } = native({ init: { shellCapabilities: [HEADER_V2_CAPABILITY] }, host: { onScroll: scroll => scrolls.push(scroll) } })
+    const stop = client.observeScroll(el as unknown as Element)
+    await flush()
+    el.scrollTop = 100; listeners.forEach(fn => fn()); listeners.forEach(fn => fn())
+    el.scrollTop = 1200; listeners.forEach(fn => fn())
+    expect(frames).toHaveLength(1)
+    frames.shift()!()
+    listeners.forEach(fn => fn()); frames.shift()!()
+    await flush()
+    expect(scrolls).toEqual([{ top: 0, end: false }, { top: 1200, end: true }])
+    stop()
+    expect(listeners).toHaveLength(0)
+    host.dispose(); client.dispose()
+
+    const quiet: FrameScroll[] = []
+    const other = native({ host: { onScroll: scroll => quiet.push(scroll) } })
+    other.client.observeScroll(el as unknown as Element)
+    await flush()
+    expect(quiet).toEqual([])
+    other.host.dispose(); other.client.dispose()
+    delete raf.requestAnimationFrame; delete raf.cancelAnimationFrame
   })
 })
 

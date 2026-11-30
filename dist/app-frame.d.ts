@@ -30,6 +30,8 @@ export interface FrameInit {
     /** `tab`: the App fills a tab of the host, which has its own navigation, so the App leaves out its outer one. */
     presentation?: 'window' | 'tab';
     container?: RuntimeContainer;
+    /** What the host draws over the App's page (`header.v2`); it changes with `frame.insets`. */
+    insets?: FrameInsets;
 }
 export type CloseDecision = 'allow' | 'deny' | 'pending';
 export type AppOpenErrorCode = 'not_found' | 'denied' | 'unsupported';
@@ -50,28 +52,65 @@ export interface HeaderMenuItem {
     label: string;
     icon?: string;
     danger?: boolean;
+    active?: boolean;
 }
+/** The row below the title: tabs, the path to where the App is (root first, the last item is the current place), or an
+ * address the user can edit and submit. */
+export type HeaderSecondRow = {
+    kind: 'tabs';
+    items: HeaderItem[];
+} | {
+    kind: 'path';
+    items: HeaderItem[];
+} | {
+    kind: 'address';
+    value: string;
+    placeholder?: string;
+    loading?: boolean;
+    secure?: boolean;
+};
 /**
- * What an App puts into the header the host draws above it (mobile containers; elsewhere it is ignored). A field left
- * out keeps its value; an empty list, or `null` for the search, removes it.
+ * What an App puts into the header the host draws above it (mobile hosts; elsewhere it is ignored). A field left
+ * out keeps its value; an empty list, or `null`, removes it.
  */
 export interface HeaderState {
     title?: string;
-    /** A second row below the title, such as tabs. Only a `standard` header has room for it. */
-    second_row?: HeaderItem[];
+    /** The second line of the title. */
+    subtitle?: string | null;
+    /** When it has items, the title opens a menu of them; the choice arrives as `{ kind: 'title', id }`. */
+    title_menu?: HeaderMenuItem[];
+    /** A button for the App's own list or sidebar; pressing it arrives as `{ kind: 'list' }`. */
+    list?: {
+        active?: boolean;
+    } | null;
     search?: {
         placeholder?: string;
         value?: string;
     } | null;
+    /** The App's part of the "more" menu; the host adds its own items after them. */
     menu?: HeaderMenuItem[];
+    second_row?: HeaderSecondRow | null;
     /** Whether the back button applies inside the App; pressing it arrives as `frame.back`. */
     back?: boolean;
 }
-/** `search`: `value` is the text; `item` and `menu`: `id` is the entry that was chosen. */
+/** `search`: `value` is the text; `item` (tabs, path), `menu` and `title`: `id` is the entry that was chosen;
+ * `address`: `value` is the address the user submitted; `list`: the list button was pressed. */
 export interface HeaderEvent {
-    kind: 'search' | 'item' | 'menu';
+    kind: 'search' | 'item' | 'menu' | 'title' | 'list' | 'address';
     id?: string;
     value?: string;
+}
+/** The capability of a host that draws the mobile header of this version and takes `frame.insets` / `frame.scroll`. */
+export declare const HEADER_V2_CAPABILITY = "header.v2";
+/** How much of the App's page the host's header (top) and floating bars (bottom) cover, in CSS px. */
+export interface FrameInsets {
+    top: number;
+    bottom: number;
+}
+/** Where the App's main scroller is: its offset, and whether it is at the end. */
+export interface FrameScroll {
+    top: number;
+    end: boolean;
 }
 /**
  * A channel to one peer that the platform has already identified. The native client's bridge is one: it knows which
@@ -223,6 +262,8 @@ export interface AppFrameHostCallbacks {
     onAppOpen?: (request: AppOpenRequest) => Promise<AppOpenReply> | AppOpenReply;
     /** The header the App wants now (`header.set`), with everything it set so far. */
     onHeader?: (header: HeaderState) => void;
+    /** Where the App's main scroller is (`frame.scroll`, `header.v2`): drives the bars that hide while it scrolls. */
+    onScroll?: (scroll: FrameScroll) => void;
     /** Shows a system dialog the App asked for (`sysdlg.open`). `params` is untrusted input: validate it. */
     onSystemDialog?: (path: string, params: unknown) => Promise<SystemDialogReply>;
     /** `transfer.v1`: a document of the App connected its transfer link (after each handshake of a new document). */
@@ -288,6 +329,8 @@ export declare class AppFrameHost {
     setFocused(focused: boolean): void;
     /** Tells the App what happened in the header the host draws for it. */
     headerEvent(event: HeaderEvent): void;
+    /** Tells the App how much of its page the host covers (`header.v2`); only a change is sent. */
+    setInsets(insets: FrameInsets): void;
     send(type: string, payload: unknown): void;
     request(type: string, payload: unknown, timeout?: number): Promise<unknown>;
     open(request: OpenRequest): Promise<{
@@ -385,6 +428,9 @@ export declare class AppFrameClient {
         onFocus?: (focused: boolean) => void;
         /** The user used the header this App set with `setHeader`. */
         onHeaderEvent?: (event: HeaderEvent) => void;
+        /** The host covers this much of the page (`header.v2`). The client also sets `--buckyos-inset-top` and
+         * `--buckyos-inset-bottom` on the document element, `0px` where no host draws over the page. */
+        onInsets?: (insets: FrameInsets) => void;
         /** `transfer.v1`: content delivered through the Shell to and from other Apps. */
         transfer?: AppFrameTransferHandlers;
     });
@@ -394,6 +440,18 @@ export declare class AppFrameClient {
     requestClose(): void;
     /** Sets what the host shows in the header above this App. It may be called before the handshake. */
     setHeader(header: HeaderState): void;
+    /** What the host covers of this page now; zero where nothing is drawn over it. */
+    get insets(): FrameInsets;
+    private applyInsets;
+    private scrolled?;
+    private scrollSample?;
+    private scrollStop?;
+    /**
+     * Reports where this page's main scroller is to a host of `header.v2`, which hides its floating bars while the
+     * content scrolls on. `element` is the scroller of an App that does not scroll the document. Calling it again watches
+     * the new element instead; the returned function stops watching.
+     */
+    observeScroll(element?: Element): () => void;
     /**
      * Opens another App, or a page of one, in this App's Zone (or in `zone`). The host decides between a new window and
      * an open one. In a standalone tab it opens the Zone's system entry (`systemOrigin`) in a new tab, which only reaches

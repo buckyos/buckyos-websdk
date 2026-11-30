@@ -20,28 +20,50 @@ export interface FrameInit {
   /** `tab`: the App fills a tab of the host, which has its own navigation, so the App leaves out its outer one. */
   presentation?: 'window' | 'tab'
   container?: RuntimeContainer
+  /** What the host draws over the App's page (`header.v2`); it changes with `frame.insets`. */
+  insets?: FrameInsets
 }
 export type CloseDecision = 'allow' | 'deny' | 'pending'
 export type AppOpenErrorCode = 'not_found' | 'denied' | 'unsupported'
 export type AppOpenReply = { ok: true } | { ok: false; code: AppOpenErrorCode }
 export interface HeaderItem { id: string; label: string; active?: boolean }
 /** `icon`: the name of an icon, or the address of an image. */
-export interface HeaderMenuItem { id: string; label: string; icon?: string; danger?: boolean }
+export interface HeaderMenuItem { id: string; label: string; icon?: string; danger?: boolean; active?: boolean }
+/** The row below the title: tabs, the path to where the App is (root first, the last item is the current place), or an
+ * address the user can edit and submit. */
+export type HeaderSecondRow =
+  | { kind: 'tabs'; items: HeaderItem[] }
+  | { kind: 'path'; items: HeaderItem[] }
+  | { kind: 'address'; value: string; placeholder?: string; loading?: boolean; secure?: boolean }
 /**
- * What an App puts into the header the host draws above it (mobile containers; elsewhere it is ignored). A field left
- * out keeps its value; an empty list, or `null` for the search, removes it.
+ * What an App puts into the header the host draws above it (mobile hosts; elsewhere it is ignored). A field left
+ * out keeps its value; an empty list, or `null`, removes it.
  */
 export interface HeaderState {
   title?: string
-  /** A second row below the title, such as tabs. Only a `standard` header has room for it. */
-  second_row?: HeaderItem[]
+  /** The second line of the title. */
+  subtitle?: string | null
+  /** When it has items, the title opens a menu of them; the choice arrives as `{ kind: 'title', id }`. */
+  title_menu?: HeaderMenuItem[]
+  /** A button for the App's own list or sidebar; pressing it arrives as `{ kind: 'list' }`. */
+  list?: { active?: boolean } | null
   search?: { placeholder?: string; value?: string } | null
+  /** The App's part of the "more" menu; the host adds its own items after them. */
   menu?: HeaderMenuItem[]
+  second_row?: HeaderSecondRow | null
   /** Whether the back button applies inside the App; pressing it arrives as `frame.back`. */
   back?: boolean
 }
-/** `search`: `value` is the text; `item` and `menu`: `id` is the entry that was chosen. */
-export interface HeaderEvent { kind: 'search' | 'item' | 'menu'; id?: string; value?: string }
+/** `search`: `value` is the text; `item` (tabs, path), `menu` and `title`: `id` is the entry that was chosen;
+ * `address`: `value` is the address the user submitted; `list`: the list button was pressed. */
+export interface HeaderEvent { kind: 'search' | 'item' | 'menu' | 'title' | 'list' | 'address'; id?: string; value?: string }
+const HEADER_EVENTS: readonly HeaderEvent['kind'][] = ['search', 'item', 'menu', 'title', 'list', 'address']
+/** The capability of a host that draws the mobile header of this version and takes `frame.insets` / `frame.scroll`. */
+export const HEADER_V2_CAPABILITY = 'header.v2'
+/** How much of the App's page the host's header (top) and floating bars (bottom) cover, in CSS px. */
+export interface FrameInsets { top: number; bottom: number }
+/** Where the App's main scroller is: its offset, and whether it is at the end. */
+export interface FrameScroll { top: number; end: boolean }
 const text = (value: unknown, max: number): string | undefined => typeof value === 'string' ? value.slice(0, max) : undefined
 function readHeaderList<T extends HeaderMenuItem | HeaderItem>(value: unknown, read: (v: Record<string, unknown>, base: { id: string; label: string }) => T): T[] {
   if (!Array.isArray(value)) return []
@@ -51,13 +73,35 @@ function readHeaderList<T extends HeaderMenuItem | HeaderItem>(value: unknown, r
     return [read(v, { id: v.id, label: v.label.slice(0, 128) })]
   })
 }
+const readItems = (value: unknown) => readHeaderList<HeaderItem>(value, (v, base) => ({ ...base, ...(v.active === true ? { active: true } : {}) }))
+const readMenu = (value: unknown) => readHeaderList<HeaderMenuItem>(value, (v, base) => ({
+  ...base, ...(typeof v.icon === 'string' ? { icon: v.icon.slice(0, 2048) } : {}), ...(v.danger === true ? { danger: true } : {}), ...(v.active === true ? { active: true } : {}),
+}))
+function readSecondRow(value: unknown): HeaderSecondRow | null | undefined {
+  if (value === null) return null
+  if (!value || typeof value !== 'object') return undefined
+  const v = value as Record<string, unknown>
+  if (v.kind === 'tabs' || v.kind === 'path') return { kind: v.kind, items: readItems(v.items) }
+  if (v.kind !== 'address') return undefined
+  const placeholder = text(v.placeholder, 128)
+  return {
+    kind: 'address', value: text(v.value, 2048) ?? '', ...(placeholder !== undefined ? { placeholder } : {}),
+    ...(v.loading === true ? { loading: true } : {}), ...(v.secure === true ? { secure: true } : {}),
+  }
+}
 /** Reads the header an App asks for; only the fields it gave are in the result. */
 function readHeader(p: Record<string, unknown>): HeaderState {
   const header: HeaderState = {}
   const title = text(p.title, 256)
   if (title !== undefined) header.title = title
-  if (Array.isArray(p.second_row)) header.second_row = readHeaderList<HeaderItem>(p.second_row, (v, base) => ({ ...base, ...(v.active === true ? { active: true } : {}) }))
-  if (Array.isArray(p.menu)) header.menu = readHeaderList<HeaderMenuItem>(p.menu, (v, base) => ({ ...base, ...(typeof v.icon === 'string' ? { icon: v.icon.slice(0, 2048) } : {}), ...(v.danger === true ? { danger: true } : {}) }))
+  if (p.subtitle === null) header.subtitle = null
+  else if (typeof p.subtitle === 'string') header.subtitle = p.subtitle.slice(0, 256)
+  if (Array.isArray(p.title_menu)) header.title_menu = readMenu(p.title_menu)
+  if (p.list === null) header.list = null
+  else if (p.list && typeof p.list === 'object') header.list = (p.list as Record<string, unknown>).active === true ? { active: true } : {}
+  const secondRow = readSecondRow(p.second_row)
+  if (secondRow !== undefined) header.second_row = secondRow
+  if (Array.isArray(p.menu)) header.menu = readMenu(p.menu)
   if (p.search === null) header.search = null
   else if (p.search && typeof p.search === 'object') {
     const search = p.search as Record<string, unknown>
@@ -66,6 +110,12 @@ function readHeader(p: Record<string, unknown>): HeaderState {
   }
   if (typeof p.back === 'boolean') header.back = p.back
   return header
+}
+const px = (value: unknown): number => typeof value === 'number' && Number.isFinite(value) ? Math.min(Math.max(Math.round(value), 0), 4096) : 0
+function readInsets(value: unknown): FrameInsets | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const v = value as Record<string, unknown>
+  return { top: px(v.top), bottom: px(v.bottom) }
 }
 /**
  * A channel to one peer that the platform has already identified. The native client's bridge is one: it knows which
@@ -372,6 +422,8 @@ export interface AppFrameHostCallbacks {
   onAppOpen?: (request: AppOpenRequest) => Promise<AppOpenReply> | AppOpenReply
   /** The header the App wants now (`header.set`), with everything it set so far. */
   onHeader?: (header: HeaderState) => void
+  /** Where the App's main scroller is (`frame.scroll`, `header.v2`): drives the bars that hide while it scrolls. */
+  onScroll?: (scroll: FrameScroll) => void
   /** Shows a system dialog the App asked for (`sysdlg.open`). `params` is untrusted input: validate it. */
   onSystemDialog?: (path: string, params: unknown) => Promise<SystemDialogReply>
   /** `transfer.v1`: a document of the App connected its transfer link (after each handshake of a new document). */
@@ -484,6 +536,7 @@ export class AppFrameHost {
     if (m.type === 'window.setTitle' && typeof p.title === 'string') this.callbacks.onTitle?.(p.title.slice(0, 256), p.dirty === true)
     if (m.type === 'window.requestClose') this.callbacks.onRequestClose?.()
     if (m.type === 'header.set') { this.header = { ...this.header, ...readHeader(p) }; this.callbacks.onHeader?.(this.header) }
+    if (m.type === 'frame.scroll' && typeof p.top === 'number' && Number.isFinite(p.top)) this.callbacks.onScroll?.({ top: Math.max(p.top, 0), end: p.end === true })
     if (m.type === 'app.open' && typeof m.id === 'string') void this.appOpen(m.id, p)
     if (m.type === 'sysdlg.open' && typeof m.id === 'string') void this.systemDialog(m.id, p.path, p.params)
     if (m.type === 'content.open' && (p.target === 'default' || p.target === 'preview' || p.target === 'chooser')) {
@@ -501,6 +554,13 @@ export class AppFrameHost {
   }
   /** Tells the App what happened in the header the host draws for it. */
   headerEvent(event: HeaderEvent): void { this.send('header.event', event) }
+  /** Tells the App how much of its page the host covers (`header.v2`); only a change is sent. */
+  setInsets(insets: FrameInsets): void {
+    const next = { top: px(insets.top), bottom: px(insets.bottom) }
+    if (this.init.insets?.top === next.top && this.init.insets.bottom === next.bottom) return
+    this.init = { ...this.init, insets: next }
+    this.send('frame.insets', next)
+  }
   send(type: string, payload: unknown): void {
     if (this.ready) this.channel.post(envelope(type, payload))
   }
@@ -702,6 +762,9 @@ export class AppFrameClient {
     onFocus?: (focused: boolean) => void
     /** The user used the header this App set with `setHeader`. */
     onHeaderEvent?: (event: HeaderEvent) => void
+    /** The host covers this much of the page (`header.v2`). The client also sets `--buckyos-inset-top` and
+     * `--buckyos-inset-bottom` on the document element, `0px` where no host draws over the page. */
+    onInsets?: (insets: FrameInsets) => void
     /** `transfer.v1`: content delivered through the Shell to and from other Apps. */
     transfer?: AppFrameTransferHandlers
   }) {
@@ -713,6 +776,7 @@ export class AppFrameClient {
       : new URLSearchParams(window.location.hash.slice(1)).get('bfp') ?? (bridge ? crypto.randomUUID() : null)
     this.channel = bridge ? bridgeTransport(bridge) : windowTransport(() => window.parent, origin)
     this.detach = this.channel.onMessage(message => { void this.receive(message) })
+    this.applyInsets({ top: 0, bottom: 0 })
     if ((bridge || window.parent !== window) && this.nonce) {
       const hello = () => this.channel.post(envelope('frame.hello', { nonce: this.nonce, appCapabilities: [
         ...options.onOpen ? ['open'] : [], ...options.onBeforeClose ? ['beforeClose'] : [], ...options.onBack ? ['back'] : [],
@@ -732,10 +796,12 @@ export class AppFrameClient {
       clearInterval(this.helloTimer); clearTimeout(this.helloDeadline)
       this.init = p as unknown as FrameInit
       this.showAppearance({ theme: this.init.theme.mode === 'dark' ? 'dark' : 'light', accent: this.init.theme.accent ?? null, locale: this.init.locale })
-      this.title = undefined; this.focused = undefined
+      this.title = undefined; this.focused = undefined; this.scrolled = undefined
       if (Object.keys(this.header).length) this.send('header.set', this.header)
+      this.applyInsets(readInsets(p.insets) ?? { top: 0, bottom: 0 })
       this.options.onInit?.(this.init)
       this.connectTransfer()
+      this.scrollSample?.()
       return
     }
     if (m.type.startsWith('transfer.')) {
@@ -759,8 +825,13 @@ export class AppFrameClient {
       return
     }
     if (m.type === 'header.event') {
-      if (p.kind !== 'search' && p.kind !== 'item' && p.kind !== 'menu') return
-      this.options.onHeaderEvent?.({ kind: p.kind, ...(typeof p.id === 'string' ? { id: p.id } : {}), ...(typeof p.value === 'string' ? { value: p.value } : {}) })
+      if (!HEADER_EVENTS.includes(p.kind as HeaderEvent['kind'])) return
+      this.options.onHeaderEvent?.({ kind: p.kind as HeaderEvent['kind'], ...(typeof p.id === 'string' ? { id: p.id.slice(0, 128) } : {}), ...(typeof p.value === 'string' ? { value: p.value.slice(0, 2048) } : {}) })
+      return
+    }
+    if (m.type === 'frame.insets') {
+      const insets = readInsets(p)
+      if (insets) { this.init = { ...this.init, insets }; this.applyInsets(insets) }
       return
     }
     const reply = (payload: unknown) => this.channel.post(envelope(m.type + 'Result', payload, { replyTo: m.id }))
@@ -796,6 +867,50 @@ export class AppFrameClient {
   setHeader(header: HeaderState): void {
     this.header = { ...this.header, ...header }
     this.send('header.set', header)
+  }
+  /** What the host covers of this page now; zero where nothing is drawn over it. */
+  get insets(): FrameInsets { return this.init?.insets ?? { top: 0, bottom: 0 } }
+  private applyInsets(insets: FrameInsets): void {
+    const style = typeof document !== 'undefined' ? document.documentElement?.style : undefined
+    style?.setProperty('--buckyos-inset-top', `${insets.top}px`)
+    style?.setProperty('--buckyos-inset-bottom', `${insets.bottom}px`)
+    this.options.onInsets?.(insets)
+  }
+  private scrolled?: string
+  private scrollSample?: () => void
+  private scrollStop?: () => void
+  /**
+   * Reports where this page's main scroller is to a host of `header.v2`, which hides its floating bars while the
+   * content scrolls on. `element` is the scroller of an App that does not scroll the document. Calling it again watches
+   * the new element instead; the returned function stops watching.
+   */
+  observeScroll(element?: Element): () => void {
+    this.scrollStop?.()
+    const scroller = element ?? null
+    const target: EventTarget = scroller ?? window
+    let frame = 0
+    const sample = () => {
+      frame = 0
+      if (!this.init?.shellCapabilities.includes(HEADER_V2_CAPABILITY)) return
+      const el = scroller ?? document.scrollingElement ?? document.documentElement
+      const top = Math.max(0, Math.round(el.scrollTop))
+      const end = el.scrollHeight - el.clientHeight - el.scrollTop <= 1
+      const key = `${top}/${end}`
+      if (key === this.scrolled) return
+      this.scrolled = key
+      this.send('frame.scroll', { top, end })
+    }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(sample) }
+    target.addEventListener('scroll', schedule, { passive: true })
+    this.scrollSample = sample
+    sample()
+    const stop = () => {
+      target.removeEventListener('scroll', schedule)
+      if (frame) cancelAnimationFrame(frame)
+      if (this.scrollStop === stop) { this.scrollStop = undefined; this.scrollSample = undefined }
+    }
+    this.scrollStop = stop
+    return stop
   }
   /**
    * Opens another App, or a page of one, in this App's Zone (or in `zone`). The host decides between a new window and
@@ -948,7 +1063,7 @@ export class AppFrameClient {
     setFrameAppearance(appearance)
   }
   dispose(): void {
-    clearInterval(this.helloTimer); clearTimeout(this.helloDeadline); this.detach()
+    clearInterval(this.helloTimer); clearTimeout(this.helloDeadline); this.detach(); this.scrollStop?.()
     if (this.appearance) setFrameAppearance(null)
     this.transferLink?.close(); this.transferLink = undefined
     this.transferPending.forEach(p => { clearTimeout(p.timer); p.resolve({ ok: false, code: 'stale' }) }); this.transferPending.clear()
