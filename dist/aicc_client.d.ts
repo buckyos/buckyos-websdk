@@ -19,6 +19,7 @@ export declare const AICC_AI_METHODS: {
     readonly VISION_SEGMENT: "vision.segment";
     readonly AUDIO_TTS: "audio.tts";
     readonly AUDIO_ASR: "audio.asr";
+    readonly AUDIO_CAPTION: "audio.caption";
     readonly AUDIO_MUSIC: "audio.music";
     readonly AUDIO_ENHANCE: "audio.enhance";
     readonly VIDEO_GENERATE: "video.generate";
@@ -169,6 +170,7 @@ export declare const AICC_METHODS: {
     readonly VISION_SEGMENT: "vision.segment";
     readonly AUDIO_TTS: "audio.tts";
     readonly AUDIO_ASR: "audio.asr";
+    readonly AUDIO_CAPTION: "audio.caption";
     readonly AUDIO_MUSIC: "audio.music";
     readonly AUDIO_ENHANCE: "audio.enhance";
     readonly VIDEO_GENERATE: "video.generate";
@@ -182,7 +184,7 @@ export type AiccMethod = typeof AICC_METHODS[keyof typeof AICC_METHODS];
 export type JsonValue = null | boolean | number | string | JsonValue[] | {
     [key: string]: JsonValue;
 };
-export type ApiType = 'llm' | 'embedding.text' | 'embedding.multimodal' | 'decision' | 'rerank' | 'image.txt2img' | 'image.img2img' | 'image.inpaint' | 'image.upscale' | 'image.bg_remove' | 'vision.ocr' | 'vision.caption' | 'vision.detect' | 'vision.segment' | 'audio.tts' | 'audio.asr' | 'audio.music' | 'audio.enhance' | 'video.generate' | 'video.edit' | 'video.extend' | 'video.upscale' | 'agent.computer_use';
+export type ApiType = 'llm' | 'embedding.text' | 'embedding.multimodal' | 'decision' | 'rerank' | 'image.txt2img' | 'image.img2img' | 'image.inpaint' | 'image.upscale' | 'image.bg_remove' | 'vision.ocr' | 'vision.caption' | 'vision.detect' | 'vision.segment' | 'audio.tts' | 'audio.asr' | 'audio.caption' | 'audio.music' | 'audio.enhance' | 'video.generate' | 'video.edit' | 'video.extend' | 'video.upscale' | 'agent.computer_use';
 export type Capability = 'llm' | 'embedding' | 'decision' | 'rerank' | 'image' | 'vision' | 'audio' | 'video' | 'agent';
 export type Feature = string;
 export declare const AICC_FEATURES: {
@@ -1061,6 +1063,34 @@ export interface AudioSpeechRecognitionResponse extends InferenceResponse {
     segments?: AsrSegment[];
     artifacts?: Record<string, ResourceRef>;
     diagnostic?: JsonValue;
+}
+/** `short`: one or two sentences on the most noticeable sound (default). `dense`: also instrumentation, timbre,
+ * rhythm, dynamics and changes within the range. */
+export type AudioCaptionStyle = 'short' | 'dense';
+/** Seconds on the source audio (zero is the start of the resource, not of `time_range`). */
+export interface AudioCaptionSegment {
+    start_seconds: number;
+    end_seconds: number;
+    text: string;
+}
+/** `text` describes the whole requested range. `segments` is present only when `return_segments` was true; then it
+ * has at least one segment and the segments cover the range end to end in time order. */
+export interface AudioCaption {
+    text: string;
+    segments?: AudioCaptionSegment[];
+}
+/** Describes a piece of music or a range of it (`time_range`, half-open, in source seconds). `language` is a BCP 47
+ * tag for every description; `n` asks for that many independent candidates. Plain-text readers take `captions[0].text`. */
+export interface AudioCaptionRequest extends InferenceRequest {
+    audio: ResourceRef;
+    time_range?: TimeRange;
+    style?: AudioCaptionStyle;
+    language?: string;
+    n?: number;
+    return_segments?: boolean;
+}
+export interface AudioCaptionResponse extends InferenceResponse {
+    captions?: AudioCaption[];
 }
 export interface MusicSection {
     name: string;
@@ -2094,6 +2124,7 @@ export declare class AiccClient {
     audioVoiceList(): Promise<AudioVoiceListResponse>;
     audioVoiceDelete(voiceRefValue: string): Promise<AudioVoiceDeleteResponse>;
     audioSpeechRecognition(r: AudioSpeechRecognitionRequest): Promise<AudioSpeechRecognitionResponse>;
+    audioCaption(r: AudioCaptionRequest): Promise<AudioCaptionResponse>;
     audioMusic(r: AudioMusicRequest): Promise<AudioMusicResponse>;
     audioEnhance(r: AudioEnhanceRequest): Promise<AudioEnhanceResponse>;
     videoGenerate(r: VideoGenerateRequest): Promise<VideoResponse>;

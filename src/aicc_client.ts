@@ -21,6 +21,7 @@ export const AICC_AI_METHODS = {
   VISION_SEGMENT: 'vision.segment',
   AUDIO_TTS: 'audio.tts',
   AUDIO_ASR: 'audio.asr',
+  AUDIO_CAPTION: 'audio.caption',
   AUDIO_MUSIC: 'audio.music',
   AUDIO_ENHANCE: 'audio.enhance',
   VIDEO_GENERATE: 'video.generate',
@@ -113,7 +114,7 @@ export type AiccMethod = typeof AICC_METHODS[keyof typeof AICC_METHODS]
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 export type ApiType = 'llm' | 'embedding.text' | 'embedding.multimodal' | 'decision' | 'rerank' | 'image.txt2img' |
   'image.img2img' | 'image.inpaint' | 'image.upscale' | 'image.bg_remove' | 'vision.ocr' | 'vision.caption' |
-  'vision.detect' | 'vision.segment' | 'audio.tts' | 'audio.asr' | 'audio.music' | 'audio.enhance' |
+  'vision.detect' | 'vision.segment' | 'audio.tts' | 'audio.asr' | 'audio.caption' | 'audio.music' | 'audio.enhance' |
   'video.generate' | 'video.edit' | 'video.extend' | 'video.upscale' | 'agent.computer_use'
 export type Capability = 'llm' | 'embedding' | 'decision' | 'rerank' | 'image' | 'vision' | 'audio' | 'video' | 'agent'
 export type Feature = string
@@ -431,6 +432,32 @@ export interface AudioSpeechRecognitionRequest extends InferenceRequest { audio:
   diarization?: boolean; output_formats?: string[] }
 export interface AudioSpeechRecognitionResponse extends InferenceResponse { text?: string; segments?: AsrSegment[];
   artifacts?: Record<string, ResourceRef>; diagnostic?: JsonValue }
+/** `short`: one or two sentences on the most noticeable sound (default). `dense`: also instrumentation, timbre,
+ * rhythm, dynamics and changes within the range. */
+export type AudioCaptionStyle = 'short' | 'dense'
+/** Seconds on the source audio (zero is the start of the resource, not of `time_range`). */
+export interface AudioCaptionSegment { start_seconds: number; end_seconds: number; text: string }
+/** `text` describes the whole requested range. `segments` is present only when `return_segments` was true; then it
+ * has at least one segment and the segments cover the range end to end in time order. */
+export interface AudioCaption { text: string; segments?: AudioCaptionSegment[] }
+/** Describes a piece of music or a range of it (`time_range`, half-open, in source seconds). `language` is a BCP 47
+ * tag for every description; `n` asks for that many independent candidates. Plain-text readers take `captions[0].text`. */
+export interface AudioCaptionRequest extends InferenceRequest { audio: ResourceRef; time_range?: TimeRange; style?: AudioCaptionStyle;
+  language?: string; n?: number; return_segments?: boolean }
+export interface AudioCaptionResponse extends InferenceResponse { captions?: AudioCaption[] }
+const LANGUAGE_TAG_PATTERN = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/
+function validateAudioCaption(r: AudioCaptionRequest) {
+  const range = r.time_range
+  if (range !== undefined) {
+    const { start_seconds: start, end_seconds: end } = range
+    if (!Number.isFinite(start) || !Number.isFinite(end)) throw new RPCError('time_range bounds must be finite seconds')
+    if (start < 0) throw new RPCError('time_range.start_seconds must not be negative')
+    if (start >= end) throw new RPCError('time_range is empty: start_seconds must be before end_seconds')
+  }
+  if (r.n !== undefined && (!Number.isInteger(r.n) || r.n < 1)) throw new RPCError('n must be a positive number of candidates')
+  if (r.style !== undefined && r.style !== 'short' && r.style !== 'dense') throw new RPCError('style must be `short` or `dense`')
+  if (r.language !== undefined && !LANGUAGE_TAG_PATTERN.test(r.language)) throw new RPCError('language must be a BCP 47 tag such as zh-CN')
+}
 export interface MusicSection { name: string; start_seconds: number; end_seconds: number }
 export interface MusicStructure { lyrics?: string; sections?: MusicSection[] }
 export interface AudioMusicRequest extends InferenceRequest { prompt: string; duration_seconds?: number; instrumental?: boolean;
@@ -807,6 +834,7 @@ const schemas: Partial<Record<AiccMethod, string[]>> = {
   [AICC_VOICE_METHODS.AUDIO_VOICE_LIST]: [],
   [AICC_VOICE_METHODS.AUDIO_VOICE_DELETE]: ['voice_ref'],
   [AICC_AI_METHODS.AUDIO_ASR]: [...common, 'audio', 'language', 'timestamps', 'diarization', 'output_formats'],
+  [AICC_AI_METHODS.AUDIO_CAPTION]: [...common, 'audio', 'time_range', 'style', 'language', 'n', 'return_segments'],
   [AICC_AI_METHODS.AUDIO_MUSIC]: [...common, 'prompt', 'duration_seconds', 'instrumental', 'lyrics', 'seed', 'output'],
   [AICC_AI_METHODS.AUDIO_ENHANCE]: [...common, 'audio', 'task', 'strength', 'return_stems'],
   [AICC_AI_METHODS.VIDEO_GENERATE]: [...common, 'prompt', 'negative_prompt', 'conditions', 'output', 'seed'],
@@ -891,6 +919,7 @@ export class AiccClient {
     return this.call<AudioVoiceDeleteResponse, { voice_ref: string }>(AICC_VOICE_METHODS.AUDIO_VOICE_DELETE, { voice_ref: voiceRefValue })
   }
   audioSpeechRecognition(r: AudioSpeechRecognitionRequest) { return this.inference<AudioSpeechRecognitionResponse, AudioSpeechRecognitionRequest>(AICC_AI_METHODS.AUDIO_ASR, r) }
+  audioCaption(r: AudioCaptionRequest) { validateAudioCaption(r); return this.inference<AudioCaptionResponse, AudioCaptionRequest>(AICC_AI_METHODS.AUDIO_CAPTION, r) }
   audioMusic(r: AudioMusicRequest) { return this.inference<AudioMusicResponse, AudioMusicRequest>(AICC_AI_METHODS.AUDIO_MUSIC, r) }
   audioEnhance(r: AudioEnhanceRequest) { return this.inference<AudioEnhanceResponse, AudioEnhanceRequest>(AICC_AI_METHODS.AUDIO_ENHANCE, r) }
   videoGenerate(r: VideoGenerateRequest) { validateVideoGeneration(r); return this.inference<VideoGenerateResponse, VideoGenerateRequest>(AICC_AI_METHODS.VIDEO_GENERATE, r) }

@@ -163,6 +163,7 @@ describe('canonical AICC contract', () => {
       [AICC_AI_METHODS.VISION_SEGMENT, () => client.visionSegment({ exact_model: 'm@p', image: ref, prompt: { type: 'text', text: 'cat' } })],
       [AICC_AI_METHODS.AUDIO_TTS, () => client.audioTextToSpeech({ exact_model: 'm@p', text: 'cat', voice: {} })],
       [AICC_AI_METHODS.AUDIO_ASR, () => client.audioSpeechRecognition({ exact_model: 'm@p', audio: ref })],
+      [AICC_AI_METHODS.AUDIO_CAPTION, () => client.audioCaption({ exact_model: 'm@p', audio: ref })],
       [AICC_AI_METHODS.AUDIO_MUSIC, () => client.audioMusic({ exact_model: 'm@p', prompt: 'cat' })],
       [AICC_AI_METHODS.AUDIO_ENHANCE, () => client.audioEnhance({ exact_model: 'm@p', audio: ref, task: 'denoise' })],
       [AICC_AI_METHODS.VIDEO_GENERATE, () => client.videoGenerate({ exact_model: 'm@p', prompt: 'cat' })],
@@ -429,6 +430,38 @@ describe('canonical AICC contract', () => {
     expect(() => client.audioVoiceDelete('voice_123')).toThrow(/voice_ref/)
     expect(() => client.audioVoiceCreate({ exact_model: 'm@p', reference_audio: { kind: 'url', url: 'https://x.test/a.wav' }, reference_text: 'x' })).toThrow(/URL/)
     expect(() => client.audioVoiceCreate({ exact_model: 'm@p', reference_audio: audio, reference_text: ' ' })).toThrow(/transcript/)
+    expect(fetcher.mock.calls.length).toBe(before)
+  })
+
+  it('describes music with ranges, candidates and segments', async () => {
+    const segments = [
+      { start_seconds: 30, end_seconds: 42, text: '低音弦乐反复，鼓点由疏到密。' },
+      { start_seconds: 42, end_seconds: 50, text: '铜管和重鼓齐入，气势展开。' },
+    ]
+    const fetcher = echoingFetcher({ task_id: 't', status: 'succeeded', captions: [{ text: '弦乐铺底，铜管齐入。', segments }] })
+    const client = new AiccClient(new kRPCClient('/kapi/aicc/', null, 1, { fetcher }))
+    const audio: ResourceRef = { kind: 'url', url: 'https://example.com/track.wav' }
+    const request = {
+      exact_model: 'futga-7b@local', audio, time_range: { start_seconds: 30, end_seconds: 50 },
+      style: 'short' as const, language: 'zh-CN', n: 2, return_segments: true,
+    }
+    const result = await client.audioCaption(request)
+    expect(lastSent(fetcher).method).toBe(AICC_AI_METHODS.AUDIO_CAPTION)
+    expect(lastSent(fetcher).params).toEqual({ ...request, execution_mode: 'immediate' })
+    expect(result.captions?.[0].segments).toEqual(segments)
+
+    const before = fetcher.mock.calls.length
+    const bad: Array<[Partial<typeof request> & Record<string, unknown>, RegExp]> = [
+      [{ time_range: { start_seconds: -1, end_seconds: 5 } }, /negative/],
+      [{ time_range: { start_seconds: 5, end_seconds: 5 } }, /empty/],
+      [{ n: 0 }, /positive/],
+      [{ style: 'verbose' as never }, /style/],
+      [{ language: 'Chinese' }, /BCP 47/],
+      [{ prompt: 'describe the drums' }, /unknown field `prompt`/],
+    ]
+    for (const [change, error] of bad) {
+      expect(() => client.audioCaption({ exact_model: 'm@p', audio, ...change } as never)).toThrow(error)
+    }
     expect(fetcher.mock.calls.length).toBe(before)
   })
 

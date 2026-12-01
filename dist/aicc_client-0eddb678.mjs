@@ -184,6 +184,7 @@ const AICC_AI_METHODS = {
   VISION_SEGMENT: "vision.segment",
   AUDIO_TTS: "audio.tts",
   AUDIO_ASR: "audio.asr",
+  AUDIO_CAPTION: "audio.caption",
   AUDIO_MUSIC: "audio.music",
   AUDIO_ENHANCE: "audio.enhance",
   VIDEO_GENERATE: "video.generate",
@@ -311,6 +312,25 @@ function validateVoiceSpec(voice) {
       throw new RPCError("voice.gender cannot be combined with voice.voice_ref");
   }
 }
+const LANGUAGE_TAG_PATTERN = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
+function validateAudioCaption(r) {
+  const range = r.time_range;
+  if (range !== void 0) {
+    const { start_seconds: start, end_seconds: end } = range;
+    if (!Number.isFinite(start) || !Number.isFinite(end))
+      throw new RPCError("time_range bounds must be finite seconds");
+    if (start < 0)
+      throw new RPCError("time_range.start_seconds must not be negative");
+    if (start >= end)
+      throw new RPCError("time_range is empty: start_seconds must be before end_seconds");
+  }
+  if (r.n !== void 0 && (!Number.isInteger(r.n) || r.n < 1))
+    throw new RPCError("n must be a positive number of candidates");
+  if (r.style !== void 0 && r.style !== "short" && r.style !== "dense")
+    throw new RPCError("style must be `short` or `dense`");
+  if (r.language !== void 0 && !LANGUAGE_TAG_PATTERN.test(r.language))
+    throw new RPCError("language must be a BCP 47 tag such as zh-CN");
+}
 const PROVIDER_ACCESS_DISABLED_REASON = "provider_access_disabled";
 const AICC_CONTRACT_VERSION = 1;
 const AICC_CONTRACT_VERSION_PARAM = "aicc_contract_version";
@@ -393,6 +413,7 @@ const schemas = {
   [AICC_VOICE_METHODS.AUDIO_VOICE_LIST]: [],
   [AICC_VOICE_METHODS.AUDIO_VOICE_DELETE]: ["voice_ref"],
   [AICC_AI_METHODS.AUDIO_ASR]: [...common, "audio", "language", "timestamps", "diarization", "output_formats"],
+  [AICC_AI_METHODS.AUDIO_CAPTION]: [...common, "audio", "time_range", "style", "language", "n", "return_segments"],
   [AICC_AI_METHODS.AUDIO_MUSIC]: [...common, "prompt", "duration_seconds", "instrumental", "lyrics", "seed", "output"],
   [AICC_AI_METHODS.AUDIO_ENHANCE]: [...common, "audio", "task", "strength", "return_stems"],
   [AICC_AI_METHODS.VIDEO_GENERATE]: [...common, "prompt", "negative_prompt", "conditions", "output", "seed"],
@@ -526,6 +547,10 @@ class AiccClient {
   }
   audioSpeechRecognition(r) {
     return this.inference(AICC_AI_METHODS.AUDIO_ASR, r);
+  }
+  audioCaption(r) {
+    validateAudioCaption(r);
+    return this.inference(AICC_AI_METHODS.AUDIO_CAPTION, r);
   }
   audioMusic(r) {
     return this.inference(AICC_AI_METHODS.AUDIO_MUSIC, r);
@@ -1072,4 +1097,4 @@ export {
   AiccClient as y,
   decisionRequirements as z
 };
-//# sourceMappingURL=aicc_client-d4022bb3.mjs.map
+//# sourceMappingURL=aicc_client-0eddb678.mjs.map
