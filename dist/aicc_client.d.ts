@@ -524,6 +524,8 @@ export interface UsecaseRow {
     coverage_reason?: string;
     detail?: string;
     enabled?: boolean;
+    /** The logical tree marks the usecase essential: AI Center warns only while an essential usecase has no model. */
+    essential?: boolean;
     /** The usecase is no longer in the logical tree; the layers keep their settings. */
     removed?: boolean;
 }
@@ -618,6 +620,7 @@ export interface UsecaseCoverageChange {
     before_coverage: UsecaseCoverage;
     after?: string;
     after_coverage: UsecaseCoverage;
+    essential?: boolean;
 }
 export interface RouteResolveRequest {
     trace_id?: string;

@@ -274,6 +274,8 @@ export interface UsecaseLayerValue { layer: string; model?: string; model_locked
 export interface UsecaseRow { usecase: string; api_type: string; model?: string; model_source?: string; on_unavailable: OnUnavailable;
   on_unavailable_source: string; model_locked?: boolean; on_unavailable_locked?: boolean; layers?: UsecaseLayerValue[];
   fallback_to?: string; fallback_note?: string; coverage: UsecaseCoverage; coverage_reason?: string; detail?: string; enabled?: boolean;
+  /** The logical tree marks the usecase essential: AI Center warns only while an essential usecase has no model. */
+  essential?: boolean
   /** The usecase is no longer in the logical tree; the layers keep their settings. */
   removed?: boolean }
 /** `view`: `self` (default), `zone` (administrators), `group:<id>`, `app:<app_id>`. `without_provider` (administrators): the table
@@ -304,7 +306,7 @@ export interface AiccUserRoutingBinding { user_id: string; group_id: string; gro
 export interface RoutingBindingsListResponse { bindings: AiccRoutingBinding[]; user_bindings: AiccUserRoutingBinding[] }
 /** One usecase before and after a Provider is added (`provider.validate`). */
 export interface UsecaseCoverageChange { usecase: string; before?: string; before_coverage: UsecaseCoverage; after?: string;
-  after_coverage: UsecaseCoverage }
+  after_coverage: UsecaseCoverage; essential?: boolean }
 
 export interface RouteResolveRequest { trace_id?: string; execution_mode?: AiccExecutionMode; request_id?: string;
   api_type: ApiType; logical_model: string; requirements?: ModelRequirement;
