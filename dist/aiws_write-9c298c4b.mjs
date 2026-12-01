@@ -2068,9 +2068,9 @@ function inputPrompt(title, message, options, allowText = false) {
   return message ? { title, message, controls } : { title, controls };
 }
 function promptOptions(prompt) {
-  for (const control of prompt.controls ?? []) {
-    if (control.kind === "choice" && control.id === NOTIFY_CHOICE_CONTROL_ID) {
-      return control.options ?? [];
+  for (const control2 of prompt.controls ?? []) {
+    if (control2.kind === "choice" && control2.id === NOTIFY_CHOICE_CONTROL_ID) {
+      return control2.options ?? [];
     }
   }
   return [];
@@ -2097,7 +2097,7 @@ function validateNotifyAnswer(answer, prompt) {
   }
   const options = promptOptions(prompt);
   const acceptsText = (prompt.controls ?? []).some(
-    (control) => control.kind === "text_input" && control.id === NOTIFY_TEXT_CONTROL_ID
+    (control2) => control2.kind === "text_input" && control2.id === NOTIFY_TEXT_CONTROL_ID
   );
   if (answer.option != null && !options.some((option) => option.value === answer.option)) {
     return `no option '${answer.option}'; options: ${options.map((option) => option.value).join(", ")}`;
@@ -5944,13 +5944,13 @@ function makeError(message, code, info) {
   }
   return error;
 }
-function assert(check, message, code, info) {
-  if (!check) {
+function assert(check2, message, code, info) {
+  if (!check2) {
     throw makeError(message, code, info);
   }
 }
-function assertArgument(check, message, name, value) {
-  assert(check, message, "INVALID_ARGUMENT", { argument: name, value });
+function assertArgument(check2, message, name, value) {
+  assert(check2, message, "INVALID_ARGUMENT", { argument: name, value });
 }
 function assertArgumentCount(count, expectedCount, message) {
   if (message == null) {
@@ -5975,9 +5975,9 @@ const _normalizeForms = ["NFD", "NFC", "NFKD", "NFKC"].reduce((accum, form) => {
     }
     ;
     if (form === "NFD") {
-      const check = String.fromCharCode(233).normalize("NFD");
+      const check2 = String.fromCharCode(233).normalize("NFD");
       const expected = String.fromCharCode(101, 769);
-      if (check !== expected) {
+      if (check2 !== expected) {
         throw new Error("broken");
       }
     }
@@ -10991,8 +10991,8 @@ const _Signature = class _Signature {
    *  If %%sig%% is a string, it is parsed.
    */
   static from(sig) {
-    function assertError(check, message) {
-      assertArgument(check, message, "signature", sig);
+    function assertError(check2, message) {
+      assertArgument(check2, message, "signature", sig);
     }
     if (sig == null) {
       return new _Signature(_guard$3, ZeroHash, ZeroHash, 27);
@@ -12166,12 +12166,12 @@ function pack(writer, coders, values) {
   if (Array.isArray(values)) {
     arrayValues = values;
   } else if (values && typeof values === "object") {
-    let unique = {};
+    let unique2 = {};
     arrayValues = coders.map((coder) => {
       const name = coder.localName;
       assert(name, "cannot encode object for signature with missing names", "INVALID_ARGUMENT", { argument: "values", info: { coder }, value: values });
-      assert(!unique[name], "cannot encode object for signature with duplicate names", "INVALID_ARGUMENT", { argument: "values", info: { coder }, value: values });
-      unique[name] = true;
+      assert(!unique2[name], "cannot encode object for signature with duplicate names", "INVALID_ARGUMENT", { argument: "values", info: { coder }, value: values });
+      unique2[name] = true;
       return values[name];
     });
   } else {
@@ -14412,10 +14412,10 @@ function split(name, nf, ef) {
             }
           }
           check_fenced(norm);
-          let unique = Array_from(new Set(chars));
-          let [g] = determine_group(unique);
+          let unique2 = Array_from(new Set(chars));
+          let [g] = determine_group(unique2);
           check_group(g, chars);
-          check_whole(g, unique);
+          check_whole(g, unique2);
           type = g.N;
         }
       }
@@ -14426,10 +14426,10 @@ function split(name, nf, ef) {
     return info;
   });
 }
-function check_whole(group, unique) {
+function check_whole(group, unique2) {
   let maker;
   let shared = [];
-  for (let cp of unique) {
+  for (let cp of unique2) {
     let whole = WHOLE_MAP.get(cp);
     if (whole === UNIQUE_PH)
       return;
@@ -14450,9 +14450,9 @@ function check_whole(group, unique) {
     }
   }
 }
-function determine_group(unique) {
+function determine_group(unique2) {
   let groups = GROUPS;
-  for (let cp of unique) {
+  for (let cp of unique2) {
     let gs = groups.filter((g) => group_has_cp(g, cp));
     if (!gs.length) {
       if (!GROUPS.some((g) => group_has_cp(g, cp))) {
@@ -14817,8 +14817,8 @@ const _TypedDataEncoder = class _TypedDataEncoder {
         uniqueNames.add(field.name);
         const baseType = splitArray(field.type).base;
         assertArgument(baseType !== name, `circular type reference to ${JSON.stringify(baseType)}`, "types", _types2);
-        const encoder = getBaseEncoder(baseType);
-        if (encoder) {
+        const encoder2 = getBaseEncoder(baseType);
+        if (encoder2) {
           continue;
         }
         assertArgument(parents.has(baseType), `unknown type ${JSON.stringify(baseType)}`, "types", _types2);
@@ -14861,12 +14861,12 @@ const _TypedDataEncoder = class _TypedDataEncoder {
    *  Returnthe encoder for the specific %%type%%.
    */
   getEncoder(type) {
-    let encoder = __privateGet(this, _encoderCache).get(type);
-    if (!encoder) {
-      encoder = __privateMethod(this, _getEncoder, getEncoder_fn).call(this, type);
-      __privateGet(this, _encoderCache).set(type, encoder);
+    let encoder2 = __privateGet(this, _encoderCache).get(type);
+    if (!encoder2) {
+      encoder2 = __privateMethod(this, _getEncoder, getEncoder_fn).call(this, type);
+      __privateGet(this, _encoderCache).set(type, encoder2);
     }
-    return encoder;
+    return encoder2;
   }
   /**
    *  Return the full type for %%name%%.
@@ -14905,8 +14905,8 @@ const _TypedDataEncoder = class _TypedDataEncoder {
    */
   _visit(type, value, callback) {
     {
-      const encoder = getBaseEncoder(type);
-      if (encoder) {
+      const encoder2 = getBaseEncoder(type);
+      if (encoder2) {
         return callback(type, value);
       }
     }
@@ -15002,8 +15002,8 @@ const _TypedDataEncoder = class _TypedDataEncoder {
     if (domain.verifyingContract && !isHexString(domain.verifyingContract, 20)) {
       ensCache[domain.verifyingContract] = "0x";
     }
-    const encoder = _TypedDataEncoder.from(types);
-    encoder.visit(value, (type, value2) => {
+    const encoder2 = _TypedDataEncoder.from(types);
+    encoder2.visit(value, (type, value2) => {
       if (type === "address" && !isHexString(value2, 20)) {
         ensCache[value2] = "0x";
       }
@@ -15015,7 +15015,7 @@ const _TypedDataEncoder = class _TypedDataEncoder {
     if (domain.verifyingContract && ensCache[domain.verifyingContract]) {
       domain.verifyingContract = ensCache[domain.verifyingContract];
     }
-    value = encoder.visit(value, (type, value2) => {
+    value = encoder2.visit(value, (type, value2) => {
       if (type === "address" && ensCache[value2]) {
         return ensCache[value2];
       }
@@ -15039,17 +15039,17 @@ const _TypedDataEncoder = class _TypedDataEncoder {
       domainValues[name] = domainChecks[name](value2);
       domainTypes.push({ name, type: domainFieldTypes[name] });
     });
-    const encoder = _TypedDataEncoder.from(types);
-    types = encoder.types;
+    const encoder2 = _TypedDataEncoder.from(types);
+    types = encoder2.types;
     const typesWithDomain = Object.assign({}, types);
     assertArgument(typesWithDomain.EIP712Domain == null, "types must not contain EIP712Domain type", "types.EIP712Domain", types);
     typesWithDomain.EIP712Domain = domainTypes;
-    encoder.encode(value);
+    encoder2.encode(value);
     return {
       types: typesWithDomain,
       domain: domainValues,
-      primaryType: encoder.primaryType,
-      message: encoder.visit(value, (type, value2) => {
+      primaryType: encoder2.primaryType,
+      message: encoder2.visit(value, (type, value2) => {
         if (type.match(/^bytes(\d*)/)) {
           return hexlify(getBytes(value2));
         }
@@ -15076,9 +15076,9 @@ _encoderCache = new WeakMap();
 _getEncoder = new WeakSet();
 getEncoder_fn = function(type) {
   {
-    const encoder = getBaseEncoder(type);
-    if (encoder) {
-      return encoder;
+    const encoder2 = getBaseEncoder(type);
+    if (encoder2) {
+      return encoder2;
     }
   }
   const array = splitArray(type).array;
@@ -20295,8 +20295,8 @@ const _EnsResolver = class _EnsResolver {
       if (name == null || !isValidName(name)) {
         return null;
       }
-      const check = await provider.resolveName(name);
-      if (check !== address) {
+      const check2 = await provider.resolveName(name);
+      if (check2 !== address) {
         return null;
       }
       return name;
@@ -24862,11 +24862,11 @@ function getAccount(data, _key) {
   const privateKey = decrypt(data, key.slice(0, 16), ciphertext);
   const address = computeAddress(privateKey);
   if (data.address) {
-    let check = data.address.toLowerCase();
-    if (!check.startsWith("0x")) {
-      check = "0x" + check;
+    let check2 = data.address.toLowerCase();
+    if (!check2.startsWith("0x")) {
+      check2 = "0x" + check2;
     }
-    assertArgument(getAddress(check) === address, "keystore address/privateKey mismatch", "address", data.address);
+    assertArgument(getAddress(check2) === address, "keystore address/privateKey mismatch", "address", data.address);
   }
   const account = { address, privateKey };
   const version2 = spelunk(data, "x-ethers.version:string");
@@ -25063,8 +25063,8 @@ function zpad(value, length) {
 }
 function encodeBase58Check(_value2) {
   const value = getBytes(_value2);
-  const check = dataSlice(sha256(sha256(value)), 0, 4);
-  const bytes2 = concat([value, check]);
+  const check2 = dataSlice(sha256(sha256(value)), 0, 4);
+  const bytes2 = concat([value, check2]);
   return encodeBase58(bytes2);
 }
 const _guard = {};
@@ -27201,11 +27201,11 @@ function millis(amount, perSecond) {
 const WHITESPACE = "\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
 const LEADING_WHITESPACE = new RegExp(`^[${WHITESPACE}]+`);
 const TRAILING_WHITESPACE = new RegExp(`[${WHITESPACE}]+$`);
-function trimEnd(text) {
+function trimEnd$1(text) {
   return text.replace(TRAILING_WHITESPACE, "");
 }
 function trim(text) {
-  return trimEnd(text.replace(LEADING_WHITESPACE, ""));
+  return trimEnd$1(text.replace(LEADING_WHITESPACE, ""));
 }
 function firstValue(text) {
   const start = text.replace(/^\0+/, "");
@@ -27214,7 +27214,7 @@ function firstValue(text) {
 }
 function cleanText(text) {
   const visible = firstValue(text).replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
-  const out = trimEnd(Array.from(trim(visible)).slice(0, MAX_TEXT_CHARS).join(""));
+  const out = trimEnd$1(Array.from(trim(visible)).slice(0, MAX_TEXT_CHARS).join(""));
   return out.length > 0 ? out : void 0;
 }
 const utf8Decoder = new TextDecoder("utf-8", { ignoreBOM: true });
@@ -28513,6 +28513,150 @@ const ndn = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty(
   verifyNamedObjectFromJwt,
   verifyNamedObjectFromStr
 }, Symbol.toStringTag, { value: "Module" }));
+const MAX_NAME_BYTES = 255;
+const RESERVED_CHARS = '<>:"/\\|?*';
+const WINDOWS_CHARS = '<>:"|?*';
+const DEVICE_NAMES = ["CON", "PRN", "AUX", "NUL"];
+const DEVICE_DIGITS = "123456789¹²³";
+const DESCRIPTIONS = {
+  R1: "name is empty, '.' or '..', or contains '/', '\\' or NUL",
+  R2: 'name contains < > : " ? * | or a control character',
+  R3: "name ends with a space or '.'",
+  R4: "name is a reserved Windows device name",
+  R5: "name is longer than 255 UTF-8 bytes",
+  R6: "name is not in Unicode NFC form",
+  R7: "another name in the same folder differs only by case or Unicode form"
+};
+function describe(rule) {
+  return DESCRIPTIONS[rule];
+}
+const encoder = new TextEncoder();
+function utf8Length(s) {
+  return encoder.encode(s).length;
+}
+function codePointBytes(c) {
+  const code = c.codePointAt(0);
+  return code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4;
+}
+function control(c) {
+  const code = c.codePointAt(0);
+  return code < 32 || code === 127;
+}
+function trimEnd(s, chars) {
+  let end = s.length;
+  while (end > 0 && chars.includes(s[end - 1]))
+    end--;
+  return s.slice(0, end);
+}
+function asciiUpper(s) {
+  return s.replace(/[a-z]+/g, (letters) => letters.toUpperCase());
+}
+function deviceStem(name) {
+  const upper = asciiUpper(trimEnd(name.split(".")[0], " "));
+  if (DEVICE_NAMES.includes(upper))
+    return true;
+  const chars = [...upper];
+  const prefix = chars.slice(0, 3).join("");
+  if (prefix !== "COM" && prefix !== "LPT")
+    return false;
+  const rest = chars.slice(3);
+  return rest.length === 1 && DEVICE_DIGITS.includes(rest[0]);
+}
+function check(name) {
+  const broken = [];
+  if (name === "" || name === "." || name === ".." || /[/\\\0]/.test(name))
+    broken.push("R1");
+  if ([...name].some((c) => c !== "\0" && control(c) || WINDOWS_CHARS.includes(c)))
+    broken.push("R2");
+  if (name !== "." && name !== ".." && (name.endsWith(" ") || name.endsWith(".")))
+    broken.push("R3");
+  if (deviceStem(name))
+    broken.push("R4");
+  if (utf8Length(name) > MAX_NAME_BYTES)
+    broken.push("R5");
+  if (name.normalize("NFC") !== name)
+    broken.push("R6");
+  return broken;
+}
+function isPortable(name) {
+  return check(name).length === 0;
+}
+function fold(name) {
+  return name.normalize("NFC").toLowerCase();
+}
+function conflict(name, siblings) {
+  const key = fold(name);
+  for (const other of siblings) {
+    if (other !== name && fold(other) === key)
+      return other;
+  }
+  return null;
+}
+function splitExtension(name) {
+  const i = name.lastIndexOf(".");
+  if (i > 0 && utf8Length(name.slice(i)) <= 16)
+    return [name.slice(0, i), name.slice(i)];
+  return [name, ""];
+}
+function truncate(s, max) {
+  let bytes2 = 0;
+  let end = 0;
+  for (const c of s) {
+    bytes2 += codePointBytes(c);
+    if (bytes2 > max)
+      break;
+    end += c.length;
+  }
+  return s.slice(0, end);
+}
+function trimTail(s) {
+  return trimEnd(s, " .");
+}
+function fix(name) {
+  if (isPortable(name))
+    return name;
+  let out = [...name.normalize("NFC")].map((c) => control(c) || RESERVED_CHARS.includes(c) ? "_" : c).join("");
+  out = trimTail(out);
+  if (out === "")
+    out = "_";
+  if (deviceStem(out)) {
+    const dot = out.indexOf(".");
+    const at = dot === -1 ? out.length : dot;
+    out = `${trimEnd(out.slice(0, at), " ")}_${out.slice(at)}`;
+  }
+  if (utf8Length(out) > MAX_NAME_BYTES) {
+    const [stem, ext] = splitExtension(out);
+    const cut = trimTail(truncate(stem, MAX_NAME_BYTES - utf8Length(ext)));
+    out = cut === "" ? trimTail(truncate(out, MAX_NAME_BYTES)) : cut + ext;
+  }
+  return out;
+}
+function unique(name, siblings) {
+  const taken = /* @__PURE__ */ new Set();
+  for (const sibling of siblings)
+    taken.add(fold(sibling));
+  const base = fix(name);
+  if (!taken.has(fold(base)))
+    return base;
+  const [stem, ext] = splitExtension(base);
+  for (let n2 = 2; ; n2++) {
+    const suffix = ` (${n2})`;
+    const candidate = trimTail(truncate(stem, MAX_NAME_BYTES - utf8Length(ext) - suffix.length)) + suffix + ext;
+    if (!taken.has(fold(candidate)))
+      return candidate;
+  }
+}
+const portable_name = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
+  __proto__: null,
+  MAX_NAME_BYTES,
+  check,
+  conflict,
+  describe,
+  fix,
+  fold,
+  isPortable,
+  unique
+}, Symbol.toStringTag, { value: "Module" }));
 const WORKER_SOURCE = (
   /* js */
   `
@@ -28916,7 +29060,7 @@ async function debugDumpExpandState$1(request, options) {
 async function anchorState$1(request, options) {
   return callStoreApi("anchor_state", request, options);
 }
-async function materializeFile(file, meta, chunkSize = DEFAULT_CHUNK_SIZE, signal) {
+async function materializeFile(file, name, meta, chunkSize = DEFAULT_CHUNK_SIZE, signal) {
   throwIfCancelled(signal);
   const fileSize = file.size;
   const chunks = [];
@@ -28926,7 +29070,7 @@ async function materializeFile(file, meta, chunkSize = DEFAULT_CHUNK_SIZE, signa
     const chunkId = ChunkId.fromMix256Result(buf.length, hash2);
     const chunkIdStr = chunkId.toString();
     chunks.push({ chunkId: chunkIdStr, offset: 0, length: buf.length, uploaded: false });
-    const fileObj2 = buildFileObject(file.name, fileSize, chunkIdStr, meta);
+    const fileObj2 = buildFileObject(name, fileSize, chunkIdStr, meta);
     const [objId2, objData2] = fileObj2.genObjId();
     throwIfCancelled(signal);
     return { objectId: objId2.toString(), chunks, fileObject: fileObj2.toJSON(), objects: [{ obj_id: objId2.toString(), obj_data: objData2 }] };
@@ -28944,7 +29088,7 @@ async function materializeFile(file, meta, chunkSize = DEFAULT_CHUNK_SIZE, signa
     offset = end;
   }
   const [chunkListObjId, chunkListData] = chunkList.genObjId();
-  const fileObj = buildFileObject(file.name, fileSize, chunkListObjId.toString(), meta);
+  const fileObj = buildFileObject(name, fileSize, chunkListObjId.toString(), meta);
   const [objId, objData] = fileObj.genObjId();
   throwIfCancelled(signal);
   return { objectId: objId.toString(), chunks, fileObject: fileObj.toJSON(), objects: [
@@ -28952,9 +29096,9 @@ async function materializeFile(file, meta, chunkSize = DEFAULT_CHUNK_SIZE, signa
     { obj_id: objId.toString(), obj_data: objData }
   ] };
 }
-async function materializeFileViaWorker(file, meta, onHashProgress, chunkSize = DEFAULT_CHUNK_SIZE, signal) {
+async function materializeFileViaWorker(file, name, meta, onHashProgress, chunkSize = DEFAULT_CHUNK_SIZE, signal) {
   if (!isHashWorkerAvailable() || file.size === 0) {
-    const result = await materializeFile(file, meta, chunkSize, signal);
+    const result = await materializeFile(file, name, meta, chunkSize, signal);
     onHashProgress == null ? void 0 : onHashProgress(file.size);
     return result;
   }
@@ -28973,7 +29117,7 @@ async function materializeFileViaWorker(file, meta, onHashProgress, chunkSize = 
     hashResults = await Promise.race([worker.result, timeout]);
   } catch {
     throwIfCancelled(signal);
-    return materializeFile(file, meta, chunkSize, signal);
+    return materializeFile(file, name, meta, chunkSize, signal);
   } finally {
     if (timer)
       clearTimeout(timer);
@@ -28986,7 +29130,7 @@ async function materializeFileViaWorker(file, meta, onHashProgress, chunkSize = 
     const chunkId = ChunkId.fromMix256Result(r.length, r.hash);
     const chunkIdStr = chunkId.toString();
     chunks.push({ chunkId: chunkIdStr, offset: 0, length: r.length, uploaded: false });
-    const fileObj2 = buildFileObject(file.name, fileSize, chunkIdStr, meta);
+    const fileObj2 = buildFileObject(name, fileSize, chunkIdStr, meta);
     const [objId2, objData2] = fileObj2.genObjId();
     throwIfCancelled(signal);
     return { objectId: objId2.toString(), chunks, fileObject: fileObj2.toJSON(), objects: [{ obj_id: objId2.toString(), obj_data: objData2 }] };
@@ -28998,7 +29142,7 @@ async function materializeFileViaWorker(file, meta, onHashProgress, chunkSize = 
     chunks.push({ chunkId: chunkId.toString(), offset: r.offset, length: r.length, uploaded: false });
   }
   const [chunkListObjId, chunkListData] = chunkList.genObjId();
-  const fileObj = buildFileObject(file.name, fileSize, chunkListObjId.toString(), meta);
+  const fileObj = buildFileObject(name, fileSize, chunkListObjId.toString(), meta);
   const [objId, objData] = fileObj.genObjId();
   throwIfCancelled(signal);
   return { objectId: objId.toString(), chunks, fileObject: fileObj.toJSON(), objects: [
@@ -29073,7 +29217,7 @@ function extractLookupContentId(response, quickHash) {
   }
   return void 0;
 }
-async function lookupFileByQcid(file, meta, options, warnings) {
+async function lookupFileByQcid(file, name, meta, options, warnings) {
   const endpoint = options.endpoint ?? resolveImportLookupEndpoint();
   if (!endpoint)
     return null;
@@ -29090,7 +29234,7 @@ async function lookupFileByQcid(file, meta, options, warnings) {
     const contentId = extractLookupContentId(response, qcid);
     if (!contentId || !(ObjId.fromString(contentId).isChunk() || ObjId.fromString(contentId).isChunkList()) || contentId.startsWith("qcid:"))
       return null;
-    return { ...buildFileObjectFromContentId(file.name, file.size, contentId, meta), locality: "store", qcid };
+    return { ...buildFileObjectFromContentId(name, file.size, contentId, meta), locality: "store", qcid };
   } catch (error) {
     throwIfCancelled(options.signal);
     if (!(error instanceof NdmStoreApiError && error.status === 404)) {
@@ -29100,7 +29244,7 @@ async function lookupFileByQcid(file, meta, options, warnings) {
   }
 }
 function validateName(name) {
-  if (!name || name === "." || name === ".." || /[\\/\x00-\x1f]/.test(name) || /^[a-z]:/i.test(name)) {
+  if (!name || name === "." || name === "..") {
     throw new NdmError("INVALID_IMPORT_PATH", `Invalid file or directory name: ${name}`);
   }
 }
@@ -29109,36 +29253,44 @@ function validatePath(path) {
   parts.forEach(validateName);
   return parts;
 }
-function buildDirTree(files, fileObjects) {
+function portableNames(names) {
+  const folded = /* @__PURE__ */ new Set();
+  const taken = [];
+  const take = (name) => {
+    folded.add(fold(name));
+    taken.push(name);
+    return name;
+  };
+  const kept = names.map((name) => isPortable(name) && !folded.has(fold(name)) ? take(name) : null);
+  return kept.map((name, i) => {
+    if (name !== null)
+      return name;
+    const fixed = fix(names[i]);
+    return take(folded.has(fold(fixed)) ? unique(fixed, taken) : fixed);
+  });
+}
+function folderTree(files) {
   if (files.length === 0)
     throw new NdmError("EMPTY_DIRECTORY_UNAVAILABLE", "FileList cannot represent an empty directory; use importDirectory with directory nodes");
   const paths = files.map((file) => validatePath(file.webkitRelativePath || file.name));
   if (paths.some((parts) => parts.length < 2 || parts[0] !== paths[0][0])) {
     throw new NdmError("INVALID_IMPORT_PATH", "Folder selection must contain one root directory in webkitRelativePath");
   }
-  const root = { kind: "dir", objectId: "", name: paths[0][0], children: [] };
-  for (let index = 0; index < paths.length; index++) {
-    const parts = paths[index].slice(1);
+  const root = { kind: "dir", name: paths[0][0], children: [] };
+  paths.forEach((parts, index) => {
     let dir = root;
-    for (let i = 0; i < parts.length; i++) {
-      const name = parts[i];
-      const existing = dir.children.find((child) => child.name === name);
-      if (i === parts.length - 1) {
-        if (existing)
-          throw new NdmError("IMPORT_PATH_CONFLICT", `Duplicate file or directory: ${paths[index].join("/")}`);
-        if (name !== fileObjects[index].name)
-          throw new NdmError("INVALID_IMPORT_PATH", "Relative path basename must match File.name");
-        dir.children.push(fileObjects[index]);
-      } else {
-        if ((existing == null ? void 0 : existing.kind) === "file")
-          throw new NdmError("IMPORT_PATH_CONFLICT", `File used as directory: ${name}`);
-        const child = existing ?? { kind: "dir", objectId: "", name, relativePath: parts.slice(0, i + 1).join("/"), children: [] };
-        if (!existing)
-          dir.children.push(child);
-        dir = child;
-      }
+    for (const name of parts.slice(1, -1)) {
+      const existing = dir.children.find((child) => (child.kind === "dir" ? child.name : child.file.name) === name);
+      if ((existing == null ? void 0 : existing.kind) === "file")
+        throw new NdmError("IMPORT_PATH_CONFLICT", `File used as directory: ${name}`);
+      if (!existing)
+        dir.children.push({ kind: "dir", name, children: [] });
+      dir = existing ?? dir.children[dir.children.length - 1];
     }
-  }
+    if (parts[parts.length - 1] !== files[index].name)
+      throw new NdmError("INVALID_IMPORT_PATH", "Relative path basename must match File.name");
+    dir.children.push({ kind: "file", file: files[index] });
+  });
   return root;
 }
 function computeDirObjectIds(dir, manifest) {
@@ -29266,40 +29418,62 @@ async function importDirectory(tree, options = {}) {
 async function importSelectedFiles(selectedFiles, options, tree) {
   var _a2, _b2;
   throwIfCancelled(options.signal);
-  const files = [...selectedFiles];
+  const fromFileList = !tree && options.mode === "single_dir";
+  if (fromFileList)
+    tree = folderTree(selectedFiles);
+  const files = tree ? [] : [...selectedFiles];
+  const names = [];
+  const dirNames = /* @__PURE__ */ new Map();
+  const renamed = [];
   const treePaths = [];
   if (tree) {
-    const walk = (dir, parent) => {
-      validateName(dir.name);
-      const names = /* @__PURE__ */ new Set();
-      for (const child of dir.children) {
-        const name = child.kind === "file" ? child.file.name : child.name;
+    const walk = (dir, from, to) => {
+      const original = dir.children.map((child) => child.kind === "file" ? child.file.name : child.name);
+      const seen = /* @__PURE__ */ new Set();
+      for (const name of original) {
         validateName(name);
-        if (names.has(name))
-          throw new NdmError("IMPORT_PATH_CONFLICT", `Duplicate child: ${parent}/${name}`);
-        names.add(name);
+        if (seen.has(name))
+          throw new NdmError("IMPORT_PATH_CONFLICT", `Duplicate child: ${from}/${name}`);
+        seen.add(name);
+      }
+      const portable = portableNames(original);
+      dir.children.forEach((child, i) => {
+        const childFrom = `${from}/${original[i]}`;
+        const childTo = `${to}/${portable[i]}`;
+        if (portable[i] !== original[i])
+          renamed.push({ from: childFrom, to: childTo });
         if (child.kind === "file") {
           files.push(child.file);
-          treePaths.push(`${parent}/${name}`);
-        } else
-          walk(child, `${parent}/${child.name}`);
-      }
+          names.push(portable[i]);
+          treePaths.push(childTo);
+        } else {
+          dirNames.set(child, portable[i]);
+          walk(child, childFrom, childTo);
+        }
+      });
     };
-    walk(tree, tree.name);
+    validateName(tree.name);
+    const rootName = fix(tree.name);
+    if (rootName !== tree.name)
+      renamed.push({ from: tree.name, to: rootName });
+    dirNames.set(tree, rootName);
+    walk(tree, tree.name, rootName);
+  } else {
+    if (files.length === 0)
+      throw new NdmError("USER_CANCELLED", "No files selected");
+    if (options.mode === "single_file" && files.length !== 1)
+      throw new NdmError("INVALID_IMPORT_PATH", "single_file requires exactly one file");
+    for (const file of files) {
+      validateName(file.name);
+      if (file.webkitRelativePath)
+        validatePath(file.webkitRelativePath);
+      names.push(fix(file.name));
+      if (names[names.length - 1] !== file.name)
+        renamed.push({ from: file.name, to: names[names.length - 1] });
+    }
   }
-  if (!tree && files.length === 0)
-    throw new NdmError(options.mode === "single_dir" ? "EMPTY_DIRECTORY_UNAVAILABLE" : "USER_CANCELLED", options.mode === "single_dir" ? "FileList cannot represent empty directories; use importDirectory" : "No files selected");
-  if (options.mode === "single_file" && files.length !== 1)
-    throw new NdmError("INVALID_IMPORT_PATH", "single_file requires exactly one file");
-  files.forEach((file) => {
-    validateName(file.name);
-    if (file.webkitRelativePath)
-      validatePath(file.webkitRelativePath);
-  });
-  if (!tree && options.mode === "single_dir")
-    buildDirTree(files, files.map((file) => ({ kind: "file", objectId: "", name: file.name, size: file.size })));
   const warnings = [];
-  if (!tree && options.mode === "single_dir")
+  if (fromFileList)
     warnings.push("FileList selections cannot preserve empty directories");
   const manifest = /* @__PURE__ */ new Map();
   const qcidLinks = [];
@@ -29318,7 +29492,7 @@ async function importSelectedFiles(selectedFiles, options, tree) {
     if (onProgress) {
       onProgress({ phase: "qcid_lookup", fileIndex: fi, fileCount, fileName: file.name, fileTotalBytes: file.size });
     }
-    const lookupHit = await lookupFileByQcid(file, fileMeta, requestOptions, warnings);
+    const lookupHit = await lookupFileByQcid(file, names[fi], fileMeta, requestOptions, warnings);
     let materialized = null;
     if (!lookupHit) {
       if (onProgress) {
@@ -29326,6 +29500,7 @@ async function importSelectedFiles(selectedFiles, options, tree) {
       }
       materialized = await materializeFileViaWorker(
         file,
+        names[fi],
         fileMeta,
         onProgress ? (bytesHashed) => {
           onProgress({ phase: "materializing", fileIndex: fi, fileCount, fileName: file.name, bytesProcessed: bytesHashed, fileTotalBytes: file.size });
@@ -29349,7 +29524,7 @@ async function importSelectedFiles(selectedFiles, options, tree) {
     const imported = {
       kind: "file",
       objectId,
-      name: file.name,
+      name: names[fi],
       size: file.size,
       mimeType: fileMeta.mime,
       relativePath,
@@ -29377,7 +29552,7 @@ async function importSelectedFiles(selectedFiles, options, tree) {
     }
     objectStates.set(objectId, {
       objectId,
-      name: file.name,
+      name: names[fi],
       size: file.size,
       file,
       uploadedBytes: lookupHit ? file.size : 0,
@@ -29389,8 +29564,8 @@ async function importSelectedFiles(selectedFiles, options, tree) {
   let selection;
   if (options.mode === "single_dir") {
     let index = 0;
-    const rebuild = (node) => ({ kind: "dir", name: node.name, objectId: "", children: node.children.map((child) => child.kind === "file" ? fileObjects[index++] : rebuild(child)) });
-    const dirObj = tree ? rebuild(tree) : buildDirTree(files, fileObjects);
+    const rebuild = (node) => ({ kind: "dir", name: dirNames.get(node), objectId: "", children: node.children.map((child) => child.kind === "file" ? fileObjects[index++] : rebuild(child)) });
+    const dirObj = rebuild(tree);
     computeDirObjectIds(dirObj, manifest);
     items = [dirObj];
     selection = dirObj;
@@ -29429,7 +29604,8 @@ async function importSelectedFiles(selectedFiles, options, tree) {
     warnings,
     materializationStatus,
     uploadStatus,
-    summary
+    summary,
+    renamed
   };
   if (options.autoStartUpload && uploadStatus === "not_started") {
     startUpload(sessionId, { endpoint: options.endpoint, sessionToken: options.sessionToken, fetcher: options.fetcher, headers: options.headers, signal: options.signal, bind: options.bind }).catch(() => {
@@ -31795,205 +31971,206 @@ function markdownToBlocks(markdown, prefix) {
   return blocks.length ? blocks : [b2.empty()];
 }
 export {
-  waitNotify as $,
-  NOTIFY_TEXT_CONTROL_ID as A,
+  answerNotify as $,
+  NOTIFY_CHOICE_CONTROL_ID as A,
   BS_SERVICE_VERIFY_HUB as B,
-  NOTIFY_ACTION_ANSWER as C,
-  NOTIFY_ACTION_DISMISS as D,
+  NOTIFY_TEXT_CONTROL_ID as C,
+  NOTIFY_ACTION_ANSWER as D,
   EXTERNAL_PRINCIPAL_CLAIM as E,
-  NOTIFY_LINK_PATH as F,
-  NOTIFY_ERR_NOT_DECLARED as G,
-  NOTIFY_ERR_DISABLED as H,
-  isNotifyClosed as I,
-  notifyCategorySessionId as J,
-  notifyCategoryFromSessionId as K,
-  inputPrompt as L,
+  NOTIFY_ACTION_DISMISS as F,
+  NOTIFY_LINK_PATH as G,
+  NOTIFY_ERR_NOT_DECLARED as H,
+  NOTIFY_ERR_DISABLED as I,
+  isNotifyClosed as J,
+  notifyCategorySessionId as K,
+  notifyCategoryFromSessionId as L,
   MsgQueueClient as M,
   NOTIFY_INTENT as N,
-  promptOptions as O,
-  notifyAnswerToTaskResult as P,
-  validateNotifyAnswer as Q,
+  inputPrompt as O,
+  promptOptions as P,
+  notifyAnswerToTaskResult as Q,
   RuntimeType as R,
   SystemConfigClient as S,
-  notifyUrl as T,
-  msgMachineData as U,
+  validateNotifyAnswer as T,
+  notifyUrl as U,
   VerifyHubClient as V,
   WEB3_BRIDGE_HOST as W,
-  notifyMessageData as X,
-  commitNotifyAnswer as Y,
+  msgMachineData as X,
+  notifyMessageData as Y,
   ZONE_USER_TYPES as Z,
-  answerNotify as _,
+  commitNotifyAnswer as _,
   ndm_client as a,
-  TASK_ERR_REVISION_CONFLICT as a$,
-  FRIEND_INTENT as a0,
-  CONTACT_TAG_ZONE_USER as a1,
-  CONTACT_TAG_ZONE_AGENT as a2,
-  CONTACT_TAG_HOMESTATION_FOLLOWING as a3,
-  CONTACT_CHANGED_EVENT_PATTERN as a4,
-  WELL_KNOWN_CONTACT_TAGS as a5,
-  USER_TYPE_GROUP_REF_PREFIX as a6,
-  USER_GROUP_REF_PREFIX as a7,
-  contactTagApp as a8,
-  contactTagKind as a9,
-  TASK_MANAGER_SERVICE_PORT as aA,
-  TASK_POLICY_PRESET_COLLABORATIVE_TREE_V1 as aB,
-  RAW_TASK_SCHEMA_ID as aC,
-  HUMAN_APPROVAL_SCHEMA_ID as aD,
-  DOWNLOAD_TASK_SCHEMA_ID as aE,
-  SCHEDULER_DISPATCH_THUNK_TASK_SCHEMA_ID as aF,
-  WORKFLOW_RUN_TREE_TASK_SCHEMA_ID as aG,
-  WORKFLOW_STEP_TASK_SCHEMA_ID as aH,
-  WORKFLOW_MAP_SHARD_TASK_SCHEMA_ID as aI,
-  WORKFLOW_THUNK_TASK_SCHEMA_ID as aJ,
-  WORKFLOW_SCHEDULE_TASK_SCHEMA_ID as aK,
-  WORKFLOW_SEND_MESSAGE_TASK_SCHEMA_ID as aL,
-  WORKFLOW_EXECUTE_RPC_TASK_SCHEMA_ID as aM,
-  WORKFLOW_RUN_TARGET_TASK_SCHEMA_ID as aN,
-  AGENT_DELEGATE_TASK_SCHEMA_ID as aO,
-  HUMAN_INPUT_TASK_SCHEMA_ID as aP,
-  OPENDAN_ASYNC_TOOL_TASK_SCHEMA_ID as aQ,
-  OPENDAN_COMMAND_TASK_SCHEMA_ID as aR,
-  TOOL_EXEC_BASH_TASK_SCHEMA_ID as aS,
-  AICC_COMPUTE_TASK_SCHEMA_ID as aT,
-  APP_INSTALL_TASK_SCHEMA_ID as aU,
-  APP_UNINSTALL_TASK_SCHEMA_ID as aV,
-  APP_START_TASK_SCHEMA_ID as aW,
-  APP_UPDATE_TASK_SCHEMA_ID as aX,
-  APP_UPDATE_BATCH_TASK_SCHEMA_ID as aY,
-  TASK_ERR_NOT_FOUND as aZ,
-  TASK_ERR_PERMISSION_DENIED as a_,
-  isUserGroupRefTag as aa,
-  DENY_REASONS as ab,
-  ACCESS_DENIED_ERROR_CODE as ac,
-  parseAccessDenial as ad,
-  accessDenialOf as ae,
-  ANONYMOUS_IDENTITY as af,
-  parseCurrentIdentity as ag,
-  identityKey as ah,
-  identityAllows as ai,
-  DEFAULT_JUMP_BASE_URL as aj,
-  JUMP_ACTION_PATHS as ak,
-  normalizeZoneHostname as al,
-  zoneActionUrl as am,
-  buildJumpUrl as an,
-  APP_LOGIN_ISSUE_METHOD as ao,
-  APP_LOGIN_EXCHANGE_METHOD as ap,
-  APP_LOGIN_SETTINGS_GET_METHOD as aq,
-  APP_LOGIN_SETTINGS_SET_METHOD as ar,
-  issueAppLoginCode as as,
-  issueAppCustomerLink as at,
-  parseAppLoginExchangeResult as au,
-  randomAppLoginNonce as av,
-  loginByAppAccessToken as aw,
-  completeAppAccessTokenLogin as ax,
-  TASK_MANAGER_SERVICE_UNIQUE_ID as ay,
-  TASK_MANAGER_SERVICE_NAME as az,
+  TASK_ERR_PERMISSION_DENIED as a$,
+  waitNotify as a0,
+  FRIEND_INTENT as a1,
+  CONTACT_TAG_ZONE_USER as a2,
+  CONTACT_TAG_ZONE_AGENT as a3,
+  CONTACT_TAG_HOMESTATION_FOLLOWING as a4,
+  CONTACT_CHANGED_EVENT_PATTERN as a5,
+  WELL_KNOWN_CONTACT_TAGS as a6,
+  USER_TYPE_GROUP_REF_PREFIX as a7,
+  USER_GROUP_REF_PREFIX as a8,
+  contactTagApp as a9,
+  TASK_MANAGER_SERVICE_NAME as aA,
+  TASK_MANAGER_SERVICE_PORT as aB,
+  TASK_POLICY_PRESET_COLLABORATIVE_TREE_V1 as aC,
+  RAW_TASK_SCHEMA_ID as aD,
+  HUMAN_APPROVAL_SCHEMA_ID as aE,
+  DOWNLOAD_TASK_SCHEMA_ID as aF,
+  SCHEDULER_DISPATCH_THUNK_TASK_SCHEMA_ID as aG,
+  WORKFLOW_RUN_TREE_TASK_SCHEMA_ID as aH,
+  WORKFLOW_STEP_TASK_SCHEMA_ID as aI,
+  WORKFLOW_MAP_SHARD_TASK_SCHEMA_ID as aJ,
+  WORKFLOW_THUNK_TASK_SCHEMA_ID as aK,
+  WORKFLOW_SCHEDULE_TASK_SCHEMA_ID as aL,
+  WORKFLOW_SEND_MESSAGE_TASK_SCHEMA_ID as aM,
+  WORKFLOW_EXECUTE_RPC_TASK_SCHEMA_ID as aN,
+  WORKFLOW_RUN_TARGET_TASK_SCHEMA_ID as aO,
+  AGENT_DELEGATE_TASK_SCHEMA_ID as aP,
+  HUMAN_INPUT_TASK_SCHEMA_ID as aQ,
+  OPENDAN_ASYNC_TOOL_TASK_SCHEMA_ID as aR,
+  OPENDAN_COMMAND_TASK_SCHEMA_ID as aS,
+  TOOL_EXEC_BASH_TASK_SCHEMA_ID as aT,
+  AICC_COMPUTE_TASK_SCHEMA_ID as aU,
+  APP_INSTALL_TASK_SCHEMA_ID as aV,
+  APP_UNINSTALL_TASK_SCHEMA_ID as aW,
+  APP_START_TASK_SCHEMA_ID as aX,
+  APP_UPDATE_TASK_SCHEMA_ID as aY,
+  APP_UPDATE_BATCH_TASK_SCHEMA_ID as aZ,
+  TASK_ERR_NOT_FOUND as a_,
+  contactTagKind as aa,
+  isUserGroupRefTag as ab,
+  DENY_REASONS as ac,
+  ACCESS_DENIED_ERROR_CODE as ad,
+  parseAccessDenial as ae,
+  accessDenialOf as af,
+  ANONYMOUS_IDENTITY as ag,
+  parseCurrentIdentity as ah,
+  identityKey as ai,
+  identityAllows as aj,
+  DEFAULT_JUMP_BASE_URL as ak,
+  JUMP_ACTION_PATHS as al,
+  normalizeZoneHostname as am,
+  zoneActionUrl as an,
+  buildJumpUrl as ao,
+  APP_LOGIN_ISSUE_METHOD as ap,
+  APP_LOGIN_EXCHANGE_METHOD as aq,
+  APP_LOGIN_SETTINGS_GET_METHOD as ar,
+  APP_LOGIN_SETTINGS_SET_METHOD as as,
+  issueAppLoginCode as at,
+  issueAppCustomerLink as au,
+  parseAppLoginExchangeResult as av,
+  randomAppLoginNonce as aw,
+  loginByAppAccessToken as ax,
+  completeAppAccessTokenLogin as ay,
+  TASK_MANAGER_SERVICE_UNIQUE_ID as az,
   bns_client as b,
-  AudioError as b$,
-  TASK_ERR_STALE_RUNNER_EPOCH as b0,
-  TASK_ERR_INVALID_PHASE as b1,
-  TASK_ERR_CONTROL_NOT_AVAILABLE as b2,
-  TASK_ERR_CONTROL_ALREADY_PENDING as b3,
-  TASK_ERR_ALREADY_COMPLETED as b4,
-  TASK_ERR_INPUT_SCHEMA_MISMATCH as b5,
-  TASK_ERR_RESULT_SCHEMA_MISMATCH as b6,
-  TASK_ERR_IDEMPOTENCY_CONFLICT as b7,
-  TASK_ERR_SCHEMA_NOT_FOUND as b8,
-  TASK_MGR_ERROR_CODES as b9,
-  WorkflowNodeRunState as bA,
-  WorkflowHumanActionKind as bB,
-  WorkflowScheduledTaskStatus as bC,
-  WorkflowScheduledTaskMisfirePolicy as bD,
-  WorkflowScheduledTaskFireStatus as bE,
-  WorkflowClient as bF,
-  KEventReader as bG,
-  KEventClient as bH,
-  appIdFromDid as bI,
-  parseAppId as bJ,
-  appDidFromId as bK,
-  createAppInstanceId as bL,
-  parseAppInstanceId as bM,
-  BNS_EVM_DEFAULT_GAS_LIMIT as bN,
-  BNS_EVM_DEFAULT_MAX_FEE_PER_GAS as bO,
-  BNS_EVM_DEFAULT_MAX_PRIORITY_FEE_PER_GAS as bP,
-  BNS_MAX_INLINE_DOCUMENT_BYTES as bQ,
-  BNS_DNS_TXT_DEFAULT_TTL as bR,
-  BNS_DNS_TXT_DOC_TYPE as bS,
-  BNS_PUBLISH_DOCUMENT_ABI as bT,
-  BnsEvmTxError as bU,
-  BnsEvmTxBuilder as bV,
-  decodeBnsPublishDocumentCalldata as bW,
-  BnsTxExecutorError as bX,
-  walletUserHasSnAccount as bY,
-  BnsTxExecutor as bZ,
-  audioCapabilities as b_,
-  taskMgrTaskEventPath as ba,
-  taskMgrTreeEventPath as bb,
-  taskMgrErrorCode as bc,
-  TaskExecutorKind as bd,
-  TaskPhase as be,
-  isTerminalTaskPhase as bf,
-  TaskWaitReasonKind as bg,
-  TaskOutcome as bh,
-  TaskControlAction as bi,
-  baselineTaskControlProfile as bj,
-  DEFAULT_CHILD_CONTROL_POLICY as bk,
-  TaskAction as bl,
-  TaskGrantScope as bm,
-  TaskDataScope as bn,
-  StorageDomain as bo,
-  TaskEventType as bp,
-  TaskManagerClient as bq,
-  WORKFLOW_SERVICE_NAME as br,
-  WorkflowErrorCode as bs,
-  WorkflowRequestError as bt,
-  WorkflowStepType as bu,
-  WorkflowOutputMode as bv,
-  WorkflowJoinMode as bw,
-  WorkflowRetryFallback as bx,
-  WorkflowDefinitionStatus as by,
-  WorkflowRunStatus as bz,
+  audioCapabilities as b$,
+  TASK_ERR_REVISION_CONFLICT as b0,
+  TASK_ERR_STALE_RUNNER_EPOCH as b1,
+  TASK_ERR_INVALID_PHASE as b2,
+  TASK_ERR_CONTROL_NOT_AVAILABLE as b3,
+  TASK_ERR_CONTROL_ALREADY_PENDING as b4,
+  TASK_ERR_ALREADY_COMPLETED as b5,
+  TASK_ERR_INPUT_SCHEMA_MISMATCH as b6,
+  TASK_ERR_RESULT_SCHEMA_MISMATCH as b7,
+  TASK_ERR_IDEMPOTENCY_CONFLICT as b8,
+  TASK_ERR_SCHEMA_NOT_FOUND as b9,
+  WorkflowRunStatus as bA,
+  WorkflowNodeRunState as bB,
+  WorkflowHumanActionKind as bC,
+  WorkflowScheduledTaskStatus as bD,
+  WorkflowScheduledTaskMisfirePolicy as bE,
+  WorkflowScheduledTaskFireStatus as bF,
+  WorkflowClient as bG,
+  KEventReader as bH,
+  KEventClient as bI,
+  appIdFromDid as bJ,
+  parseAppId as bK,
+  appDidFromId as bL,
+  createAppInstanceId as bM,
+  parseAppInstanceId as bN,
+  BNS_EVM_DEFAULT_GAS_LIMIT as bO,
+  BNS_EVM_DEFAULT_MAX_FEE_PER_GAS as bP,
+  BNS_EVM_DEFAULT_MAX_PRIORITY_FEE_PER_GAS as bQ,
+  BNS_MAX_INLINE_DOCUMENT_BYTES as bR,
+  BNS_DNS_TXT_DEFAULT_TTL as bS,
+  BNS_DNS_TXT_DOC_TYPE as bT,
+  BNS_PUBLISH_DOCUMENT_ABI as bU,
+  BnsEvmTxError as bV,
+  BnsEvmTxBuilder as bW,
+  decodeBnsPublishDocumentCalldata as bX,
+  BnsTxExecutorError as bY,
+  walletUserHasSnAccount as bZ,
+  BnsTxExecutor as b_,
+  TASK_MGR_ERROR_CODES as ba,
+  taskMgrTaskEventPath as bb,
+  taskMgrTreeEventPath as bc,
+  taskMgrErrorCode as bd,
+  TaskExecutorKind as be,
+  TaskPhase as bf,
+  isTerminalTaskPhase as bg,
+  TaskWaitReasonKind as bh,
+  TaskOutcome as bi,
+  TaskControlAction as bj,
+  baselineTaskControlProfile as bk,
+  DEFAULT_CHILD_CONTROL_POLICY as bl,
+  TaskAction as bm,
+  TaskGrantScope as bn,
+  TaskDataScope as bo,
+  StorageDomain as bp,
+  TaskEventType as bq,
+  TaskManagerClient as br,
+  WORKFLOW_SERVICE_NAME as bs,
+  WorkflowErrorCode as bt,
+  WorkflowRequestError as bu,
+  WorkflowStepType as bv,
+  WorkflowOutputMode as bw,
+  WorkflowJoinMode as bx,
+  WorkflowRetryFallback as by,
+  WorkflowDefinitionStatus as bz,
   createSDKModule as c,
-  acquireBackgroundAudio as c0,
-  startRecording as c1,
-  pauseRecording as c2,
-  resumeRecording as c3,
-  stopRecording as c4,
-  getRecordingStatus as c5,
-  listRecordings as c6,
-  getRecording as c7,
-  deleteRecording as c8,
-  onRecordingState as c9,
-  markdownToBlocks as cA,
-  importFiles as cB,
-  ensureUploaded as cC,
-  releaseImportSession as cD,
-  COMPUTER_SEMANTIC_FORMAT as ca,
-  COMPUTER_ROLES as cb,
-  COMPUTER_ELEMENT_STATES as cc,
-  COMPUTER_ELEMENT_ACTIONS as cd,
-  ExecutorClient as ce,
-  ExecutorStreamError as cf,
-  encodeExecutorControl as cg,
-  ExecutorCommandStream as ch,
-  fieldNamed as ci,
-  cellValue as cj,
-  tableInsert as ck,
-  tableSet as cl,
-  tableDelete as cm,
-  fieldAdd as cn,
-  optionAdd as co,
-  textAppend as cp,
-  textReplaceBlock as cq,
-  textReplaceAll as cr,
-  textDeleteBlocks as cs,
-  rename as ct,
-  move as cu,
-  setProps as cv,
-  folderCreate as cw,
-  canvasCreate as cx,
-  blockCreate as cy,
-  commitOps as cz,
+  AudioError as c0,
+  acquireBackgroundAudio as c1,
+  startRecording as c2,
+  pauseRecording as c3,
+  resumeRecording as c4,
+  stopRecording as c5,
+  getRecordingStatus as c6,
+  listRecordings as c7,
+  getRecording as c8,
+  deleteRecording as c9,
+  commitOps as cA,
+  markdownToBlocks as cB,
+  importFiles as cC,
+  ensureUploaded as cD,
+  releaseImportSession as cE,
+  onRecordingState as ca,
+  COMPUTER_SEMANTIC_FORMAT as cb,
+  COMPUTER_ROLES as cc,
+  COMPUTER_ELEMENT_STATES as cd,
+  COMPUTER_ELEMENT_ACTIONS as ce,
+  ExecutorClient as cf,
+  ExecutorStreamError as cg,
+  encodeExecutorControl as ch,
+  ExecutorCommandStream as ci,
+  fieldNamed as cj,
+  cellValue as ck,
+  tableInsert as cl,
+  tableSet as cm,
+  tableDelete as cn,
+  fieldAdd as co,
+  optionAdd as cp,
+  textAppend as cq,
+  textReplaceBlock as cr,
+  textReplaceAll as cs,
+  textDeleteBlocks as ct,
+  rename as cu,
+  move as cv,
+  setProps as cw,
+  folderCreate as cx,
+  canvasCreate as cy,
+  blockCreate as cz,
   ndm_proxy as d,
   createZoneClients as e,
   bucket_client as f,
@@ -32003,19 +32180,19 @@ export {
   getActiveZoneGatewayOrigin as j,
   getActiveSessionToken as k,
   BuckyOSSDK as l,
-  RepoClient as m,
+  parseSessionTokenClaims as m,
   ndn as n,
-  parseZoneUserType as o,
-  parseSessionTokenClaims as p,
-  isExternalPrincipal as q,
+  RepoClient as o,
+  portable_name as p,
+  parseZoneUserType as q,
   resolveDidFromHost as r,
   sn_client as s,
-  MsgCenterClient as t,
-  mailboxAddress as u,
-  mailboxResource as v,
-  NOTIFY_DELIVERED_INTENT as w,
-  NOTIFY_DATA_VERSION as x,
-  NOTIFY_SESSION_PREFIX as y,
-  NOTIFY_CHOICE_CONTROL_ID as z
+  isExternalPrincipal as t,
+  MsgCenterClient as u,
+  mailboxAddress as v,
+  mailboxResource as w,
+  NOTIFY_DELIVERED_INTENT as x,
+  NOTIFY_DATA_VERSION as y,
+  NOTIFY_SESSION_PREFIX as z
 };
-//# sourceMappingURL=aiws_write-367e5763.mjs.map
+//# sourceMappingURL=aiws_write-9c298c4b.mjs.map

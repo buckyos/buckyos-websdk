@@ -396,6 +396,10 @@ export interface CommitObjectResult {
   obj_id: string
   kind: 'file' | 'dir'
   obj: { size: number; sha256?: string }
+  /** The name the entry was written under. */
+  name?: string
+  /** Names the server changed so that every host can store them, as paths from the parent (buckyos doc/path_usage.md "文件名规则"). */
+  renamed?: { from: string; to: string }[]
 }
 
 export interface MetaRecord {

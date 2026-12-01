@@ -19,6 +19,7 @@ import {
 } from './ndn_types'
 import type { FileMediaMeta } from './ndn_types'
 import { buildFileObject, probeFileMeta } from './file_meta'
+import { fix, fold, isPortable, unique } from './portable_name'
 import {
     getActiveRuntimeType,
     getActiveSessionToken,
@@ -177,6 +178,8 @@ export interface ImportSessionSnapshot<TSelection> {
     error?: string
     warnings: string[]
     summary: ImportSessionSummary
+    /** Names the import changed so that every host can store them (portable_name.ts). */
+    renamed: RenamedEntry[]
 }
 
 export type PickupAndImportResult<TMode extends ImportMode> =
@@ -1002,6 +1005,7 @@ export async function anchorState(
  */
 async function materializeFile(
     file: File,
+    name: string,
     meta: FileMediaMeta,
     chunkSize: number = DEFAULT_CHUNK_SIZE,
     signal?: AbortSignal,
@@ -1020,7 +1024,7 @@ async function materializeFile(
         chunks.push({ chunkId: chunkIdStr, offset: 0, length: buf.length, uploaded: false })
 
         // Build a FileObject to derive the objectId
-        const fileObj = buildFileObject(file.name, fileSize, chunkIdStr, meta)
+        const fileObj = buildFileObject(name, fileSize, chunkIdStr, meta)
         const [objId, objData] = fileObj.genObjId()
         throwIfCancelled(signal)
         return { objectId: objId.toString(), chunks, fileObject: fileObj.toJSON(), objects: [{ obj_id: objId.toString(), obj_data: objData }] }
@@ -1041,7 +1045,7 @@ async function materializeFile(
     }
 
     const [chunkListObjId, chunkListData] = chunkList.genObjId()
-    const fileObj = buildFileObject(file.name, fileSize, chunkListObjId.toString(), meta)
+    const fileObj = buildFileObject(name, fileSize, chunkListObjId.toString(), meta)
     const [objId, objData] = fileObj.genObjId()
     throwIfCancelled(signal)
     return { objectId: objId.toString(), chunks, fileObject: fileObj.toJSON(), objects: [
@@ -1057,13 +1061,14 @@ async function materializeFile(
  */
 async function materializeFileViaWorker(
     file: File,
+    name: string,
     meta: FileMediaMeta,
     onHashProgress?: (bytesHashed: number) => void,
     chunkSize: number = DEFAULT_CHUNK_SIZE,
     signal?: AbortSignal,
 ): Promise<{ objectId: string; chunks: ObjectUploadState['chunks']; fileObject: Record<string, unknown>; objects: PutObjectRequest[] }> {
     if (!isHashWorkerAvailable() || file.size === 0) {
-        const result = await materializeFile(file, meta, chunkSize, signal)
+        const result = await materializeFile(file, name, meta, chunkSize, signal)
         onHashProgress?.(file.size)
         return result
     }
@@ -1079,7 +1084,7 @@ async function materializeFileViaWorker(
         hashResults = await Promise.race([worker.result, timeout])
     } catch {
         throwIfCancelled(signal)
-        return materializeFile(file, meta, chunkSize, signal)
+        return materializeFile(file, name, meta, chunkSize, signal)
     } finally {
         if (timer) clearTimeout(timer)
     }
@@ -1094,7 +1099,7 @@ async function materializeFileViaWorker(
         const chunkIdStr = chunkId.toString()
         chunks.push({ chunkId: chunkIdStr, offset: 0, length: r.length, uploaded: false })
 
-        const fileObj = buildFileObject(file.name, fileSize, chunkIdStr, meta)
+        const fileObj = buildFileObject(name, fileSize, chunkIdStr, meta)
         const [objId, objData] = fileObj.genObjId()
         throwIfCancelled(signal)
         return { objectId: objId.toString(), chunks, fileObject: fileObj.toJSON(), objects: [{ obj_id: objId.toString(), obj_data: objData }] }
@@ -1109,7 +1114,7 @@ async function materializeFileViaWorker(
     }
 
     const [chunkListObjId, chunkListData] = chunkList.genObjId()
-    const fileObj = buildFileObject(file.name, fileSize, chunkListObjId.toString(), meta)
+    const fileObj = buildFileObject(name, fileSize, chunkListObjId.toString(), meta)
     const [objId, objData] = fileObj.genObjId()
     throwIfCancelled(signal)
     return { objectId: objId.toString(), chunks, fileObject: fileObj.toJSON(), objects: [
@@ -1210,6 +1215,7 @@ function extractLookupContentId(
 
 async function lookupFileByQcid(
     file: File,
+    name: string,
     meta: FileMediaMeta,
     options: NdmStoreRequestOptions,
     warnings: string[],
@@ -1227,7 +1233,7 @@ async function lookupFileByQcid(
         if (response.chunk_size !== file.size) return null
         const contentId = extractLookupContentId(response, qcid)
         if (!contentId || !(ObjId.fromString(contentId).isChunk() || ObjId.fromString(contentId).isChunkList()) || contentId.startsWith('qcid:')) return null
-        return { ...buildFileObjectFromContentId(file.name, file.size, contentId, meta), locality: 'store', qcid }
+        return { ...buildFileObjectFromContentId(name, file.size, contentId, meta), locality: 'store', qcid }
     } catch (error) {
         throwIfCancelled(options.signal)
         if (!(error instanceof NdmStoreApiError && error.status === 404)) {
@@ -1237,14 +1243,18 @@ async function lookupFileByQcid(
     }
 }
 
-/**
- * Build directory tree from flat file list (for webkitdirectory results).
- */
 export type ImportTreeEntry = { kind: 'file'; file: File } | ImportDirectoryEntry
 export interface ImportDirectoryEntry { kind: 'dir'; name: string; children: ImportTreeEntry[] }
+/** `/`-separated paths from the imported root (a single file is its own root). */
+export interface RenamedEntry { from: string; to: string }
 
+/**
+ * Only path segments no real folder holds are refused. Every other name is brought in and made
+ * portable (`fix`), not refused: one odd name should not fail a whole folder (buckyos
+ * doc/path_usage.md "文件名规则").
+ */
 function validateName(name: string): void {
-    if (!name || name === '.' || name === '..' || /[\\/\x00-\x1f]/.test(name) || /^[a-z]:/i.test(name)) {
+    if (!name || name === '.' || name === '..') {
         throw new NdmError('INVALID_IMPORT_PATH', `Invalid file or directory name: ${name}`)
     }
 }
@@ -1255,31 +1265,39 @@ function validatePath(path: string): string[] {
     return parts
 }
 
-function buildDirTree(files: File[], fileObjects: ImportedFileObject[]): ImportedDirObject {
+/** The names one folder's children get: portable names that do not collide keep theirs, the
+ * others are fixed around them. */
+function portableNames(names: readonly string[]): string[] {
+    const folded = new Set<string>()
+    const taken: string[] = []
+    const take = (name: string) => { folded.add(fold(name)); taken.push(name); return name }
+    const kept = names.map(name => isPortable(name) && !folded.has(fold(name)) ? take(name) : null)
+    return kept.map((name, i) => {
+        if (name !== null) return name
+        const fixed = fix(names[i])
+        return take(folded.has(fold(fixed)) ? unique(fixed, taken) : fixed)
+    })
+}
+
+/** A folder selection (webkitdirectory, `webkitRelativePath`) as the tree `importDirectory` takes. */
+function folderTree(files: readonly File[]): ImportDirectoryEntry {
     if (files.length === 0) throw new NdmError('EMPTY_DIRECTORY_UNAVAILABLE', 'FileList cannot represent an empty directory; use importDirectory with directory nodes')
     const paths = files.map(file => validatePath(file.webkitRelativePath || file.name))
     if (paths.some(parts => parts.length < 2 || parts[0] !== paths[0][0])) {
         throw new NdmError('INVALID_IMPORT_PATH', 'Folder selection must contain one root directory in webkitRelativePath')
     }
-    const root: ImportedDirObject = { kind: 'dir', objectId: '', name: paths[0][0], children: [] }
-    for (let index = 0; index < paths.length; index++) {
-        const parts = paths[index].slice(1)
+    const root: ImportDirectoryEntry = { kind: 'dir', name: paths[0][0], children: [] }
+    paths.forEach((parts, index) => {
         let dir = root
-        for (let i = 0; i < parts.length; i++) {
-            const name = parts[i]
-            const existing = dir.children!.find(child => child.name === name)
-            if (i === parts.length - 1) {
-                if (existing) throw new NdmError('IMPORT_PATH_CONFLICT', `Duplicate file or directory: ${paths[index].join('/')}`)
-                if (name !== fileObjects[index].name) throw new NdmError('INVALID_IMPORT_PATH', 'Relative path basename must match File.name')
-                dir.children!.push(fileObjects[index])
-            } else {
-                if (existing?.kind === 'file') throw new NdmError('IMPORT_PATH_CONFLICT', `File used as directory: ${name}`)
-                const child = existing as ImportedDirObject | undefined ?? { kind: 'dir' as const, objectId: '', name, relativePath: parts.slice(0, i + 1).join('/'), children: [] }
-                if (!existing) dir.children!.push(child)
-                dir = child
-            }
+        for (const name of parts.slice(1, -1)) {
+            const existing = dir.children.find(child => (child.kind === 'dir' ? child.name : child.file.name) === name)
+            if (existing?.kind === 'file') throw new NdmError('IMPORT_PATH_CONFLICT', `File used as directory: ${name}`)
+            if (!existing) dir.children.push({ kind: 'dir', name, children: [] })
+            dir = (existing ?? dir.children[dir.children.length - 1]) as ImportDirectoryEntry
         }
-    }
+        if (parts[parts.length - 1] !== files[index].name) throw new NdmError('INVALID_IMPORT_PATH', 'Relative path basename must match File.name')
+        dir.children.push({ kind: 'file', file: files[index] })
+    })
     return root
 }
 
@@ -1458,30 +1476,50 @@ async function importSelectedFiles<TMode extends ImportMode>(
     tree?: ImportDirectoryEntry,
 ): Promise<PickupAndImportResult<TMode>> {
     throwIfCancelled(options.signal)
-    const files = [...selectedFiles]
+    // Validate and name everything before any hashing or remote requests.
+    const fromFileList = !tree && options.mode === 'single_dir'
+    if (fromFileList) tree = folderTree(selectedFiles)
+    const files = tree ? [] : [...selectedFiles]
+    // The name each file and folder is imported under (`files[i]` → `names[i]`).
+    const names: string[] = []
+    const dirNames = new Map<ImportDirectoryEntry, string>()
+    const renamed: RenamedEntry[] = []
     const treePaths: string[] = []
     if (tree) {
-        const walk = (dir: ImportDirectoryEntry, parent: string) => {
-            validateName(dir.name)
-            const names = new Set<string>()
-            for (const child of dir.children) {
-                const name = child.kind === 'file' ? child.file.name : child.name
+        const walk = (dir: ImportDirectoryEntry, from: string, to: string) => {
+            const original = dir.children.map(child => child.kind === 'file' ? child.file.name : child.name)
+            const seen = new Set<string>()
+            for (const name of original) {
                 validateName(name)
-                if (names.has(name)) throw new NdmError('IMPORT_PATH_CONFLICT', `Duplicate child: ${parent}/${name}`)
-                names.add(name)
-                if (child.kind === 'file') { files.push(child.file); treePaths.push(`${parent}/${name}`) }
-                else walk(child, `${parent}/${child.name}`)
+                if (seen.has(name)) throw new NdmError('IMPORT_PATH_CONFLICT', `Duplicate child: ${from}/${name}`)
+                seen.add(name)
             }
+            const portable = portableNames(original)
+            dir.children.forEach((child, i) => {
+                const childFrom = `${from}/${original[i]}`
+                const childTo = `${to}/${portable[i]}`
+                if (portable[i] !== original[i]) renamed.push({ from: childFrom, to: childTo })
+                if (child.kind === 'file') { files.push(child.file); names.push(portable[i]); treePaths.push(childTo) }
+                else { dirNames.set(child, portable[i]); walk(child, childFrom, childTo) }
+            })
         }
-        walk(tree, tree.name)
+        validateName(tree.name)
+        const rootName = fix(tree.name)
+        if (rootName !== tree.name) renamed.push({ from: tree.name, to: rootName })
+        dirNames.set(tree, rootName)
+        walk(tree, tree.name, rootName)
+    } else {
+        if (files.length === 0) throw new NdmError('USER_CANCELLED', 'No files selected')
+        if (options.mode === 'single_file' && files.length !== 1) throw new NdmError('INVALID_IMPORT_PATH', 'single_file requires exactly one file')
+        for (const file of files) {
+            validateName(file.name)
+            if (file.webkitRelativePath) validatePath(file.webkitRelativePath)
+            names.push(fix(file.name))
+            if (names[names.length - 1] !== file.name) renamed.push({ from: file.name, to: names[names.length - 1] })
+        }
     }
-    if (!tree && files.length === 0) throw new NdmError(options.mode === 'single_dir' ? 'EMPTY_DIRECTORY_UNAVAILABLE' : 'USER_CANCELLED', options.mode === 'single_dir' ? 'FileList cannot represent empty directories; use importDirectory' : 'No files selected')
-    if (options.mode === 'single_file' && files.length !== 1) throw new NdmError('INVALID_IMPORT_PATH', 'single_file requires exactly one file')
-    // Validate before any hashing or remote requests.
-    files.forEach(file => { validateName(file.name); if (file.webkitRelativePath) validatePath(file.webkitRelativePath) })
-    if (!tree && options.mode === 'single_dir') buildDirTree(files, files.map(file => ({ kind: 'file', objectId: '', name: file.name, size: file.size })))
     const warnings: string[] = []
-    if (!tree && options.mode === 'single_dir') warnings.push('FileList selections cannot preserve empty directories')
+    if (fromFileList) warnings.push('FileList selections cannot preserve empty directories')
     const manifest = new Map<string, PutObjectRequest>()
     const qcidLinks: ImportSession['qcidLinks'] = []
     const requestOptions: NdmStoreRequestOptions = { endpoint: options.endpoint, sessionToken: options.sessionToken, fetcher: options.fetcher, headers: options.headers, signal: options.signal }
@@ -1507,7 +1545,7 @@ async function importSelectedFiles<TMode extends ImportMode>(
         if (onProgress) {
             onProgress({ phase: 'qcid_lookup', fileIndex: fi, fileCount, fileName: file.name, fileTotalBytes: file.size })
         }
-        const lookupHit = await lookupFileByQcid(file, fileMeta, requestOptions, warnings)
+        const lookupHit = await lookupFileByQcid(file, names[fi], fileMeta, requestOptions, warnings)
 
         // Phase 2: Full materialization (worker-based when available)
         let materialized: Awaited<ReturnType<typeof materializeFile>> | null = null
@@ -1517,6 +1555,7 @@ async function importSelectedFiles<TMode extends ImportMode>(
             }
             materialized = await materializeFileViaWorker(
                 file,
+                names[fi],
                 fileMeta,
                 onProgress
                     ? (bytesHashed) => {
@@ -1540,7 +1579,7 @@ async function importSelectedFiles<TMode extends ImportMode>(
         const imported: ImportedFileObject = {
             kind: 'file',
             objectId,
-            name: file.name,
+            name: names[fi],
             size: file.size,
             mimeType: fileMeta.mime,
             relativePath,
@@ -1574,7 +1613,7 @@ async function importSelectedFiles<TMode extends ImportMode>(
 
         objectStates.set(objectId, {
             objectId,
-            name: file.name,
+            name: names[fi],
             size: file.size,
             file,
             uploadedBytes: lookupHit ? file.size : 0,
@@ -1589,8 +1628,8 @@ async function importSelectedFiles<TMode extends ImportMode>(
 
     if (options.mode === 'single_dir') {
         let index = 0
-        const rebuild = (node: ImportDirectoryEntry): ImportedDirObject => ({ kind: 'dir', name: node.name, objectId: '', children: node.children.map(child => child.kind === 'file' ? fileObjects[index++] : rebuild(child)) })
-        const dirObj = tree ? rebuild(tree) : buildDirTree(files, fileObjects)
+        const rebuild = (node: ImportDirectoryEntry): ImportedDirObject => ({ kind: 'dir', name: dirNames.get(node)!, objectId: '', children: node.children.map(child => child.kind === 'file' ? fileObjects[index++] : rebuild(child)) })
+        const dirObj = rebuild(tree!)
         computeDirObjectIds(dirObj, manifest)
         items = [dirObj]
         selection = dirObj
@@ -1633,6 +1672,7 @@ async function importSelectedFiles<TMode extends ImportMode>(
         materializationStatus,
         uploadStatus,
         summary,
+        renamed,
     }
 
     // Auto-start upload if requested

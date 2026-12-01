@@ -113,6 +113,8 @@ export interface ImportSessionSnapshot<TSelection> {
     error?: string;
     warnings: string[];
     summary: ImportSessionSummary;
+    /** Names the import changed so that every host can store them (portable_name.ts). */
+    renamed: RenamedEntry[];
 }
 export type PickupAndImportResult<TMode extends ImportMode> = TMode extends 'single_file' ? ImportSessionSnapshot<ImportedFileObject> : TMode extends 'multi_file' ? ImportSessionSnapshot<ImportedFileObject[]> : TMode extends 'single_dir' ? ImportSessionSnapshot<ImportedDirObject> : ImportSessionSnapshot<Array<ImportedFileObject | ImportedDirObject>>;
 export interface PerObjectProgress {
@@ -448,9 +450,6 @@ export declare function anchorState(request: UnpinRequest, options?: NdmStoreReq
  * three 4096-byte samples at head, centered midpoint, and tail.
  */
 export declare function calculateQcidFromFile(file: File): Promise<string>;
-/**
- * Build directory tree from flat file list (for webkitdirectory results).
- */
 export type ImportTreeEntry = {
     kind: 'file';
     file: File;
@@ -459,6 +458,11 @@ export interface ImportDirectoryEntry {
     kind: 'dir';
     name: string;
     children: ImportTreeEntry[];
+}
+/** `/`-separated paths from the imported root (a single file is its own root). */
+export interface RenamedEntry {
+    from: string;
+    to: string;
 }
 /**
  * Initiate a user file/directory selection and materialize the chosen items

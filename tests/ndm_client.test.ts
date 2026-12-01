@@ -60,6 +60,7 @@ import {
     ImportProvider,
     RuntimeCapabilities,
     ImportedFileObject,
+    ImportedDirObject,
     getObject,
     lookupObject,
     queryChunkState,
@@ -687,6 +688,38 @@ describe('unified import lifecycle', () => {
         ] }, options)).rejects.toMatchObject({ code: 'IMPORT_PATH_CONFLICT' })
         await expect(importFiles([], { ...options, mode: 'single_dir' })).rejects.toMatchObject({ code: 'EMPTY_DIRECTORY_UNAVAILABLE' })
         expect(mockTusUpload).not.toHaveBeenCalled()
+    })
+
+    it('imports names every host can store and reports what it changed', async () => {
+        const inFolder = (path: string) => {
+            const file = makeFile(path.split('/').pop()!, path)
+            Object.defineProperty(file, 'webkitRelativePath', { value: path })
+            return file
+        }
+        // A portable name keeps its own; a name fixed onto it, or differing only in case, is numbered.
+        const folder = remember(await importFiles(['a:b/x?.txt', 'a:b/x_.txt', 'a:b/Readme', 'a:b/README', 'a:b/sub./é.txt'].map(inFolder), { ...options, mode: 'single_dir' }))
+        const names = (dir: ImportedDirObject): unknown[] => dir.children!.map(child => child.kind === 'file' ? child.name : [child.name, names(child)])
+        expect(folder.selection.name).toBe('a_b')
+        expect(names(folder.selection)).toEqual(['x_ (2).txt', 'x_.txt', 'Readme', 'README (2)', ['sub', ['é.txt']]])
+        expect(folder.renamed).toEqual([
+            { from: 'a:b', to: 'a_b' },
+            { from: 'a:b/x?.txt', to: 'a_b/x_ (2).txt' },
+            { from: 'a:b/README', to: 'a_b/README (2)' },
+            { from: 'a:b/sub.', to: 'a_b/sub' },
+            { from: 'a:b/sub./é.txt', to: 'a_b/sub/é.txt' },
+        ])
+        await ensureUploaded(folder.sessionId)
+        const registered = finalizations[0].objects.map((object: any) => JSON.parse(object.obj_data))
+        expect(registered.filter((object: any) => typeof object.name === 'string' && object.content).map((object: any) => object.name).sort()).toEqual(['README (2)', 'Readme', 'x_ (2).txt', 'x_.txt', 'é.txt'])
+
+        const tree = remember(await importDirectory({ kind: 'dir', name: 'CON', children: [{ kind: 'file', file: makeFile('a|b', 'x') }] }, options))
+        expect(tree.renamed).toEqual([{ from: 'CON', to: 'CON_' }, { from: 'CON/a|b', to: 'CON_/a_b' }])
+        expect(tree.selection.children![0].relativePath).toBe('CON_/a_b')
+
+        const single = remember(await importFiles([makeFile('what?.txt', 'q')], { ...options, mode: 'single_file' }))
+        expect([single.selection.name, single.renamed]).toEqual(['what_.txt', [{ from: 'what?.txt', to: 'what_.txt' }]])
+        const plain = remember(await importFiles([makeFile('plain.txt', 'p')], { ...options, mode: 'single_file' }))
+        expect(plain.renamed).toEqual([])
     })
 
     it('aborts an in-flight lookup without finalizing, then retries with the same File handles', async () => {

@@ -51,7 +51,7 @@ const dirObjId = snapshot.selection.objectId
 
 `ImportDirectoryEntry.children` 接受 `{ kind:'file', file:File }` 或嵌套目录节点。目录根返回 `ImportedDirObject`，`children` 包含文件/目录及各自稳定 ID。相同内容和名称可去重，目录内不同路径仍然保留为两个叶节点；逻辑进度计入每个叶节点。
 
-路径在读取内容或网络请求前验证：拒绝绝对路径、空路径段、`.`、`..`、反斜线、控制字符、盘符、basename 不匹配，以及同目录文件/目录重名。不同目录可以有同名文件。目录不能静默展开成媒体集合或压成 ZIP；这些是显式业务操作。
+路径在读取内容或网络请求前验证：拒绝空路径段、`.`、`..`、basename 不匹配，以及同目录文件/目录重名。不同目录可以有同名文件。其余名字不拒绝，改成三个宿主系统都放得下的名字（`portableName`，规则见 buckyos `doc/path_usage.md`“文件名规则”）：根和单个文件用 `fix`，目录里合规且不撞名的保持原样，其余 `fix` 后再避开同目录只差大小写或规范化形式的名字（`unique`）。FileObject、DirObject 里写的都是改后的名字；snapshot 的 `renamed` 列出改过的每一项 `{ from, to }`，是从导入的根开始、以 `/` 分隔的路径。目录不能静默展开成媒体集合或压成 ZIP；这些是显式业务操作。
 
 UI 应用 `ndm.getImportProvider().getCapabilities().canPickDirectory` 判断目录 picker 能力；不支持时保留文件按钮并说明限制。目录拖拽需完整枚举成功后传树，枚举错误必须反馈给用户，不能吞掉后导入部分树。`mixed` 的普通 File[] 是一批文件；实际目录使用显式树输入。
 
