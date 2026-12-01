@@ -1,14 +1,14 @@
-import { c as createSDKModule } from "./aiws_write-b062bfb4.mjs";
-import { ac, aO, aT, af, aU, ap, ao, aq, ar, aW, aV, aY, aX, b$, bR, bS, bN, bO, bP, bQ, bT, g, B, bV, bU, bZ, bX, l, cd, cc, cb, ca, a4, a3, a2, a1, bk, aj, ab, aE, E, ce, ch, cf, a0, aD, aP, ak, bH, bG, t, M, C, D, z, x, w, H, G, N, F, y, A, aQ, aR, aC, m, R, aF, bo, S, b4, b3, b2, b7, b5, b1, aZ, a_, b6, a$, b8, b0, az, aA, ay, b9, aB, aS, bl, bi, bn, bp, bd, bm, bq, bh, be, bg, a7, a6, V, W, a5, aM, aI, aN, aG, aK, aL, br, aH, aJ, bF, by, bs, bB, bw, bA, bv, bt, bx, bz, bE, bD, bC, bu, Z, ae, c0, _, bK, bI, b_, bj, cy, b, f, an, cx, cj, Y, cz, ax, a8, a9, bL, e, bW, c8, cg, cn, ci, cw, i, k, j, h, c7, c5, ai, ah, L, q, I, bf, aa, at, as, c6, aw, u, v, cA, cu, U, a, d, n, al, P, K, J, X, T, c9, co, ad, bJ, bM, au, ag, p, o, c2, O, av, ct, r, c3, cv, s, c1, c4, cm, ck, cl, bc, ba, bb, cp, cs, cr, cq, Q, $, bY, am } from "./aiws_write-b062bfb4.mjs";
+import { c as createSDKModule } from "./aiws_write-3a9a2c7f.mjs";
+import { ac, aO, aT, af, aU, ap, ao, aq, ar, aW, aV, aY, aX, b$, bR, bS, bN, bO, bP, bQ, bT, g, B, bV, bU, bZ, bX, l, cd, cc, cb, ca, a4, a3, a2, a1, bk, aj, ab, aE, E, ce, ch, cf, a0, aD, aP, ak, bH, bG, t, M, C, D, z, x, w, H, G, N, F, y, A, aQ, aR, aC, m, R, aF, bo, S, b4, b3, b2, b7, b5, b1, aZ, a_, b6, a$, b8, b0, az, aA, ay, b9, aB, aS, bl, bi, bn, bp, bd, bm, bq, bh, be, bg, a7, a6, V, W, a5, aM, aI, aN, aG, aK, aL, br, aH, aJ, bF, by, bs, bB, bw, bA, bv, bt, bx, bz, bE, bD, bC, bu, Z, ae, c0, _, bK, bI, b_, bj, cy, b, f, an, cx, cj, Y, cz, ax, a8, a9, bL, e, bW, c8, cg, cn, ci, cw, i, k, j, h, c7, c5, ai, ah, L, q, I, bf, aa, at, as, c6, aw, u, v, cA, cu, U, a, d, n, al, P, K, J, X, T, c9, co, ad, bJ, bM, au, ag, p, o, c2, O, av, ct, r, c3, cv, s, c1, c4, cm, ck, cl, bc, ba, bb, cp, cs, cr, cq, Q, $, bY, am } from "./aiws_write-3a9a2c7f.mjs";
 import { h as h2 } from "./account-7a7bde6f.mjs";
 import { a as a10, D as D2, N as N2, r as r2, q as q2, g as g2, j as j2, f as f2, c, e as e2, b as b10, d as d2, k as k2, h as h3, i as i2, n as n2, o as o2, m as m2, l as l2, p as p2 } from "./ndn_types-0fac2499.mjs";
-import { e as e3 } from "./content_objid-c6cb2261.mjs";
+import { e as e3 } from "./content_objid-720132ff.mjs";
 import { APP_OPEN_ACTION, appWindowId, formatAppOpenUrl, isAppPath, parseAppOpenUrl, parseAppWindowId, parseBuckyosUrl, parseSystemOpenApp, readAppOpenRequest, readAppWindowDeclaration, resolveOpenApp, systemOpenAppUrl } from "./open-app.mjs";
 import { g as g3, a as a11, r as r3 } from "./user_preferences-1d49850a.mjs";
 import { o as o3 } from "./object_url-20e94b67.mjs";
 import { A as A2, f as f3, g as g4, e as e4, N as N3, j as j3, a as a12, ak as ak2, I as I2, R as R2, K as K2, L as L2, J as J2, S as S2, al as al2, ah as ah2, M as M2, T as T2, W as W2, c as c10, b as b11, d as d3, am as am2, au as au2, av as av2, Q as Q2, ab as ab2, a1 as a13, ao as ao2, aw as aw2, h as h4, i as i3, at as at2, t as t2, q as q3, r as r4, o as o4, ap as ap2, ar as ar2, a0 as a02, G as G2, ac as ac2, ae as ae2, ad as ad2, ag as ag2, af as af2, B as B2, ai as ai2, l as l3, $ as $2, m as m3, n as n3, V as V2, u as u2, a9 as a92, x as x2, Z as Z2, an as an2, E as E2, a8 as a82, X as X2, Y as Y2, D as D3, p as p3, F as F2, k as k3, H as H2, as as as2, aj as aj2, O as O2, C as C2, _ as _2, a3 as a32, s as s2, U as U2, aq as aq2, a4 as a42, a5 as a52, P as P2, a2 as a22, a6 as a62, a7 as a72, aa as aa2, w as w2, y as y2, z as z2, v as v2 } from "./aiws_bind-76ab520d.mjs";
 import { D as D4, a as a14 } from "./did_object_client-c6dae827.mjs";
-import { c as c11, h as h5, q as q4, o as o5, p as p4, d as d4, k as k4, j as j4, e as e5, i as i4, f as f4, l as l4, g as g5, a as a15, b as b12, A as A3, x as x3, P as P3, R as R3, m as m4, v as v3, u as u3, n as n4, t as t3, y as y3, s as s3, r as r5, C as C3, w as w3, B as B3, z as z3, F as F3, E as E3, D as D5, G as G3 } from "./aicc_client-aaaa176e.mjs";
+import { c as c11, i as i4, r as r5, p as p4, q as q4, d as d4, l as l4, k as k4, e as e5, j as j4, f as f4, m as m4, g as g5, a as a15, b as b12, A as A3, h as h5, y as y3, P as P3, R as R3, n as n4, w as w3, v as v3, o as o5, u as u3, z as z3, t as t3, s as s3, D as D5, x as x3, C as C3, B as B3, G as G3, F as F3, E as E3, H as H3 } from "./aicc_client-d4022bb3.mjs";
 import "./content.mjs";
 const sdkModule = createSDKModule("browser");
 const buckyos = sdkModule.buckyos;
@@ -51,22 +51,23 @@ export {
   ac as ACCESS_DENIED_ERROR_CODE,
   aO as AGENT_DELEGATE_TASK_SCHEMA_ID,
   c11 as AICC_AI_METHODS,
-  h5 as AICC_API_TOKEN_METHODS,
-  q4 as AICC_API_TOKEN_PREFIX,
+  i4 as AICC_API_TOKEN_METHODS,
+  r5 as AICC_API_TOKEN_PREFIX,
   aT as AICC_COMPUTE_TASK_SCHEMA_ID,
-  o5 as AICC_CONTRACT_VERSION,
-  p4 as AICC_CONTRACT_VERSION_PARAM,
+  p4 as AICC_CONTRACT_VERSION,
+  q4 as AICC_CONTRACT_VERSION_PARAM,
   d4 as AICC_CORE_METHODS,
-  k4 as AICC_EXECUTION_MODES,
-  j4 as AICC_FEATURES,
+  l4 as AICC_EXECUTION_MODES,
+  k4 as AICC_FEATURES,
   e5 as AICC_MANAGEMENT_METHODS,
-  i4 as AICC_METHODS,
+  j4 as AICC_METHODS,
   f4 as AICC_POLICY_METHODS,
-  l4 as AICC_POLICY_REFUSAL_CODES,
+  m4 as AICC_POLICY_REFUSAL_CODES,
   g5 as AICC_ROUTING_METHODS,
   a15 as AICC_SERVICE_SERVICE_NAME,
   b12 as AICC_SERVICE_SERVICE_PORT,
   A3 as AICC_SERVICE_UNIQUE_ID,
+  h5 as AICC_VOICE_METHODS,
   A2 as AIWORKSPACE_SERVICE_NAME,
   f3 as AIWS_COMMIT_MAX_BYTES,
   g4 as AIWS_COMMIT_MAX_OPERATIONS,
@@ -84,7 +85,7 @@ export {
   aY as APP_UPDATE_BATCH_TASK_SCHEMA_ID,
   aX as APP_UPDATE_TASK_SCHEMA_ID,
   j3 as AiWorkspaceClient,
-  x3 as AiccClient,
+  y3 as AiccClient,
   a12 as AiwsFailure,
   b$ as AudioError,
   bR as BNS_DNS_TXT_DEFAULT_TTL,
@@ -222,11 +223,11 @@ export {
   Z as ZONE_USER_TYPES,
   ae as accessDenialOf,
   c0 as acquireBackgroundAudio,
-  m4 as aiccErrorOf,
-  v3 as aiccMessageFirstText,
-  u3 as aiccMessageTextContent,
-  n4 as aiccRefusalOf,
-  t3 as aiccTextMessage,
+  n4 as aiccErrorOf,
+  w3 as aiccMessageFirstText,
+  v3 as aiccMessageTextContent,
+  o5 as aiccRefusalOf,
+  u3 as aiccTextMessage,
   c10 as aiwsPageUrl,
   b11 as aiwsReferenceUrl,
   d3 as aiwsTarget,
@@ -269,7 +270,7 @@ export {
   q3 as dayNumber,
   r4 as dayOf,
   o4 as daysInMonth,
-  y3 as decisionRequirements,
+  z3 as decisionRequirements,
   bW as decodeBnsPublishDocumentCalldata,
   ap2 as defaultOnBind,
   ar2 as defaultOnInit,
@@ -325,8 +326,8 @@ export {
   initBuckyOS,
   L as inputPrompt,
   $2 as insertRecordOp,
-  s3 as isAiccAiMethod,
-  r5 as isAiccApiTokenId,
+  t3 as isAiccAiMethod,
+  s3 as isAiccApiTokenId,
   isAppPath,
   g2 as isBuckyOSAgentDocument,
   j2 as isBuckyOSDIDObjectCard,
@@ -400,7 +401,7 @@ export {
   k3 as parseRRule,
   p as parseSessionTokenClaims,
   parseSystemOpenApp,
-  C3 as parseVideoPrompt,
+  D5 as parseVideoPrompt,
   p2 as parseW3CDIDDocumentBase,
   o as parseZoneUserType,
   c2 as pauseRecording,
@@ -448,14 +449,14 @@ export {
   a22 as todoItem,
   a62 as todoMoveOps,
   a72 as todoUpdateOps,
-  w3 as validateAiccMessage,
-  B3 as validateDecisionAnswers,
-  z3 as validateDecisionRequest,
+  x3 as validateAiccMessage,
+  C3 as validateDecisionAnswers,
+  B3 as validateDecisionRequest,
   Q as validateNotifyAnswer,
-  F3 as validateVideoEdit,
-  E3 as validateVideoGeneration,
-  D5 as validateVideoOutput,
-  G3 as videoGenerationRequirement,
+  G3 as validateVideoEdit,
+  F3 as validateVideoGeneration,
+  E3 as validateVideoOutput,
+  H3 as videoGenerationRequirement,
   aa2 as viewerTimeZone,
   $ as waitNotify,
   walletSignWithActiveDid,

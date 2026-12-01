@@ -7,6 +7,7 @@ import {
   AICC_MANAGEMENT_METHODS,
   AICC_POLICY_METHODS,
   AICC_ROUTING_METHODS,
+  AICC_VOICE_METHODS,
   aiccErrorOf,
   aiccRefusalOf,
   AICC_METHODS,
@@ -403,6 +404,32 @@ describe('canonical AICC contract', () => {
     for (const removed of ['llm.chat', 'llm.completion', 'image.txt2img', 'callMethod', 'serviceReloadSettings']) {
       expect(source).not.toContain(removed)
     }
+  })
+
+  it('registers, lists and deletes personal voices and names them in TTS', async () => {
+    const fetcher = echoingFetcher({ voice_ref: 'vref_0123456789abcdef0123456789abcdef', exact_model: 'qwen3-tts@local', created_at_ms: 1 })
+    const client = new AiccClient(new kRPCClient('/kapi/aicc/', null, 1, { fetcher }))
+    const voiceRef = 'vref_0123456789abcdef0123456789abcdef'
+    const audio: ResourceRef = { kind: 'named_object', obj_id: 'cyfile:abc' }
+    await client.audioVoiceCreate({ exact_model: 'qwen3-tts@local', reference_audio: audio, reference_text: 'I recorded this at home.', name: 'Me' })
+    expect(lastSent(fetcher).method).toBe(AICC_VOICE_METHODS.AUDIO_VOICE_CREATE)
+    expect(lastSent(fetcher).params).toEqual({ exact_model: 'qwen3-tts@local', reference_audio: audio, reference_text: 'I recorded this at home.', name: 'Me' })
+    await client.audioVoiceList()
+    expect(lastSent(fetcher).method).toBe(AICC_VOICE_METHODS.AUDIO_VOICE_LIST)
+    await client.audioVoiceDelete(voiceRef)
+    expect(lastSent(fetcher).params).toEqual({ voice_ref: voiceRef })
+    await client.audioTextToSpeech({ exact_model: 'qwen3-tts@local', text: 'こんにちは', voice: { voice_ref: voiceRef, language: 'ja-JP' } })
+    expect(lastSent(fetcher).params.voice).toEqual({ voice_ref: voiceRef, language: 'ja-JP' })
+
+    // Native voice IDs and unissued references are refused before sending.
+    const before = fetcher.mock.calls.length
+    expect(() => client.audioTextToSpeech({ exact_model: 'm@p', text: 'x', voice: { voice_id: 'alloy' } as never })).toThrow(/voice_id/)
+    expect(() => client.audioTextToSpeech({ exact_model: 'm@p', text: 'x', voice: { voice_ref: 'alloy' } })).toThrow(/voice_ref/)
+    expect(() => client.audioTextToSpeech({ exact_model: 'm@p', text: 'x', voice: { voice_ref: voiceRef, gender: 'male' } })).toThrow(/gender/)
+    expect(() => client.audioVoiceDelete('voice_123')).toThrow(/voice_ref/)
+    expect(() => client.audioVoiceCreate({ exact_model: 'm@p', reference_audio: { kind: 'url', url: 'https://x.test/a.wav' }, reference_text: 'x' })).toThrow(/URL/)
+    expect(() => client.audioVoiceCreate({ exact_model: 'm@p', reference_audio: audio, reference_text: ' ' })).toThrow(/transcript/)
+    expect(fetcher.mock.calls.length).toBe(before)
   })
 
   it('keeps required fields in declarations', () => {

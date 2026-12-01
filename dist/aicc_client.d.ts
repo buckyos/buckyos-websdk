@@ -85,6 +85,13 @@ export declare const AICC_ROUTING_METHODS: {
     readonly ROUTING_BINDINGS_SET: "routing.bindings.set";
     readonly ROUTING_BINDINGS_REMOVE: "routing.bindings.remove";
 };
+/** Personal voices (buckyos notepads/aicc-audio-tts-personal-voice-todo.md): registered once on a local device,
+ * then named by `voice.voice_ref` in `audio.tts`. Not inference methods: no task and no usage event. */
+export declare const AICC_VOICE_METHODS: {
+    readonly AUDIO_VOICE_CREATE: "audio.voice.create";
+    readonly AUDIO_VOICE_LIST: "audio.voice.list";
+    readonly AUDIO_VOICE_DELETE: "audio.voice.delete";
+};
 /** API Tokens (buckyos doc/aicc/aicc_user_policy.md, notepads/aicc-zone-aicc-provider-todo.md §4.3). */
 export declare const AICC_API_TOKEN_METHODS: {
     readonly API_TOKEN_CREATE: "api_token.create";
@@ -92,6 +99,9 @@ export declare const AICC_API_TOKEN_METHODS: {
     readonly API_TOKEN_REVOKE: "api_token.revoke";
 };
 export declare const AICC_METHODS: {
+    readonly AUDIO_VOICE_CREATE: "audio.voice.create";
+    readonly AUDIO_VOICE_LIST: "audio.voice.list";
+    readonly AUDIO_VOICE_DELETE: "audio.voice.delete";
     readonly API_TOKEN_CREATE: "api_token.create";
     readonly API_TOKEN_LIST: "api_token.list";
     readonly API_TOKEN_REVOKE: "api_token.revoke";
@@ -985,12 +995,17 @@ export interface VisionSegmentRequest extends InferenceRequest {
 export interface VisionSegmentResponse extends InferenceResponse {
     masks?: SegmentationMask[];
 }
+export type VoiceGender = 'female' | 'male' | 'neutral';
+export type VoiceStyle = 'bright' | 'upbeat' | 'informative' | 'firm' | 'excitable' | 'youthful' | 'breezy' | 'easy_going' | 'breathy' | 'clear' | 'smooth' | 'gravelly' | 'soft' | 'even' | 'mature' | 'forward' | 'friendly' | 'casual' | 'gentle' | 'lively' | 'knowledgeable' | 'warm';
+/** Provider-independent voice requirements (Rust `VoiceSpec`). A Provider's native voice ID is not part of it.
+ * `voice_ref` names a personal voice from `audioVoiceCreate`: the speaker is then fixed, `gender` is refused, and
+ * only the model and device the voice was registered on serve the request. */
 export interface VoiceSpec {
-    voice_id?: string;
     language?: string;
-    gender?: string;
-    style?: string;
-    speaker_similarity_required?: boolean;
+    gender?: VoiceGender;
+    style?: VoiceStyle;
+    instructions?: string;
+    voice_ref?: string;
 }
 export interface AudioTextToSpeechRequest extends InferenceRequest {
     text: string;
@@ -1000,6 +1015,31 @@ export interface AudioTextToSpeechRequest extends InferenceRequest {
 }
 export interface AudioTextToSpeechResponse extends InferenceResponse {
     audio?: ResourceRef;
+}
+/** Registers the caller's own voice on the local device that serves `exact_model`. `reference_text` is the
+ * word-for-word transcript of `reference_audio` (an object in the Zone the caller may read, or inline bytes). */
+export interface AudioVoiceCreateRequest {
+    exact_model: string;
+    reference_audio: ResourceRef;
+    reference_text: string;
+    name?: string;
+    trace_id?: string;
+}
+export interface AudioVoiceInfo {
+    voice_ref: string;
+    exact_model: string;
+    name?: string;
+    created_at_ms: number;
+}
+export type AudioVoiceCreateResponse = AudioVoiceInfo;
+export interface AudioVoiceListResponse {
+    voices: AudioVoiceInfo[];
+}
+/** `device_cleared` is false while the device cannot be reached; the reference is unusable either way. */
+export interface AudioVoiceDeleteResponse {
+    voice_ref: string;
+    deleted: boolean;
+    device_cleared: boolean;
 }
 export interface AsrSegment {
     id: string;
@@ -2050,6 +2090,9 @@ export declare class AiccClient {
     visionDetect(r: VisionDetectRequest): Promise<VisionDetectResponse>;
     visionSegment(r: VisionSegmentRequest): Promise<VisionSegmentResponse>;
     audioTextToSpeech(r: AudioTextToSpeechRequest): Promise<AudioTextToSpeechResponse>;
+    audioVoiceCreate(r: AudioVoiceCreateRequest): Promise<AudioVoiceInfo>;
+    audioVoiceList(): Promise<AudioVoiceListResponse>;
+    audioVoiceDelete(voiceRefValue: string): Promise<AudioVoiceDeleteResponse>;
     audioSpeechRecognition(r: AudioSpeechRecognitionRequest): Promise<AudioSpeechRecognitionResponse>;
     audioMusic(r: AudioMusicRequest): Promise<AudioMusicResponse>;
     audioEnhance(r: AudioEnhanceRequest): Promise<AudioEnhanceResponse>;

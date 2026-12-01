@@ -92,6 +92,14 @@ export const AICC_ROUTING_METHODS = {
   ROUTING_BINDINGS_REMOVE: 'routing.bindings.remove',
 } as const
 
+/** Personal voices (buckyos notepads/aicc-audio-tts-personal-voice-todo.md): registered once on a local device,
+ * then named by `voice.voice_ref` in `audio.tts`. Not inference methods: no task and no usage event. */
+export const AICC_VOICE_METHODS = {
+  AUDIO_VOICE_CREATE: 'audio.voice.create',
+  AUDIO_VOICE_LIST: 'audio.voice.list',
+  AUDIO_VOICE_DELETE: 'audio.voice.delete',
+} as const
+
 /** API Tokens (buckyos doc/aicc/aicc_user_policy.md, notepads/aicc-zone-aicc-provider-todo.md §4.3). */
 export const AICC_API_TOKEN_METHODS = {
   API_TOKEN_CREATE: 'api_token.create',
@@ -99,7 +107,7 @@ export const AICC_API_TOKEN_METHODS = {
   API_TOKEN_REVOKE: 'api_token.revoke',
 } as const
 
-export const AICC_METHODS = { ...AICC_AI_METHODS, ...AICC_CORE_METHODS, ...AICC_MANAGEMENT_METHODS, ...AICC_POLICY_METHODS, ...AICC_ROUTING_METHODS, ...AICC_API_TOKEN_METHODS } as const
+export const AICC_METHODS = { ...AICC_AI_METHODS, ...AICC_CORE_METHODS, ...AICC_MANAGEMENT_METHODS, ...AICC_POLICY_METHODS, ...AICC_ROUTING_METHODS, ...AICC_API_TOKEN_METHODS, ...AICC_VOICE_METHODS } as const
 export type AiccAiMethod = typeof AICC_AI_METHODS[keyof typeof AICC_AI_METHODS]
 export type AiccMethod = typeof AICC_METHODS[keyof typeof AICC_METHODS]
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
@@ -388,9 +396,36 @@ export interface SegmentationMask { id: string; score: number; bbox?: BoundingBo
 export interface VisionSegmentRequest extends InferenceRequest { image: ResourceRef; prompt: SegmentationPrompt; mask_format?: string;
   return_bitmap_mask?: boolean }
 export interface VisionSegmentResponse extends InferenceResponse { masks?: SegmentationMask[] }
-export interface VoiceSpec { voice_id?: string; language?: string; gender?: string; style?: string; speaker_similarity_required?: boolean }
+export type VoiceGender = 'female' | 'male' | 'neutral'
+export type VoiceStyle = 'bright' | 'upbeat' | 'informative' | 'firm' | 'excitable' | 'youthful' | 'breezy' | 'easy_going' |
+  'breathy' | 'clear' | 'smooth' | 'gravelly' | 'soft' | 'even' | 'mature' | 'forward' | 'friendly' | 'casual' | 'gentle' |
+  'lively' | 'knowledgeable' | 'warm'
+/** Provider-independent voice requirements (Rust `VoiceSpec`). A Provider's native voice ID is not part of it.
+ * `voice_ref` names a personal voice from `audioVoiceCreate`: the speaker is then fixed, `gender` is refused, and
+ * only the model and device the voice was registered on serve the request. */
+export interface VoiceSpec { language?: string; gender?: VoiceGender; style?: VoiceStyle; instructions?: string; voice_ref?: string }
 export interface AudioTextToSpeechRequest extends InferenceRequest { text: string; voice: VoiceSpec; speed?: number; output?: AiOutputOptions }
 export interface AudioTextToSpeechResponse extends InferenceResponse { audio?: ResourceRef }
+/** Registers the caller's own voice on the local device that serves `exact_model`. `reference_text` is the
+ * word-for-word transcript of `reference_audio` (an object in the Zone the caller may read, or inline bytes). */
+export interface AudioVoiceCreateRequest { exact_model: string; reference_audio: ResourceRef; reference_text: string; name?: string; trace_id?: string }
+export interface AudioVoiceInfo { voice_ref: string; exact_model: string; name?: string; created_at_ms: number }
+export type AudioVoiceCreateResponse = AudioVoiceInfo
+export interface AudioVoiceListResponse { voices: AudioVoiceInfo[] }
+/** `device_cleared` is false while the device cannot be reached; the reference is unusable either way. */
+export interface AudioVoiceDeleteResponse { voice_ref: string; deleted: boolean; device_cleared: boolean }
+const VOICE_REF_PATTERN = /^vref_[0-9a-f]{32}$/
+function voiceRef(value: string) {
+  if (!VOICE_REF_PATTERN.test(value ?? '')) throw new RPCError('voice_ref must be a reference issued by audio.voice.create')
+}
+function validateVoiceSpec(voice: VoiceSpec) {
+  const unknown = Object.keys(voice ?? {}).filter((key) => !['language', 'gender', 'style', 'instructions', 'voice_ref'].includes(key))
+  if (unknown.length > 0) throw new RPCError(`unknown voice field \`${unknown[0]}\``)
+  if (voice?.voice_ref !== undefined) {
+    voiceRef(voice.voice_ref)
+    if (voice.gender !== undefined) throw new RPCError('voice.gender cannot be combined with voice.voice_ref')
+  }
+}
 export interface AsrSegment { id: string; start_seconds: number; end_seconds: number; text: string; speaker?: string; confidence?: number }
 export interface AudioSpeechRecognitionRequest extends InferenceRequest { audio: ResourceRef; language?: string; timestamps?: string;
   diarization?: boolean; output_formats?: string[] }
@@ -768,6 +803,9 @@ const schemas: Partial<Record<AiccMethod, string[]>> = {
   [AICC_AI_METHODS.VISION_DETECT]: [...common, 'image', 'classes', 'score_threshold', 'bbox_spec'],
   [AICC_AI_METHODS.VISION_SEGMENT]: [...common, 'image', 'prompt', 'mask_format', 'return_bitmap_mask'],
   [AICC_AI_METHODS.AUDIO_TTS]: [...common, 'text', 'voice', 'speed', 'output'],
+  [AICC_VOICE_METHODS.AUDIO_VOICE_CREATE]: ['exact_model', 'reference_audio', 'reference_text', 'name', 'trace_id'],
+  [AICC_VOICE_METHODS.AUDIO_VOICE_LIST]: [],
+  [AICC_VOICE_METHODS.AUDIO_VOICE_DELETE]: ['voice_ref'],
   [AICC_AI_METHODS.AUDIO_ASR]: [...common, 'audio', 'language', 'timestamps', 'diarization', 'output_formats'],
   [AICC_AI_METHODS.AUDIO_MUSIC]: [...common, 'prompt', 'duration_seconds', 'instrumental', 'lyrics', 'seed', 'output'],
   [AICC_AI_METHODS.AUDIO_ENHANCE]: [...common, 'audio', 'task', 'strength', 'return_stems'],
@@ -840,7 +878,18 @@ export class AiccClient {
   visionCaption(r: VisionCaptionRequest) { return this.inference<VisionCaptionResponse, VisionCaptionRequest>(AICC_AI_METHODS.VISION_CAPTION, r) }
   visionDetect(r: VisionDetectRequest) { return this.inference<VisionDetectResponse, VisionDetectRequest>(AICC_AI_METHODS.VISION_DETECT, r) }
   visionSegment(r: VisionSegmentRequest) { return this.inference<VisionSegmentResponse, VisionSegmentRequest>(AICC_AI_METHODS.VISION_SEGMENT, r) }
-  audioTextToSpeech(r: AudioTextToSpeechRequest) { return this.inference<AudioTextToSpeechResponse, AudioTextToSpeechRequest>(AICC_AI_METHODS.AUDIO_TTS, r) }
+  audioTextToSpeech(r: AudioTextToSpeechRequest) { validateVoiceSpec(r.voice); return this.inference<AudioTextToSpeechResponse, AudioTextToSpeechRequest>(AICC_AI_METHODS.AUDIO_TTS, r) }
+  audioVoiceCreate(r: AudioVoiceCreateRequest) {
+    exact(r.exact_model)
+    if (!r.reference_text?.trim()) throw new RPCError('reference_text must be the transcript of reference_audio')
+    if (r.reference_audio?.kind === 'url') throw new RPCError('reference_audio must be an object in the Zone or inline bytes, not a URL')
+    return this.call<AudioVoiceCreateResponse, AudioVoiceCreateRequest>(AICC_VOICE_METHODS.AUDIO_VOICE_CREATE, r)
+  }
+  audioVoiceList() { return this.call<AudioVoiceListResponse, EmptyRequest>(AICC_VOICE_METHODS.AUDIO_VOICE_LIST, {}) }
+  audioVoiceDelete(voiceRefValue: string) {
+    voiceRef(voiceRefValue)
+    return this.call<AudioVoiceDeleteResponse, { voice_ref: string }>(AICC_VOICE_METHODS.AUDIO_VOICE_DELETE, { voice_ref: voiceRefValue })
+  }
   audioSpeechRecognition(r: AudioSpeechRecognitionRequest) { return this.inference<AudioSpeechRecognitionResponse, AudioSpeechRecognitionRequest>(AICC_AI_METHODS.AUDIO_ASR, r) }
   audioMusic(r: AudioMusicRequest) { return this.inference<AudioMusicResponse, AudioMusicRequest>(AICC_AI_METHODS.AUDIO_MUSIC, r) }
   audioEnhance(r: AudioEnhanceRequest) { return this.inference<AudioEnhanceResponse, AudioEnhanceRequest>(AICC_AI_METHODS.AUDIO_ENHANCE, r) }
