@@ -184,6 +184,7 @@ const AICC_AI_METHODS = {
   VISION_SEGMENT: "vision.segment",
   AUDIO_TTS: "audio.tts",
   AUDIO_ASR: "audio.asr",
+  AUDIO_CAPTION: "audio.caption",
   AUDIO_MUSIC: "audio.music",
   AUDIO_ENHANCE: "audio.enhance",
   VIDEO_GENERATE: "video.generate",
@@ -248,12 +249,17 @@ const AICC_ROUTING_METHODS = {
   ROUTING_BINDINGS_SET: "routing.bindings.set",
   ROUTING_BINDINGS_REMOVE: "routing.bindings.remove"
 };
+const AICC_VOICE_METHODS = {
+  AUDIO_VOICE_CREATE: "audio.voice.create",
+  AUDIO_VOICE_LIST: "audio.voice.list",
+  AUDIO_VOICE_DELETE: "audio.voice.delete"
+};
 const AICC_API_TOKEN_METHODS = {
   API_TOKEN_CREATE: "api_token.create",
   API_TOKEN_LIST: "api_token.list",
   API_TOKEN_REVOKE: "api_token.revoke"
 };
-const AICC_METHODS = { ...AICC_AI_METHODS, ...AICC_CORE_METHODS, ...AICC_MANAGEMENT_METHODS, ...AICC_POLICY_METHODS, ...AICC_ROUTING_METHODS, ...AICC_API_TOKEN_METHODS };
+const AICC_METHODS = { ...AICC_AI_METHODS, ...AICC_CORE_METHODS, ...AICC_MANAGEMENT_METHODS, ...AICC_POLICY_METHODS, ...AICC_ROUTING_METHODS, ...AICC_API_TOKEN_METHODS, ...AICC_VOICE_METHODS };
 const AICC_FEATURES = {
   PLAN: "plan",
   TOOL_CALL: "tool_call",
@@ -290,6 +296,40 @@ function aiccRefusalOf(error) {
   if (!aicc || !AICC_POLICY_REFUSAL_CODES.includes(aicc.code))
     return void 0;
   return { code: aicc.code, message: aicc.message, retriable: aicc.retriable, details: aicc.details };
+}
+const VOICE_REF_PATTERN = /^vref_[0-9a-f]{32}$/;
+function voiceRef(value) {
+  if (!VOICE_REF_PATTERN.test(value ?? ""))
+    throw new RPCError("voice_ref must be a reference issued by audio.voice.create");
+}
+function validateVoiceSpec(voice) {
+  const unknown = Object.keys(voice ?? {}).filter((key) => !["language", "gender", "style", "instructions", "voice_ref"].includes(key));
+  if (unknown.length > 0)
+    throw new RPCError(`unknown voice field \`${unknown[0]}\``);
+  if ((voice == null ? void 0 : voice.voice_ref) !== void 0) {
+    voiceRef(voice.voice_ref);
+    if (voice.gender !== void 0)
+      throw new RPCError("voice.gender cannot be combined with voice.voice_ref");
+  }
+}
+const LANGUAGE_TAG_PATTERN = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
+function validateAudioCaption(r) {
+  const range = r.time_range;
+  if (range !== void 0) {
+    const { start_seconds: start, end_seconds: end } = range;
+    if (!Number.isFinite(start) || !Number.isFinite(end))
+      throw new RPCError("time_range bounds must be finite seconds");
+    if (start < 0)
+      throw new RPCError("time_range.start_seconds must not be negative");
+    if (start >= end)
+      throw new RPCError("time_range is empty: start_seconds must be before end_seconds");
+  }
+  if (r.n !== void 0 && (!Number.isInteger(r.n) || r.n < 1))
+    throw new RPCError("n must be a positive number of candidates");
+  if (r.style !== void 0 && r.style !== "short" && r.style !== "dense")
+    throw new RPCError("style must be `short` or `dense`");
+  if (r.language !== void 0 && !LANGUAGE_TAG_PATTERN.test(r.language))
+    throw new RPCError("language must be a BCP 47 tag such as zh-CN");
 }
 const PROVIDER_ACCESS_DISABLED_REASON = "provider_access_disabled";
 const AICC_CONTRACT_VERSION = 1;
@@ -369,7 +409,11 @@ const schemas = {
   [AICC_AI_METHODS.VISION_DETECT]: [...common, "image", "classes", "score_threshold", "bbox_spec"],
   [AICC_AI_METHODS.VISION_SEGMENT]: [...common, "image", "prompt", "mask_format", "return_bitmap_mask"],
   [AICC_AI_METHODS.AUDIO_TTS]: [...common, "text", "voice", "speed", "output"],
+  [AICC_VOICE_METHODS.AUDIO_VOICE_CREATE]: ["exact_model", "reference_audio", "reference_text", "name", "trace_id"],
+  [AICC_VOICE_METHODS.AUDIO_VOICE_LIST]: [],
+  [AICC_VOICE_METHODS.AUDIO_VOICE_DELETE]: ["voice_ref"],
   [AICC_AI_METHODS.AUDIO_ASR]: [...common, "audio", "language", "timestamps", "diarization", "output_formats"],
+  [AICC_AI_METHODS.AUDIO_CAPTION]: [...common, "audio", "time_range", "style", "language", "n", "return_segments"],
   [AICC_AI_METHODS.AUDIO_MUSIC]: [...common, "prompt", "duration_seconds", "instrumental", "lyrics", "seed", "output"],
   [AICC_AI_METHODS.AUDIO_ENHANCE]: [...common, "audio", "task", "strength", "return_stems"],
   [AICC_AI_METHODS.VIDEO_GENERATE]: [...common, "prompt", "negative_prompt", "conditions", "output", "seed"],
@@ -482,10 +526,31 @@ class AiccClient {
     return this.inference(AICC_AI_METHODS.VISION_SEGMENT, r);
   }
   audioTextToSpeech(r) {
+    validateVoiceSpec(r.voice);
     return this.inference(AICC_AI_METHODS.AUDIO_TTS, r);
+  }
+  audioVoiceCreate(r) {
+    var _a, _b;
+    exact(r.exact_model);
+    if (!((_a = r.reference_text) == null ? void 0 : _a.trim()))
+      throw new RPCError("reference_text must be the transcript of reference_audio");
+    if (((_b = r.reference_audio) == null ? void 0 : _b.kind) === "url")
+      throw new RPCError("reference_audio must be an object in the Zone or inline bytes, not a URL");
+    return this.call(AICC_VOICE_METHODS.AUDIO_VOICE_CREATE, r);
+  }
+  audioVoiceList() {
+    return this.call(AICC_VOICE_METHODS.AUDIO_VOICE_LIST, {});
+  }
+  audioVoiceDelete(voiceRefValue) {
+    voiceRef(voiceRefValue);
+    return this.call(AICC_VOICE_METHODS.AUDIO_VOICE_DELETE, { voice_ref: voiceRefValue });
   }
   audioSpeechRecognition(r) {
     return this.inference(AICC_AI_METHODS.AUDIO_ASR, r);
+  }
+  audioCaption(r) {
+    validateAudioCaption(r);
+    return this.inference(AICC_AI_METHODS.AUDIO_CAPTION, r);
   }
   audioMusic(r) {
     return this.inference(AICC_AI_METHODS.AUDIO_MUSIC, r);
@@ -993,15 +1058,16 @@ function videoGenerationRequirement(request) {
 }
 export {
   AICC_SERVICE_UNIQUE_ID as A,
-  validateDecisionAnswers as B,
-  parseVideoPrompt as C,
-  validateVideoOutput as D,
-  validateVideoGeneration as E,
-  validateVideoEdit as F,
-  videoGenerationRequirement as G,
-  kRPCClient as H,
-  RPC_HTTP_ERROR_CODE as I,
-  RPC_TRANSPORT_ERROR_CODE as J,
+  validateDecisionRequest as B,
+  validateDecisionAnswers as C,
+  parseVideoPrompt as D,
+  validateVideoOutput as E,
+  validateVideoGeneration as F,
+  validateVideoEdit as G,
+  videoGenerationRequirement as H,
+  kRPCClient as I,
+  RPC_HTTP_ERROR_CODE as J,
+  RPC_TRANSPORT_ERROR_CODE as K,
   PROVIDER_ACCESS_DISABLED_REASON as P,
   RPCError as R,
   AICC_SERVICE_SERVICE_NAME as a,
@@ -1011,24 +1077,24 @@ export {
   AICC_MANAGEMENT_METHODS as e,
   AICC_POLICY_METHODS as f,
   AICC_ROUTING_METHODS as g,
-  AICC_API_TOKEN_METHODS as h,
-  AICC_METHODS as i,
-  AICC_FEATURES as j,
-  AICC_EXECUTION_MODES as k,
-  AICC_POLICY_REFUSAL_CODES as l,
-  aiccErrorOf as m,
-  aiccRefusalOf as n,
-  AICC_CONTRACT_VERSION as o,
-  AICC_CONTRACT_VERSION_PARAM as p,
-  AICC_API_TOKEN_PREFIX as q,
-  isAiccApiTokenId as r,
-  isAiccAiMethod as s,
-  aiccTextMessage as t,
-  aiccMessageTextContent as u,
-  aiccMessageFirstText as v,
-  validateAiccMessage as w,
-  AiccClient as x,
-  decisionRequirements as y,
-  validateDecisionRequest as z
+  AICC_VOICE_METHODS as h,
+  AICC_API_TOKEN_METHODS as i,
+  AICC_METHODS as j,
+  AICC_FEATURES as k,
+  AICC_EXECUTION_MODES as l,
+  AICC_POLICY_REFUSAL_CODES as m,
+  aiccErrorOf as n,
+  aiccRefusalOf as o,
+  AICC_CONTRACT_VERSION as p,
+  AICC_CONTRACT_VERSION_PARAM as q,
+  AICC_API_TOKEN_PREFIX as r,
+  isAiccApiTokenId as s,
+  isAiccAiMethod as t,
+  aiccTextMessage as u,
+  aiccMessageTextContent as v,
+  aiccMessageFirstText as w,
+  validateAiccMessage as x,
+  AiccClient as y,
+  decisionRequirements as z
 };
-//# sourceMappingURL=aicc_client-aaaa176e.mjs.map
+//# sourceMappingURL=aicc_client-0eddb678.mjs.map
