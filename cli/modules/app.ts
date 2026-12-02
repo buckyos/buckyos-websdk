@@ -82,7 +82,7 @@ interface InstallInspection {
   plan: Record<string, unknown>
   resolution_status: Record<string, unknown>
   status: Record<string, unknown>
-  /** What the front door adds (doc/pikg/types.md): `trust`, `landing`, `high_risk_params`, `standards`, `caller_is_admin`, `size`, `blockers`. */
+  /** What the front door adds (doc/pikg/types.md): `trust`, `landing`, `high_risk_params`, `standards`, `caller_is_admin`, `actor`, `size`, `blockers`. */
   summary: Record<string, unknown>
 }
 
@@ -1521,9 +1521,55 @@ async function callControl<T = unknown>(
   }
 }
 
+/** What an Agent does with a package its owner has to confirm: it has no password to give. */
+export function handOverText(owner: string): string {
+  return `This needs ${owner}'s password, and an Agent does not have it: hand the install over to ${owner} — say which package and why — and ask them to install it in the installer dialog (open the .pikg in Files) or with \`buckyos app install\` on their own command line. Do not retry it yourself.`
+}
+
+/** An Agent installing a package nobody here signed: the risk counts it as coming from outside. A package the Agent
+ * built is signed by the Agent first; anything else is the owner's. */
+export function signOrHandOverText(owner: string): string {
+  return `Nobody this Zone knows signed this package, so an Agent installing it counts it as coming from outside. If you built it, sign it with your own key (\`buckyos pikg sign <pikg> --as-agent\`) and install the signed file. If you did not build it, do not sign it: ${handOverText(owner)}`
+}
+
+/** `trust.counted_as_outside`, or a refusal whose text points at signing. */
+function countedAsOutside(trust: Record<string, unknown>, text = ''): boolean {
+  return trust.counted_as_outside === true || text.includes('buckyos pikg sign')
+}
+
+/** Rule A refusals of the front door (`[install:<reason>] …`). `password_required` only reaches an Agent's session: a
+ * high-risk package, or deleting an App's data, is its owner's to confirm with their password. */
+export function installRefusal(message: string): ToolError | undefined {
+  const at = message.indexOf('[install:')
+  if (at < 0) return undefined
+  const text = message.slice(at)
+  const reason = /^\[install:([a-z_]+)\]/.exec(text)?.[1]
+  switch (reason) {
+    case 'password_required': {
+      const owner = /ask (\S+) to confirm/.exec(text)?.[1] ?? 'your owner'
+      return new ToolError(
+        'PASSWORD_REQUIRED',
+        `${text}\n${countedAsOutside({}, text) ? signOrHandOverText(owner) : handOverText(owner)}`,
+        EXIT_PERMISSION,
+        false,
+        { reason },
+      )
+    }
+    case 'sudo_required':
+      return new ToolError('SUDO_REQUIRED', text, EXIT_PERMISSION, false, { reason })
+    case 'admin_required':
+    case 'session_not_allowed':
+      return new ToolError('PERMISSION_DENIED', text, EXIT_PERMISSION, false, { reason })
+    default:
+      return undefined
+  }
+}
+
 function normalizeAppServiceError(error: unknown): ToolError {
   if (error instanceof ToolError) return error
   const message = errorMessage(error)
+  const refusal = installRefusal(message)
+  if (refusal) return refusal
   const structured = parseEmbeddedJson(message)
   if (structured && typeof structured.code === 'string') {
     const rawDetails = isObject(structured.details) ? structured.details : structured
@@ -1632,8 +1678,24 @@ function assertNotBlocked(inspection: InstallInspection): void {
   if (blockers.includes('admin_required')) {
     throw new ToolError(
       'ADMIN_REQUIRED',
-      'only a Zone administrator installs packages',
+      "only a Zone administrator, or an administrator's Agent, installs packages",
       EXIT_PERMISSION,
+    )
+  }
+  if (blockers.includes('password_required')) {
+    const actor = isObject(inspection.summary.actor) ? inspection.summary.actor : {}
+    const trust = isObject(inspection.summary.trust) ? inspection.summary.trust : {}
+    const owner = typeof actor.owner_user_id === 'string' ? actor.owner_user_id : 'your owner'
+    throw new ToolError(
+      'PASSWORD_REQUIRED',
+      `[install:password_required] this package is high risk (${
+        String(trust.content_class ?? 'unknown content')
+      }, ${
+        String(trust.security_level ?? 'unknown signature')
+      }), so it needs ${owner}'s password.\n${countedAsOutside(trust) ? signOrHandOverText(owner) : handOverText(owner)}`,
+      EXIT_PERMISSION,
+      false,
+      { reason: 'password_required', actor, trust },
     )
   }
   if (rejection) {
@@ -1714,7 +1776,9 @@ function confirmationSummary(inspection: InstallInspection): Record<string, unkn
     version_decision: landing.version_decision ?? null,
     security_level: trust.security_level ?? null,
     signer: signer?.signer_did ?? null,
+    trusted_by: trust.trusted_by ?? null,
     risk_level: trust.risk_level ?? null,
+    counted_as_outside: trust.counted_as_outside === true,
     risk_items: trust.risk_items ?? [],
     high_risk_params: Object.keys(highRisk).length > 0 ? highRisk : null,
     standards: summary.standards ?? [],

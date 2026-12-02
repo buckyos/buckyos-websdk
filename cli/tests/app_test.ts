@@ -7,7 +7,7 @@ import { getHost, HostError } from '../runtime/host.ts'
 import { ConfigStore } from '../core/config.ts'
 import { createMockCommandContext } from '../core/context.ts'
 import type { RpcCallOptions, ServiceClientRegistry } from '../core/runtime.ts'
-import { createAppModule, type PikgSnapshot } from '../modules/app.ts'
+import { createAppModule, installRefusal, type PikgSnapshot } from '../modules/app.ts'
 import { CommandRegistry } from '../core/registry.ts'
 import { assert, assertEquals, assertRejects, testConfig } from './test_helpers.ts'
 
@@ -311,6 +311,100 @@ Deno.test('install stops before confirming when the front door rejects the versi
   } finally {
     await Deno.remove(root, { recursive: true })
   }
+})
+
+Deno.test('an Agent hands a high-risk package to its owner instead of installing it', async () => {
+  const high = inspection('catalog')
+  ;(high.plan as Record<string, unknown>).app_doc = { app_type: 'agent' }
+  Object.assign(high, {
+    trust: {
+      security_level: 'unsigned',
+      content_class: 'node_code',
+      risk_level: 'high',
+      source: 'upload',
+      risk_items: [],
+    },
+    caller_is_admin: true,
+    actor: { kind: 'agent', needs_password: true, owner_user_id: 'alice', acting_agent: 'jarvis' },
+    blockers: ['password_required'],
+  })
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (method) => {
+    if (method === 'apps.inspect') return high
+    if (method === 'apps.details') throw new Error('RPC call error: APP_NOT_INSTALLED: demo')
+    throw new Error(`unexpected method ${method}`)
+  })
+  let refused: { code?: unknown; exitCode?: unknown; message?: unknown } = {}
+  try {
+    await run('install', { source: 'demo' }, clients, {}, true)
+  } catch (error) {
+    refused = error as typeof refused
+  }
+  assertEquals(refused.code, 'PASSWORD_REQUIRED', String(refused.message))
+  assertEquals(refused.exitCode, 4)
+  assert(
+    String(refused.message).includes('hand the install over to alice'),
+    String(refused.message),
+  )
+  assert(!calls.some((call) => call.method === 'apps.submit'), 'nothing is submitted')
+})
+
+Deno.test('the front door refusals of rule A keep their reason', () => {
+  const password = installRefusal(
+    "RPC call error: NoPermission: [install:password_required] a high-risk package needs alice's password: ask alice to confirm it in the installer dialog or with the command line",
+  )!
+  assertEquals([password.code, password.exitCode], ['PASSWORD_REQUIRED', 4])
+  assert(password.message.startsWith('[install:password_required]'), password.message)
+  assert(password.message.includes('hand the install over to alice'), password.message)
+  assertEquals(
+    installRefusal('[install:sudo_required] confirm with your password')!.code,
+    'SUDO_REQUIRED',
+  )
+  assertEquals(
+    installRefusal('[install:session_not_allowed] the read-only Agent jarvis cannot')!.code,
+    'PERMISSION_DENIED',
+  )
+  assertEquals(installRefusal('[install:admin_required] only a Zone administrator')!.exitCode, 4)
+  assertEquals(installRefusal('some other failure'), undefined)
+  // R7: unsigned and installed by an Agent counts as from outside; the way out is the Agent's own signature
+  const outside = installRefusal(
+    "No permission:[install:password_required] a high-risk package needs alice's password: ask alice to confirm it in the installer dialog or with the command line. Nobody this Zone knows signed it, so a package an Agent installs counts as coming from outside (a message or a link). If you built it, sign it first (`buckyos pikg sign <pikg>`: an Agent signs with its own key) and install the signed file",
+  )!
+  assertEquals(outside.code, 'PASSWORD_REQUIRED')
+  assert(outside.message.includes('buckyos pikg sign <pikg> --as-agent'), outside.message)
+  assert(outside.message.includes('If you did not build it, do not sign it'), outside.message)
+  assert(outside.message.includes('hand the install over to alice'), outside.message)
+})
+
+Deno.test('R7: an Agent that would install an unsigned package is told to sign what it built', async () => {
+  const unsigned = inspection('catalog')
+  ;(unsigned.plan as Record<string, unknown>).app_doc = { app_type: 'agent' }
+  Object.assign(unsigned, {
+    trust: {
+      security_level: 'unsigned',
+      content_class: 'sandboxed_code',
+      risk_level: 'high',
+      source: 'zone_file',
+      risk_items: [],
+      counted_as_outside: true,
+    },
+    caller_is_admin: true,
+    actor: { kind: 'agent', needs_password: true, owner_user_id: 'alice', acting_agent: 'jarvis' },
+    blockers: ['password_required'],
+  })
+  const clients = clientsFor([], (method) => {
+    if (method === 'apps.inspect') return unsigned
+    if (method === 'apps.details') throw new Error('RPC call error: APP_NOT_INSTALLED: demo')
+    throw new Error(`unexpected method ${method}`)
+  })
+  let refused: { code?: unknown; message?: unknown } = {}
+  try {
+    await run('install', { source: 'demo' }, clients, {}, true)
+  } catch (error) {
+    refused = error as typeof refused
+  }
+  assertEquals(refused.code, 'PASSWORD_REQUIRED', String(refused.message))
+  assert(String(refused.message).includes('--as-agent'), String(refused.message))
 })
 
 Deno.test('upgrade with --grant-new-permissions recomputes the plan with the new permissions', async () => {

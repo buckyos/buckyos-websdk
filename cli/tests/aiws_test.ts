@@ -628,6 +628,54 @@ Deno.test('extension control verbs: registered, and library / ext-import map ont
   assertEquals(code, 'NOT_FOUND')
 })
 
+Deno.test('library install / remove: an Agent of an administrator below high risk; a high-risk package goes to the owner', async () => {
+  const dir = await Deno.makeTempDir()
+  await Deno.writeFile(`${dir}/clock.pikg`, new Uint8Array([0x50, 0x4b, 0x03, 0x04]))
+  const puts: string[] = []
+  const original = globalThis.fetch
+  globalThis.fetch = ((input: RequestInfo | URL) => {
+    puts.push(String(input))
+    return Promise.resolve(new Response('{}', { status: 200 }))
+  }) as typeof fetch
+  const high = { code: 'PERMISSION_DENIED', detail: '[install:password_required] clock-pack.alice.bns.did 1.0.0 is high risk (security level unsigned, from message): an Agent does not install or remove it for alice; ask alice to confirm with their password', data: { install: 'password_required', owner: 'alice', risk_level: 'high' } }
+  const calls: RecordedCall[] = []
+  let installs = 0
+  const clients = clientsFor(calls, (method, params) => {
+    if (method === 'ext.list_library') return { ok: true, owner: 'alice', packages: [] }
+    if (method === 'ext.install') return installs++ === 0 ? { ok: false, error: high } : { ok: true, action: 'installed', pkg_id: 'clock-pack.alice.bns.did', record: { approved_by: 'alice', acting_agent: 'did:agent:paper' } }
+    if (method === 'ext.uninstall') return params.pkg_id === 'reader' ? { ok: false, error: { code: 'PERMISSION_DENIED', detail: 'a read-only agent cannot change its owner\'s library' } } : { ok: false, error: { ...high, detail: '[install:password_required] x was installed as high risk: an Agent does not install or remove it for alice; ask alice to confirm with their password' } }
+    throw new Error(method)
+  })
+  const command = createRegistry().get('aiws', 'library')
+  const context = Object.assign(createMockCommandContext({ command, config: testConfig(), configStore: new ConfigStore('/tmp/buckyos-tool-aiws-test'), clients, traceId: 'aiws-test' }),
+    { session: { ensureValid: () => Promise.resolve({ token: 'tok' }) } }) as ReturnType<typeof createMockCommandContext>
+  context.deadline = Date.now() + 10_000
+  const fail = async (input: Record<string, unknown>) => {
+    let error: { code?: string; message?: string; exitCode?: number; details?: Record<string, unknown> } | undefined
+    await assertRejects(() => (command.handler(context, input) as Promise<unknown>).catch((e: unknown) => { error = e as typeof error; throw e }))
+    return error!
+  }
+  try {
+    const refused = await fail({ action: 'install', target: `${dir}/clock.pikg`, source: 'message', referrer: 'did:bns:carol' })
+    assertEquals([refused.code, refused.exitCode, (refused.details?.data as Record<string, unknown>).risk_level], ['PASSWORD_REQUIRED', 4, 'high'])
+    assertEquals(refused.message?.startsWith('[install:password_required] '), true)
+    assertEquals(refused.message?.includes('Hand the package to alice') && refused.message.includes('clock.pikg'), true)
+    const sent = calls.at(-1)?.params as Record<string, unknown>
+    assertEquals([sent.mode, sent.source], ['dev', { kind: 'message', referrer: 'did:bns:carol' }])
+    assertEquals((sent.pikg as Record<string, unknown>).bucket_id, 'user/aiworkspace/alice/exports')
+    assertEquals(puts.length, 1)
+    const installed = await command.handler(context, { action: 'install', target: `${dir}/clock.pikg` }) as Record<string, unknown>
+    assertEquals((installed.record as Record<string, unknown>).acting_agent, 'did:agent:paper')
+    assertEquals((calls.at(-1)?.params as Record<string, unknown>).source, undefined)
+    const removal = await fail({ action: 'remove', target: 'x' })
+    assertEquals([removal.code, removal.message?.includes('Ask alice to remove x')], ['PASSWORD_REQUIRED', true])
+    assertEquals((await fail({ action: 'remove', target: 'reader' })).code, 'PERMISSION_DENIED')
+    assertEquals((await fail({ action: 'install', target: `${dir}/clock.pikg`, referrer: 'did:bns:carol' })).code, 'AIWS_USAGE')
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
 Deno.test('a build failure carries the service diagnostics in the error details', async () => {
   const diagnostics = [{ file: 'component.json', line: 3, col: 2, severity: 'error', message: 'expected value' }]
   const clients = clientsFor([], () => ({ ok: false, error: { code: 'BUILD_FAILED', detail: 'the control does not build', data: { diagnostics } } }))

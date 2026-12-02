@@ -4612,7 +4612,7 @@ async function readSkillDirectory(root, limit) {
   await walk(realRoot, "");
   return { files, ignored };
 }
-const PACKAGE_VERSION = "0.7.215";
+const PACKAGE_VERSION = "0.7.216";
 const TOOL_VERSION = PACKAGE_VERSION;
 const SDK_VERSION = PACKAGE_VERSION;
 const PROTOCOL_VERSION = "1";
@@ -4829,12 +4829,17 @@ function createPikgModule(dependencies = {}) {
       {
         verb: "sign",
         summary: "Sign the App Document of a local PIKG (APPDOC.jwt)",
-        description: "Checks the package, signs its App Document with the private key of the selected identity (or --key with --did) and writes APPDOC.jwt next to APPDOC.json. The AppDoc Object ID stays; the pikg digest changes.",
+        description: "Checks the package, signs its App Document with the private key of the selected identity (or --key with --did) and writes APPDOC.jwt next to APPDOC.json. The AppDoc Object ID stays; the pikg digest changes. Inside an Agent (--as-agent, or when no identity is found and the environment carries a session) the Zone signs it with the calling Agent's own key: the package is then self-signed for this Zone, and an Agent installs it without its owner's password unless it carries code that runs on a node from a stranger.",
         positionals: [{ name: "pikg_path", description: "Local .pikg file" }],
         options: [
           { name: "out", description: "Write the signed package here instead of replacing the input", type: "string" },
           { name: "key", description: "Ed25519 private key (PKCS#8 PEM) to sign with instead of an identity", type: "string" },
-          { name: "did", description: "Signer DID for --key", type: "string" }
+          { name: "did", description: "Signer DID for --key", type: "string" },
+          {
+            name: "as-agent",
+            description: "Sign as the calling Agent: the Zone signs with the Agent's key (a read-write Agent's session; the key never leaves the Zone)",
+            type: "boolean"
+          }
         ],
         inputSchema: {
           type: "object",
@@ -4842,7 +4847,8 @@ function createPikgModule(dependencies = {}) {
             pikg_path: { type: "string", minLength: 1 },
             out: { type: "string", minLength: 1 },
             key: { type: "string", minLength: 1 },
-            did: { type: "string", minLength: 1 }
+            did: { type: "string", minLength: 1 },
+            as_agent: { type: "boolean" }
           },
           required: ["pikg_path"],
           additionalProperties: false
@@ -4853,11 +4859,12 @@ function createPikgModule(dependencies = {}) {
         asyncMode: "sync",
         requiresSession: false,
         execution: "local",
-        networkAccess: false,
+        networkAccess: true,
         examples: [
           "buckyos pikg sign ./dapp_dist/demo-0.1.0.pikg",
           "buckyos --identity did:bns:alice pikg sign ./demo-0.1.0.pikg --out ./demo-0.1.0.signed.pikg",
-          "buckyos pikg sign ./demo-0.1.0.pikg --key ./publisher.pem --did did:bns:alice"
+          "buckyos pikg sign ./demo-0.1.0.pikg --key ./publisher.pem --did did:bns:alice",
+          "buckyos pikg sign ./dapp_dist/garden-0.1.0.pikg --as-agent"
         ],
         handler: async (ctx, input) => await signCommand(ctx, input)
       },
@@ -5943,12 +5950,12 @@ async function signCommand(ctx, input) {
   const destination = outInput ? resolveFromCwd$1(ctx, outInput) : path;
   const signer = await signingKey(ctx, input);
   const before = await inspectPikg(path);
-  const jwt = await signAppDoc(before.app_doc, signer.privateKeyPem, signer.did);
+  const signed = signer.kind === "agent" ? await signAsAgent(ctx, before.app_doc) : { jwt: await signAppDoc(before.app_doc, signer.privateKeyPem, signer.did), did: signer.did, publicKey: void 0 };
   const temporary = join(dirname(destination), `.${basename(destination)}.sign-${crypto.randomUUID()}`);
   try {
-    await writeSignedPikg(path, temporary, jwt);
+    await writeSignedPikg(path, temporary, signed.jwt);
     const after = await inspectPikg(temporary);
-    if (after.app.app_doc_object_id !== before.app.app_doc_object_id || after.signature?.signer_did !== signer.did) {
+    if (after.app.app_doc_object_id !== before.app.app_doc_object_id || after.signature?.signer_did !== signed.did || signed.publicKey !== void 0 && after.signature?.public_key !== signed.publicKey) {
       throw new ToolError("INVALID_PACKAGE", "the signed package does not read back as signed", EXIT_OPERATION);
     }
     await replaceFile(temporary, destination);
@@ -5970,23 +5977,28 @@ async function signCommand(ctx, input) {
 async function signingKey(ctx, input) {
   const keyPath = optionalInputString(input, "key");
   const did = optionalInputString(input, "did");
+  if (input.as_agent === true) {
+    if (keyPath || did)
+      throw new UsageError("ARGUMENT_CONFLICT", "--as-agent signs with the Agent's own key: leave out --key and --did");
+    return { kind: "agent", source: "agent" };
+  }
   if (keyPath) {
     const signerDid = did ?? (ctx.config.identity?.startsWith("did:") ? ctx.config.identity : void 0);
     if (!signerDid)
       throw new UsageError("MISSING_REQUIRED_INPUT", "--key needs --did <signer DID>");
     const privateKeyPem = (await getHost().readTextFile(resolveFromCwd$1(ctx, keyPath))).trim();
-    return { did: signerDid, privateKeyPem, source: "key-file" };
+    return { kind: "key", did: signerDid, privateKeyPem, source: "key-file" };
   }
   if (did)
     throw new UsageError("ARGUMENT_CONFLICT", "--did goes with --key; select an identity with --identity");
   if (ctx.config.identity) {
     const material = await resolveIdentityMaterial(ctx.config.identity, ctx.config);
-    return { did: material.did, privateKeyPem: material.privateKeyPem, source: material.source };
+    return { kind: "key", did: material.did, privateKeyPem: material.privateKeyPem, source: material.source };
   }
   const scan = await scanIdentityCandidates(ctx.config);
   if (scan.candidates.length === 1) {
     const material = scan.candidates[0].material;
-    return { did: material.did, privateKeyPem: material.privateKeyPem, source: material.source };
+    return { kind: "key", did: material.did, privateKeyPem: material.privateKeyPem, source: material.source };
   }
   if (scan.candidates.length > 1) {
     throw new UsageError(
@@ -5994,11 +6006,32 @@ async function signingKey(ctx, input) {
       `several identities can sign (${scan.candidates.map((candidate) => candidate.material.did).join(", ")}): select one with --identity`
     );
   }
+  if (ctx.config.sessionToken && (ctx.connect || ctx.session))
+    return { kind: "agent", source: "agent" };
   throw new ToolError(
     "IDENTITY_NOT_FOUND",
-    "no identity with a private key is available to sign with: give one with --identity, or a key with --key and --did (a key that only lives in a wallet app cannot sign here)",
+    "no identity with a private key is available to sign with: give one with --identity, or a key with --key and --did (a key that only lives in a wallet app cannot sign here); an Agent signs with --as-agent",
     EXIT_AUTH
   );
+}
+const AGENT_SIGN_METHOD = "agent.sign_app_doc";
+const AGENT_SIGN_TIMEOUT_MS = 3e4;
+async function signAsAgent(ctx, appDoc) {
+  const remote = ctx.connect ? await ctx.connect() : { clients: ctx.clients };
+  const answer = await remote.clients.call(
+    "control-panel",
+    AGENT_SIGN_METHOD,
+    { app_doc: appDoc },
+    { traceId: ctx.traceId, timeoutMs: AGENT_SIGN_TIMEOUT_MS, signal: ctx.signal }
+  );
+  const field = (name) => {
+    const value = answer?.[name];
+    if (typeof value !== "string" || value.length === 0) {
+      throw new ToolError("INVALID_RESPONSE", `${AGENT_SIGN_METHOD} answered without ${name}`, EXIT_UNAVAILABLE);
+    }
+    return value;
+  };
+  return { jwt: field("jwt"), did: field("signer_did"), publicKey: field("public_key") };
 }
 async function cleanCommand(ctx, input) {
   const metaInput = optionalInputString(input, "meta_dir") ?? "./dapp_meta";
@@ -8127,10 +8160,49 @@ async function callControl(ctx, method, params) {
     throw normalizeAppServiceError(error);
   }
 }
+function handOverText(owner) {
+  return `This needs ${owner}'s password, and an Agent does not have it: hand the install over to ${owner} — say which package and why — and ask them to install it in the installer dialog (open the .pikg in Files) or with \`buckyos app install\` on their own command line. Do not retry it yourself.`;
+}
+function signOrHandOverText(owner) {
+  return `Nobody this Zone knows signed this package, so an Agent installing it counts it as coming from outside. If you built it, sign it with your own key (\`buckyos pikg sign <pikg> --as-agent\`) and install the signed file. If you did not build it, do not sign it: ${handOverText(owner)}`;
+}
+function countedAsOutside(trust, text2 = "") {
+  return trust.counted_as_outside === true || text2.includes("buckyos pikg sign");
+}
+function installRefusal$1(message2) {
+  const at = message2.indexOf("[install:");
+  if (at < 0)
+    return void 0;
+  const text2 = message2.slice(at);
+  const reason = /^\[install:([a-z_]+)\]/.exec(text2)?.[1];
+  switch (reason) {
+    case "password_required": {
+      const owner = /ask (\S+) to confirm/.exec(text2)?.[1] ?? "your owner";
+      return new ToolError(
+        "PASSWORD_REQUIRED",
+        `${text2}
+${countedAsOutside({}, text2) ? signOrHandOverText(owner) : handOverText(owner)}`,
+        EXIT_PERMISSION,
+        false,
+        { reason }
+      );
+    }
+    case "sudo_required":
+      return new ToolError("SUDO_REQUIRED", text2, EXIT_PERMISSION, false, { reason });
+    case "admin_required":
+    case "session_not_allowed":
+      return new ToolError("PERMISSION_DENIED", text2, EXIT_PERMISSION, false, { reason });
+    default:
+      return void 0;
+  }
+}
 function normalizeAppServiceError(error) {
   if (error instanceof ToolError)
     return error;
   const message2 = errorMessage(error);
+  const refusal = installRefusal$1(message2);
+  if (refusal)
+    return refusal;
   const structured = parseEmbeddedJson(message2);
   if (structured && typeof structured.code === "string") {
     const rawDetails = isObject(structured.details) ? structured.details : structured;
@@ -8222,8 +8294,21 @@ function assertNotBlocked(inspection) {
   if (blockers.includes("admin_required")) {
     throw new ToolError(
       "ADMIN_REQUIRED",
-      "only a Zone administrator installs packages",
+      "only a Zone administrator, or an administrator's Agent, installs packages",
       EXIT_PERMISSION
+    );
+  }
+  if (blockers.includes("password_required")) {
+    const actor = isObject(inspection.summary.actor) ? inspection.summary.actor : {};
+    const trust = isObject(inspection.summary.trust) ? inspection.summary.trust : {};
+    const owner = typeof actor.owner_user_id === "string" ? actor.owner_user_id : "your owner";
+    throw new ToolError(
+      "PASSWORD_REQUIRED",
+      `[install:password_required] this package is high risk (${String(trust.content_class ?? "unknown content")}, ${String(trust.security_level ?? "unknown signature")}), so it needs ${owner}'s password.
+${countedAsOutside(trust) ? signOrHandOverText(owner) : handOverText(owner)}`,
+      EXIT_PERMISSION,
+      false,
+      { reason: "password_required", actor, trust }
     );
   }
   if (rejection) {
@@ -8287,7 +8372,9 @@ function confirmationSummary(inspection) {
     version_decision: landing.version_decision ?? null,
     security_level: trust.security_level ?? null,
     signer: signer?.signer_did ?? null,
+    trusted_by: trust.trusted_by ?? null,
     risk_level: trust.risk_level ?? null,
+    counted_as_outside: trust.counted_as_outside === true,
     risk_items: trust.risk_items ?? [],
     high_risk_params: Object.keys(highRisk).length > 0 ? highRisk : null,
     standards: summary2.standards ?? [],
@@ -10102,7 +10189,7 @@ function createSkillModule(dependencies = {}) {
       command$1({
         verb: "install",
         summary: "Install skills into an Agent: plan, confirm, install",
-        description: "The source is a skill PIKG (local file or HTTP(S) URL, app_type agent_skills, at most 64 MiB), a directory laid out like its agent_skills sub package (cmd_skills/, plan_skills/, goal_skills/; the package is named after the directory), or --draft <slug> for a draft in the AgentRoot. A PIKG is checked here, put into the Zone through the Control Panel (apps.staging.finalize) and read by the Agent itself, which checks it again and assesses its security and risk level; its identity is its AppId, the same version with other content and a lower version are refused, and a newer version removes the skills it no longer has. Installing a PIKG needs a Zone administrator who owns the Agent; a directory or a draft needs the owner. A skill is text only: a package with tools/ (commands, install scripts) or a file that is not UTF-8 text is refused; commands come from the standard layer or from extension packages (buckyos ext-tools) and a manual only names them in `commands`. The Agent plans the installation first (nothing is written): the plan, its levels and risk findings are shown and must be confirmed; --yes accepts every risk level. Installing is checking and copying: nothing runs. Sessions created before keep their frozen manuals.",
+        description: "The source is a skill PIKG (local file or HTTP(S) URL, app_type agent_skills, at most 64 MiB), a directory laid out like its agent_skills sub package (cmd_skills/, plan_skills/, goal_skills/; the package is named after the directory), or --draft <slug> for a draft in the AgentRoot. A PIKG is checked here, put into the Zone through the Control Panel (apps.staging.finalize) and read by the Agent itself, which checks it again and assesses its security and risk level (a URL is a link source); its identity is its AppId, the same version with other content and a lower version are refused, and a newer version removes the skills it no longer has. A PIKG goes onto an Agent whose owner is a Zone administrator: the owner installs it, or a read-write Agent of the owner does, on itself or on another Agent of the same owner, when the risk level of the package is not high. A high one, a directory and a draft are for the owner: run by an Agent, the command stops with PASSWORD_REQUIRED and the command for the owner to run; a read-only Agent installs nothing (PERMISSION_DENIED). A skill is text only: a package with tools/ (commands, install scripts) or a file that is not UTF-8 text is refused; commands come from the standard layer or from extension packages (buckyos ext-tools) and a manual only names them in `commands`. The Agent plans the installation first (nothing is written): the plan, its levels and risk findings are shown and must be confirmed; --yes accepts every risk level. Installing is checking and copying: nothing runs. Sessions created before keep their frozen manuals.",
         positionals: [{ name: "source", description: "Skill .pikg file, skill directory, or HTTP(S) URL", required: false }],
         options: [
           AGENT_OPTION$1,
@@ -10130,7 +10217,7 @@ function createSkillModule(dependencies = {}) {
       command$1({
         verb: "remove",
         summary: "Remove an installed skill from an Agent",
-        description: "Only installed and imported skills can be removed. Without --kind the kind is looked up by name.",
+        description: "Only installed and imported skills can be removed. Without --kind the kind is looked up by name. An Agent removes only skills a skill PIKG installed whose recorded risk level is not high; anything else stops with PASSWORD_REQUIRED and the command for the owner to run.",
         positionals: [{ name: "name", description: "Skill name" }],
         options: [AGENT_OPTION$1, KIND_OPTION],
         level: "destructive",
@@ -10142,14 +10229,15 @@ function createSkillModule(dependencies = {}) {
           const name = requiredInputString(input, "name");
           const kind = await kindOf(ctx, agentId, name, input);
           await confirm$2(ctx, "skill remove", `Remove ${kind} skill ${name} from ${agentId}?`);
-          const removed = await callService(ctx, agentId, "skills.remove", { kind, name });
+          const ownerCommand = `buckyos skill remove ${name} --kind ${kind} --agent ${agentId}`;
+          const removed = await callPackageMethod(ctx, agentId, "skills.remove", { kind, name }, ownerCommand);
           return { agent_id: agentId, removed: expectObject(removed, "skills.remove") };
         }
       }),
       command$1({
         verb: "uninstall",
         summary: "Remove every skill a package installed into an Agent",
-        description: "The package is named by its AppId (install.pikg.app_id in skill list --json); a directory or draft install by its package name. A skill of the Agent package one of them had replaced comes back.",
+        description: "The package is named by its AppId (install.pikg.app_id in skill list --json); a directory or draft install by its package name. A skill of the Agent package one of them had replaced comes back. An Agent uninstalls a skill PIKG whose recorded risk level is not high; anything else stops with PASSWORD_REQUIRED and the command for the owner to run.",
         positionals: [{ name: "app_id", description: "AppId of the skill package" }],
         level: "destructive",
         properties: { app_id: NAME_PROPERTY },
@@ -10159,7 +10247,8 @@ function createSkillModule(dependencies = {}) {
           const agentId = agentIdFrom(input);
           const appId = requiredInputString(input, "app_id");
           await confirm$2(ctx, "skill uninstall", `Remove every skill of ${appId} from ${agentId}?`);
-          const removed = expectObject(await callService(ctx, agentId, "skills.remove", { app_id: appId }), "skills.remove");
+          const ownerCommand = `buckyos skill uninstall ${appId} --agent ${agentId}`;
+          const removed = expectObject(await callPackageMethod(ctx, agentId, "skills.remove", { app_id: appId }, ownerCommand), "skills.remove");
           return { agent_id: agentId, ...removed };
         }
       }),
@@ -10394,6 +10483,27 @@ async function uiChange(ctx, input, add) {
   const ui = expectObject(await callService(ctx, agentId, "skills.ui_set", { names }), "skills.ui_set");
   return { agent_id: agentId, changed: true, ...ui };
 }
+const INSTALL_REFUSALS = {
+  password_required: "PASSWORD_REQUIRED",
+  session_not_allowed: "PERMISSION_DENIED",
+  admin_required: "PERMISSION_DENIED"
+};
+function installRefusal(reason, message2, ownerCommand, details = {}) {
+  const text2 = reason === "password_required" ? `${message2}
+Hand it to your owner: tell them what it is and why it needs them, and ask them to confirm it with their password (in Files or on the Agent's Skills page, or by running \`${ownerCommand}\` signed in as themselves). Do not look for another way to do it.` : message2;
+  return new ToolError(INSTALL_REFUSALS[reason] ?? "PERMISSION_DENIED", text2, EXIT_PERMISSION, false, { reason, owner_command: ownerCommand, ...details });
+}
+async function callPackageMethod(ctx, agentId, method, params, ownerCommand) {
+  try {
+    return await callService(ctx, agentId, method, params);
+  } catch (error) {
+    const message2 = error instanceof Error ? error.message : String(error);
+    const refused = /\[install:([a-z_]+)\][^"]*/.exec(message2);
+    if (refused && refused[1] in INSTALL_REFUSALS)
+      throw installRefusal(refused[1], refused[0], ownerCommand);
+    throw error;
+  }
+}
 async function selfImprove(ctx, input) {
   const agentId = agentIdFrom(input);
   const duty = inputString(input, "duty");
@@ -10421,14 +10531,20 @@ async function installCommand(ctx, input, dependencies) {
   const source = await skillSource(ctx, input, dependencies);
   const runtimeId = inputString(input, "runtime_id");
   const runtime = runtimeId ? { runtime_id: runtimeId } : {};
+  const draft = inputString(input, "draft");
+  const shown = source.summary.url ?? source.summary.path ?? inputString(input, "source");
+  const ownerCommand = draft ? `buckyos skill install --draft ${draft} --agent ${agentId}` : `buckyos skill install ${shown} --agent ${agentId}`;
   const plan = expectObject(
-    await callService(ctx, agentId, "skills.install_plan", { ...source.params, ...runtime }),
+    await callPackageMethod(ctx, agentId, "skills.install_plan", { ...source.params, ...runtime }, ownerCommand),
     "skills.install_plan"
   );
   const planDigest = plan.plan_digest;
   if (typeof planDigest !== "string" || !planDigest)
     invalidResponse("skills.install_plan");
   const blockers = Array.isArray(plan.blockers) ? plan.blockers : [];
+  const refusal = blockers.find((blocker) => String(blocker.code) in INSTALL_REFUSALS);
+  if (refusal)
+    throw installRefusal(String(refusal.code), `[install:${refusal.code}] ${refusal.note}`, ownerCommand, { plan });
   if (blockers.length) {
     throw new ToolError("SKILL_PACKAGE_REFUSED", blockers.map((blocker) => String(blocker.note)).join("; "), 2, false, { plan });
   }
@@ -10446,11 +10562,11 @@ async function installCommand(ctx, input, dependencies) {
     await confirm$2(ctx, "skill install", `Install into ${agentId} (risk: ${riskLevel(plan)})?`);
   }
   const report = expectObject(
-    await callService(ctx, agentId, "skills.install", {
+    await callPackageMethod(ctx, agentId, "skills.install", {
       ...source.params,
       plan_digest: planDigest,
       replace: input.replace === true
-    }),
+    }, ownerCommand),
     "skills.install"
   );
   return { agent_id: agentId, source: source.summary, ...source.extra, plan, ...report };
@@ -10462,6 +10578,13 @@ function riskLevel(plan) {
   const risk = plan.risk && typeof plan.risk === "object" ? plan.risk : {};
   return typeof risk.level === "string" ? risk.level : "unknown";
 }
+function trustedByText(trustedBy) {
+  if (trustedBy.via === "publisher_table") {
+    const origin = trustedBy.origin === "system" ? "added by an administrator" : "built in";
+    return `publisher trust table of this Zone: ${trustedBy.publisher} (${origin}), key ${trustedBy.kid}, trust ${trustedBy.trust} for ${trustedBy.domain}`;
+  }
+  return `${trustedBy.publisher} resolves with authoritative evidence to the signing key`;
+}
 function planText(plan) {
   const lines = [`Install plan: ${plan.package}${plan.version ? ` ${plan.version}` : ""} (${plan.digest})`];
   const pikg2 = plan.pikg && typeof plan.pikg === "object" ? plan.pikg : void 0;
@@ -10469,6 +10592,12 @@ function planText(plan) {
     const trust = pikg2.trust && typeof pikg2.trust === "object" ? pikg2.trust : {};
     const signer = trust.signer && typeof trust.signer === "object" ? trust.signer.signer_did : void 0;
     lines.push(`  AppId ${pikg2.app_id}; security: ${trust.security_level}${signer ? ` (signed by ${signer})` : ""}; risk: ${trust.risk_level}`);
+    const trustedBy = trust.trusted_by && typeof trust.trusted_by === "object" ? trust.trusted_by : void 0;
+    if (trustedBy)
+      lines.push(`  Trusted because: ${trustedByText(trustedBy)}`);
+    if (trust.counted_as_outside === true) {
+      lines.push("  Risk counted as from outside: an Agent installs it and nobody this Zone knows signed it (an Agent signs what it built: buckyos pikg sign <pikg> --as-agent)");
+    }
     const landing = plan.landing && typeof plan.landing === "object" ? plan.landing : {};
     const installed = landing.installed && typeof landing.installed === "object" ? landing.installed : void 0;
     if (installed)
@@ -10541,18 +10670,18 @@ async function skillSource(ctx, input, dependencies) {
     );
   }
   if (classified.kind === "pikg")
-    return await pikgSource(ctx, classified.path, { kind: "pikg", path: classified.path }, dependencies);
+    return await pikgSource(ctx, classified.path, { kind: "pikg", path: classified.path }, dependencies, { kind: "cli" });
   await host2.mkdir(ctx.configStore.root, { recursive: true, mode: 448 });
   const temporary = await host2.makeTempDir({ dir: ctx.configStore.root, prefix: ".skill-pikg-" });
   try {
     const snapshot = await downloadPikg(classified.url, host2.path.join(temporary, "source.pikg"), dependencies.download, ctx.signal);
-    return await pikgSource(ctx, snapshot.path, { kind: "url", url: snapshot.display }, dependencies);
+    return await pikgSource(ctx, snapshot.path, { kind: "url", url: snapshot.display }, dependencies, { kind: "link", note: snapshot.display });
   } finally {
     await host2.remove(temporary, { recursive: true }).catch(() => {
     });
   }
 }
-async function pikgSource(ctx, path, summary2, dependencies) {
+async function pikgSource(ctx, path, summary2, dependencies, origin) {
   const inspection = await inspectPikg(path);
   if (inspection.app.app_type !== SKILLS_SUB_PKG) {
     throw new UsageError(
@@ -10570,7 +10699,7 @@ async function pikgSource(ctx, path, summary2, dependencies) {
   const pikg2 = { content_obj_id: staged.content_obj_id, pikg_digest: staged.pikg_digest };
   return {
     summary: summary2,
-    params: { pikg: pikg2, source: { kind: "cli" } },
+    params: { pikg: pikg2, source: origin },
     extra: { pikg_digest: inspection.pikg_digest, content_obj_id: staged.content_obj_id }
   };
 }
@@ -11569,7 +11698,8 @@ const AGENT_ERRORS = [
   ["agent_busy", "AGENT_BUSY"],
   ["[install:admin_required]", "PERMISSION_DENIED"],
   ["[install:session_not_allowed]", "PERMISSION_DENIED"],
-  ["[install:sudo_required]", "SUDO_REQUIRED"]
+  ["[install:sudo_required]", "SUDO_REQUIRED"],
+  ["[install:password_required]", "PASSWORD_REQUIRED"]
 ];
 async function callAgent(ctx, method, params) {
   try {
@@ -11585,7 +11715,7 @@ async function callAgent(ctx, method, params) {
         throw new ToolError(
           code,
           message2.slice(at),
-          code === "PERMISSION_DENIED" || code === "SUDO_REQUIRED" ? EXIT_PERMISSION : void 0
+          code === "PERMISSION_DENIED" || code === "SUDO_REQUIRED" || code === "PASSWORD_REQUIRED" ? EXIT_PERMISSION : void 0
         );
       }
     }
@@ -13247,12 +13377,16 @@ function operation(verb, extra, required) {
 }
 const OBJECT_OUTPUT$2 = { type: "object", additionalProperties: true };
 const ID = { type: "string", minLength: 1 };
-function call$1(ctx, method, params) {
-  return ctx.clients.call("control-panel", method, params, {
-    traceId: ctx.traceId,
-    signal: ctx.signal,
-    timeoutMs: Math.max(1, (ctx.deadline ?? Date.now() + 6e4) - Date.now())
-  });
+async function call$1(ctx, method, params) {
+  try {
+    return await ctx.clients.call("control-panel", method, params, {
+      traceId: ctx.traceId,
+      signal: ctx.signal,
+      timeoutMs: Math.max(1, (ctx.deadline ?? Date.now() + 6e4) - Date.now())
+    });
+  } catch (error) {
+    throw installRefusal$1(error instanceof Error ? error.message : String(error)) ?? error;
+  }
 }
 function requestOf(input, enabled) {
   const id = typeof input.id === "string" ? input.id : "";
@@ -15526,7 +15660,7 @@ function packageOptions(nameDefault) {
     { name: "name", property: "name", description: `Package name (default: ${nameDefault})`, type: "string" },
     { name: "version", property: "version", description: "Package version (default 0.1.0)", type: "string" },
     { name: "owner", property: "owner", description: "Owner DID of the package (default did:bns:<you>)", type: "string" },
-    { name: "pikg", property: "pikg", description: "Also pack the bundle as an aiws PIKG (an administrator installs it: `library install`, or the system installer)", type: "boolean" },
+    { name: "pikg", property: "pikg", description: "Also pack the bundle as an aiws PIKG (installed with `library install` by an administrator or an administrator’s Agent, or with the system installer)", type: "boolean" },
     { name: "install", property: "install", description: "Also save it straight into your AI Workspace library (an Agent: its owner's); no package file involved", type: "boolean" }
   ];
 }
@@ -15572,7 +15706,7 @@ const controlSummary = (controls) => controls.map((c) => ({ ident: c.ident, kind
 const extExportCommand = {
   verb: "ext-export",
   summary: "Export Workspace controls as a bundle in a local folder; optionally save them into your library, or pack them as an aiws PIKG",
-  description: "Writes <out>/aiws/ (aiws-manifest.json + controls/<dir>/). --migrations puts each control's migrations from older versions into the manifest. --install also saves the controls straight into your library (ext.install from the Workspace; an Agent: its owner's); --pikg runs pikg init/build/pack in <out> (kind aiws-controls): a package file a Zone administrator installs (`library install`, or the system installer).",
+  description: "Writes <out>/aiws/ (aiws-manifest.json + controls/<dir>/). --migrations puts each control's migrations from older versions into the manifest. --install also saves the controls straight into your library (ext.install from the Workspace; an Agent: its owner's); --pikg runs pikg init/build/pack in <out> (kind aiws-controls): a package file an administrator, or an administrator’s Agent below high risk, installs (`library install`, or the system installer).",
   positionals: [{ name: "defs", description: "Definition (or instance) ids, comma-separated", required: true }],
   options: [
     WORKSPACE_OPTION,
@@ -15632,28 +15766,50 @@ const extUpgradeCommand = {
     });
   }
 };
+const PACKAGE_SOURCES = ["zone_file", "upload", "message", "link", "cli", "shelf"];
+async function packageAction(ctx, method, params, handOver) {
+  try {
+    return await aiws(ctx, method, params);
+  } catch (error) {
+    if (!(error instanceof ToolError))
+      throw error;
+    const at = error.message.indexOf("[install:");
+    if (at < 0)
+      throw error;
+    const reason = /^\[install:([a-z_]+)\]/.exec(error.message.slice(at))?.[1];
+    const data = error.details.data ?? {};
+    const owner = typeof data.owner === "string" ? data.owner : "your owner";
+    if (reason === "password_required")
+      throw new ToolError("PASSWORD_REQUIRED", `${error.message.slice(at)} — ${handOver(owner)}`, EXIT_PERMISSION, false, error.details);
+    throw new ToolError("PERMISSION_DENIED", error.message.slice(at), EXIT_PERMISSION, false, error.details);
+  }
+}
 const libraryCommand = {
   verb: "library",
-  summary: "Your AI Workspace control library: `list` (each package with its version, origin, security and risk level, each control with the identities it depends on, `deps`, and the package’s templates with their category), `install <file.pikg>` (an aiws package; a Zone administrator only), `remove <pkg_id>`, `bundle <pkg_id> --out <file.json>` (the controls with their bytes, for `ext-import --bundle` in another Zone)",
-  description: "An Agent has no library of its own: it uses its owner's (`owner` in the `list` answer), as the Workspaces it creates are its owner's — the owner's packages and templates are there for it, and the packages the product preinstalls (origin `system`, e.g. `paper.buckyos.bns.did`) are in every user's library. Installing a package file is a Zone administrator's, from this command line or the system installer dialog (an Agent never installs one); versions follow the semantic version: the same version with other content and a lower version are refused (LIBRARY_PACKAGE_INVALID with data.version_rejection), a higher one is `upgraded`. A read-only Agent only lists.",
+  summary: "Your AI Workspace control library: `list` (each package with its version, origin, security and risk level, who approved it and the Agent that acted, each control with the identities it depends on, `deps`, and the package’s templates with their category), `install <file.pikg>` (an aiws package: a Zone administrator, or an administrator’s Agent below high risk), `remove <pkg_id>`, `bundle <pkg_id> --out <file.json>` (the controls with their bytes, for `ext-import --bundle` in another Zone)",
+  description: "An Agent has no library of its own: it uses its owner's (`owner` in the `list` answer), as the Workspaces it creates are its owner's — the owner's packages and templates are there for it, and the packages the product preinstalls (origin `system`, e.g. `paper.buckyos.bns.did`) are in every user's library. Installing a package file is a Zone administrator's, from this command line or the system installer dialog — and a read-write Agent of an administrator installs one into its owner's library when the package is not high risk (`approved_by` the owner, `acting_agent` the Agent). Say where the file came from with --source (a message or a link makes an unsigned package with HTML controls high risk). A high-risk package fails with PASSWORD_REQUIRED and installs nothing: hand it to the owner, who confirms with their password. An Agent removes a package file only when it was recorded below high risk; entries saved from a Workspace are anyone's who may change the library. Versions follow the semantic version: the same version with other content and a lower version are refused (LIBRARY_PACKAGE_INVALID with data.version_rejection), a higher one is `upgraded`. A read-only Agent only lists.",
   positionals: [{ name: "action", description: "list | install | remove | bundle", required: true }, { name: "target", description: "install: local .pikg path; remove, bundle: package id", required: false }],
   options: [
     { name: "out", property: "out", description: "bundle: the JSON file to write", type: "string" },
-    { name: "idents", property: "idents", description: "bundle: only these controls (and what they build on), comma-separated identities", type: "string" }
+    { name: "idents", property: "idents", description: "bundle: only these controls (and what they build on), comma-separated identities", type: "string" },
+    { name: "source", property: "source", description: `install: where the file came from (${PACKAGE_SOURCES.join(" | ")}; default cli)`, type: "string" },
+    { name: "referrer", property: "referrer", description: "install: who passed the file on (their DID), with --source message or link", type: "string" }
   ],
-  inputSchema: { type: "object", properties: { action: { type: "string", enum: ["list", "install", "remove", "bundle"] }, target: { type: "string" }, out: { type: "string" }, idents: { type: "string" } }, required: ["action"], additionalProperties: false },
+  inputSchema: { type: "object", properties: { action: { type: "string", enum: ["list", "install", "remove", "bundle"] }, target: { type: "string" }, out: { type: "string" }, idents: { type: "string" }, source: { type: "string", enum: PACKAGE_SOURCES }, referrer: { type: "string" } }, required: ["action"], additionalProperties: false },
   outputSchema: OBJECT_OUTPUT,
   resultSchemaVersion: 1,
   access: { mode: "fixed", level: "write" },
   asyncMode: "sync",
   requiresSession: true,
-  examples: ["buckyos aiws library list", "buckyos aiws library install ./kpi-pack-0.1.0.pikg", "buckyos aiws library remove kpi-pack.alice.bns.did", "buckyos aiws library bundle kpi-pack.alice.bns.did --out ./kpi-pack.bundle.json"],
+  examples: ["buckyos aiws library list", "buckyos aiws library install ./kpi-pack-0.1.0.pikg", "buckyos aiws library install ./clock-1.0.0.pikg --source message --referrer did:bns:carol", "buckyos aiws library remove kpi-pack.alice.bns.did", "buckyos aiws library bundle kpi-pack.alice.bns.did --out ./kpi-pack.bundle.json"],
   handler: async (ctx, input) => {
     const action = requiredInputString(input, "action");
     if (action === "list")
       return aiws(ctx, "ext.list_library", {});
-    if (action === "remove")
-      return aiws(ctx, "ext.uninstall", { pkg_id: requiredInputString(input, "target") });
+    if (action === "remove") {
+      const pkg_id = requiredInputString(input, "target");
+      return packageAction(ctx, "ext.uninstall", { pkg_id }, (owner) => `nothing was removed. Ask ${owner} to remove ${pkg_id} themselves (AI Workspace › Extensions, or \`buckyos aiws library remove ${pkg_id}\` on their own command line).`);
+    }
     if (action === "bundle") {
       const host2 = getHost();
       const out = host2.path.resolve(ctx.cwd, requiredInputString(input, "out"));
@@ -15667,7 +15823,17 @@ const libraryCommand = {
     if (action !== "install")
       throw new UsageError("AIWS_USAGE", "library: list, install <file.pikg>, remove <pkg_id> or bundle <pkg_id> --out <file.json>");
     const path = getHost().path.resolve(ctx.cwd, requiredInputString(input, "target"));
-    return aiws(ctx, "ext.install", { pikg: await uploadPackage(ctx, path), mode: "dev" });
+    const kind = inputString(input, "source");
+    const referrer = inputString(input, "referrer");
+    if (referrer && !kind)
+      throw new UsageError("AIWS_USAGE", "--referrer goes with --source (message or link)");
+    const source = kind ? { source: { kind, ...referrer ? { referrer } : {} } } : {};
+    return packageAction(
+      ctx,
+      "ext.install",
+      { pikg: await uploadPackage(ctx, path), mode: "dev", ...source },
+      (owner) => `nothing was installed; do not retry. Hand the package to ${owner}: put ${getHost().path.basename(path)} where they can open it (their Zone files) and ask them to install it — the system installer asks for their password — or to run \`buckyos app install <file>\` on their own command line.`
+    );
   }
 };
 async function relayBundle(ctx, ws, controls, opts) {
@@ -16204,7 +16370,8 @@ class BuckyOSToolApplication {
         confirmed: config.yes,
         config,
         configStore: store,
-        session: session?.authentication
+        session: session?.authentication,
+        connect: session ? void 0 : () => this.#connectLocal(config)
       };
       const data = await command2.handler(context, input);
       try {
@@ -16257,6 +16424,11 @@ class BuckyOSToolApplication {
       cwd: this.#cwd,
       homeDir: this.#homeDir
     });
+  }
+  async #connectLocal(config) {
+    const session = await this.#createSession(config);
+    const authenticated = await session.authentication.ensureValid();
+    return { clients: session.clients, principal: authenticated.principal, connection: session.connection };
   }
   async #createSession(config) {
     await this.#approveImplicitDeviceIdentity(config);

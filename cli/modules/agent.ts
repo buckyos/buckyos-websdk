@@ -409,6 +409,7 @@ const AGENT_ERRORS: Array<[string, string]> = [
   ['[install:admin_required]', 'PERMISSION_DENIED'],
   ['[install:session_not_allowed]', 'PERMISSION_DENIED'],
   ['[install:sudo_required]', 'SUDO_REQUIRED'],
+  ['[install:password_required]', 'PASSWORD_REQUIRED'],
 ]
 
 async function callAgent(
@@ -429,7 +430,9 @@ async function callAgent(
         throw new ToolError(
           code,
           message.slice(at),
-          code === 'PERMISSION_DENIED' || code === 'SUDO_REQUIRED' ? EXIT_PERMISSION : undefined,
+          code === 'PERMISSION_DENIED' || code === 'SUDO_REQUIRED' || code === 'PASSWORD_REQUIRED'
+            ? EXIT_PERMISSION
+            : undefined,
         )
       }
     }

@@ -7,7 +7,7 @@ import { createMockCommandContext } from '../core/context.ts'
 import { CommandRegistry } from '../core/registry.ts'
 import type { RpcCallOptions, ServiceClientRegistry } from '../core/runtime.ts'
 import { validateAppDocShape } from '../modules/pikg_protocol.ts'
-import { createSkillModule, type SkillModuleDependencies } from '../modules/skill.ts'
+import { createSkillModule, type SkillModuleDependencies, trustedByText } from '../modules/skill.ts'
 import { getHost, HostError, installHost, resetHostForTest } from '../runtime/host.ts'
 import { commandsInManual, lintSkillPackage, skillContentDigest, type SkillPackageFile } from '../modules/skill_lint.ts'
 import { assert, assertEquals, assertRejects, testConfig } from './test_helpers.ts'
@@ -233,6 +233,7 @@ Deno.test('skill install checks a PIKG, stages it and hands the Agent a referenc
     )
     assertEquals(calls.map((call) => call.method), ['skills.install_plan', 'skills.install'])
     assertEquals(fromUrl.source, { kind: 'url', url: 'https://example.com/pkgs/hello-skills-0.1.0.pikg' })
+    assertEquals(calls[0].params.source, { kind: 'link', note: 'https://example.com/pkgs/hello-skills-0.1.0.pikg' }, 'a URL is a link: part of the risk level')
     assertEquals(fromUrl.pikg_digest, info.pikg_digest)
     assertEquals('runtime_id' in calls[0].params, false)
 
@@ -376,6 +377,73 @@ Deno.test('skill install confirms the plan: --yes takes every risk level, no ter
     assertEquals((invalid as { code: string }).code, 'INVALID_SKILL_PACKAGE')
     assert((invalid as Error).message.includes('`tools/hello/bin/hello`: a skill is text only'), (invalid as Error).message)
     assertEquals(calls.length, 0)
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test('skill install run by an Agent: what it may not install itself is handed to its owner', async () => {
+  const root = await Deno.makeTempDir()
+  try {
+    const { path } = await buildPikg(root, 'hello-skills', 'agent-skills', writeHello)
+    const staged: string[] = []
+    const dependencies = { stage: stagedBy(staged) }
+    const note = 'installing hello-skills.root.bns.did 0.1.0: its risk level is high, so an Agent does not do it on its own. Ask alice to confirm with their password'
+
+    // The plan says so before anything is confirmed or installed.
+    let calls: RecordedCall[] = []
+    let refused: unknown
+    try {
+      await run('install', { source: path, agent_id: AGENT }, installClients(calls, { blockers: [{ code: 'password_required', level: 'error', where: 'hello-skills.root.bns.did', note }] }), { dependencies })
+    } catch (error) {
+      refused = error
+    }
+    const refusal = refused as { code: string; message: string; exitCode: number; details: Record<string, unknown> }
+    assertEquals(refusal.code, 'PASSWORD_REQUIRED')
+    assertEquals(refusal.exitCode, 4)
+    assert(refusal.message.startsWith(`[install:password_required] ${note}`), refusal.message)
+    assert(refusal.message.includes('Hand it to your owner'), refusal.message)
+    assertEquals(refusal.details.owner_command, `buckyos skill install ${path} --agent ${AGENT}`)
+    assertEquals(refusal.details.reason, 'password_required')
+    assert(refusal.details.plan, 'the plan goes with it: what it is and its levels')
+    assertEquals(calls.map((call) => call.method), ['skills.install_plan'])
+
+    // A read-only Agent is told no, without a hand-over.
+    calls = []
+    await assertRejects(
+      () => run('install', { source: path, agent_id: AGENT }, installClients(calls, { blockers: [{ code: 'session_not_allowed', level: 'error', where: 'x', note: 'read-only' }] }), { confirmed: true, dependencies }),
+      'PERMISSION_DENIED',
+    )
+    assertEquals(calls.map((call) => call.method), ['skills.install_plan'])
+
+    // The Agent's refusal of the install itself, as its kRPC error carries it, is the same hand-over.
+    calls = []
+    const wire = (method: string) =>
+      `RPC error: ReasonError: {"kind":"forbidden","message":"forbidden: [install:password_required] ${method}: ${note}","at_ms":1}`
+    const refusing = clientsFor(calls, (method, params) => {
+      if (method === 'skills.install_plan') return planOf(params)
+      throw new Error(wire(method))
+    })
+    refused = undefined
+    try {
+      await run('install', { draft: 'notes', agent_id: AGENT }, refusing, true)
+    } catch (error) {
+      refused = error
+    }
+    assertEquals((refused as { code: string }).code, 'PASSWORD_REQUIRED')
+    assert(!(refused as Error).message.includes('at_ms'), (refused as Error).message)
+    assertEquals((refused as { details: Record<string, unknown> }).details.owner_command, `buckyos skill install --draft notes --agent ${AGENT}`)
+
+    // Removing what the owner has to confirm.
+    calls = []
+    await assertRejects(() => run('uninstall', { app_id: 'hello-skills.root.bns.did', agent_id: AGENT }, refusing, true), 'PASSWORD_REQUIRED')
+    refused = undefined
+    try {
+      await run('remove', { name: 'hello', kind: 'work', agent_id: AGENT }, refusing, true)
+    } catch (error) {
+      refused = error
+    }
+    assertEquals((refused as { details: Record<string, unknown> }).details.owner_command, `buckyos skill remove hello --kind work --agent ${AGENT}`)
   } finally {
     await Deno.remove(root, { recursive: true })
   }
@@ -759,4 +827,12 @@ Deno.test('skill command surface and agent_skills AppDoc shape', async () => {
       pkg_list: { ...skillsDoc.pkg_list, agent: Object.values(appDoc.pkg_list)[0] },
     }), 'INVALID_PACKAGE')
   await assertRejects(() => validateAppDocShape({ ...skillsDoc, name: undefined }))
+})
+
+Deno.test('R4/R7: the plan says why a signature is trusted', () => {
+  assertEquals(
+    trustedByText({ via: 'publisher_table', publisher: 'did:web:buckyos.org', kid: 'did:web:buckyos.org#pkg', origin: 'default', trust: 100, domain: '*' }),
+    'publisher trust table of this Zone: did:web:buckyos.org (built in), key did:web:buckyos.org#pkg, trust 100 for *',
+  )
+  assert(trustedByText({ via: 'resolution', publisher: 'did:web:acme.example' }).includes('authoritative evidence'))
 })

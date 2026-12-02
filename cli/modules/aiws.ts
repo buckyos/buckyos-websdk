@@ -33,7 +33,7 @@ import {
 import { AiccLlmClient, LLMComputeException, providerErrorFromRpc } from 'buckyos/xllm'
 import type { CommandDefinition, CommandModule, JsonSchema, OptionDefinition, PositionalDefinition } from '../core/command.ts'
 import type { CommandContext } from '../core/context.ts'
-import { EXIT_AUTH, ToolError, UsageError } from '../core/errors.ts'
+import { EXIT_AUTH, EXIT_PERMISSION, ToolError, UsageError } from '../core/errors.ts'
 import { callService, expectObject, inputString, requiredInputString, rpcOptions } from '../core/service.ts'
 import { getHost } from '../runtime/host.ts'
 import { createPikgModule } from './pikg.ts'
@@ -1853,7 +1853,7 @@ function packageOptions(nameDefault: string): OptionDefinition[] {
     { name: 'name', property: 'name', description: `Package name (default: ${nameDefault})`, type: 'string' },
     { name: 'version', property: 'version', description: 'Package version (default 0.1.0)', type: 'string' },
     { name: 'owner', property: 'owner', description: 'Owner DID of the package (default did:bns:<you>)', type: 'string' },
-    { name: 'pikg', property: 'pikg', description: 'Also pack the bundle as an aiws PIKG (an administrator installs it: `library install`, or the system installer)', type: 'boolean' },
+    { name: 'pikg', property: 'pikg', description: 'Also pack the bundle as an aiws PIKG (installed with `library install` by an administrator or an administrator’s Agent, or with the system installer)', type: 'boolean' },
     { name: 'install', property: 'install', description: 'Also save it straight into your AI Workspace library (an Agent: its owner\'s); no package file involved', type: 'boolean' },
   ]
 }
@@ -1877,7 +1877,7 @@ async function writeBundle(out: string, files: Map<string, Uint8Array>): Promise
 /** `--install` / `--pikg` of a bundle written into `<out>/aiws/`. `--install` saves what was exported straight into your
  * library (`ext.install { from }`: a Workspace's own controls and templates, no package install — anyone who may own a
  * Workspace; an Agent: its owner's library). `--pikg` runs pikg init (once) / build / pack in `<out>` (kind aiws-controls):
- * a package file, which an administrator installs (`library install`, or the system installer dialog). */
+ * a package file, which an administrator or an administrator's Agent installs (`library install`, or the system installer dialog). */
 async function packBundle(ctx: CommandContext, input: Record<string, unknown>, out: string, defaultName: string, result: Record<string, unknown>, from: Record<string, unknown>): Promise<Record<string, unknown>> {
   const host = getHost()
   const name = inputString(input, 'name') ?? defaultName
@@ -1907,7 +1907,7 @@ const controlSummary = (controls: Record<string, unknown>[]) => controls.map((c)
 const extExportCommand: CommandDefinition = {
   verb: 'ext-export',
   summary: 'Export Workspace controls as a bundle in a local folder; optionally save them into your library, or pack them as an aiws PIKG',
-  description: 'Writes <out>/aiws/ (aiws-manifest.json + controls/<dir>/). --migrations puts each control\'s migrations from older versions into the manifest. --install also saves the controls straight into your library (ext.install from the Workspace; an Agent: its owner\'s); --pikg runs pikg init/build/pack in <out> (kind aiws-controls): a package file a Zone administrator installs (`library install`, or the system installer).',
+  description: 'Writes <out>/aiws/ (aiws-manifest.json + controls/<dir>/). --migrations puts each control\'s migrations from older versions into the manifest. --install also saves the controls straight into your library (ext.install from the Workspace; an Agent: its owner\'s); --pikg runs pikg init/build/pack in <out> (kind aiws-controls): a package file an administrator, or an administrator’s Agent below high risk, installs (`library install`, or the system installer).',
   positionals: [{ name: 'defs', description: 'Definition (or instance) ids, comma-separated', required: true }],
   options: [
     WORKSPACE_OPTION,
@@ -1967,26 +1967,52 @@ const extUpgradeCommand: CommandDefinition = {
   },
 }
 
+/** What the source of a package file may be when the caller names it (`system` is the product's preinstalled ones). */
+const PACKAGE_SOURCES = ['zone_file', 'upload', 'message', 'link', 'cli', 'shelf']
+
+/** A package install or removal refused under rule A (`[install:<reason>] …` in the service's detail), with what to do
+ * next: a high-risk package (`password_required`) is the owner's to confirm with their password, so an Agent hands it
+ * over instead of retrying. */
+async function packageAction(ctx: CommandContext, method: string, params: Record<string, unknown>, handOver: (owner: string) => string): Promise<Record<string, unknown>> {
+  try {
+    return await aiws(ctx, method, params)
+  } catch (error) {
+    if (!(error instanceof ToolError)) throw error
+    const at = error.message.indexOf('[install:')
+    if (at < 0) throw error
+    const reason = /^\[install:([a-z_]+)\]/.exec(error.message.slice(at))?.[1]
+    const data = (error.details.data ?? {}) as Record<string, unknown>
+    const owner = typeof data.owner === 'string' ? data.owner : 'your owner'
+    if (reason === 'password_required') throw new ToolError('PASSWORD_REQUIRED', `${error.message.slice(at)} — ${handOver(owner)}`, EXIT_PERMISSION, false, error.details)
+    throw new ToolError('PERMISSION_DENIED', error.message.slice(at), EXIT_PERMISSION, false, error.details)
+  }
+}
+
 const libraryCommand: CommandDefinition = {
   verb: 'library',
-  summary: 'Your AI Workspace control library: `list` (each package with its version, origin, security and risk level, each control with the identities it depends on, `deps`, and the package’s templates with their category), `install <file.pikg>` (an aiws package; a Zone administrator only), `remove <pkg_id>`, `bundle <pkg_id> --out <file.json>` (the controls with their bytes, for `ext-import --bundle` in another Zone)',
-  description: 'An Agent has no library of its own: it uses its owner\'s (`owner` in the `list` answer), as the Workspaces it creates are its owner\'s — the owner\'s packages and templates are there for it, and the packages the product preinstalls (origin `system`, e.g. `paper.buckyos.bns.did`) are in every user\'s library. Installing a package file is a Zone administrator\'s, from this command line or the system installer dialog (an Agent never installs one); versions follow the semantic version: the same version with other content and a lower version are refused (LIBRARY_PACKAGE_INVALID with data.version_rejection), a higher one is `upgraded`. A read-only Agent only lists.',
+  summary: 'Your AI Workspace control library: `list` (each package with its version, origin, security and risk level, who approved it and the Agent that acted, each control with the identities it depends on, `deps`, and the package’s templates with their category), `install <file.pikg>` (an aiws package: a Zone administrator, or an administrator’s Agent below high risk), `remove <pkg_id>`, `bundle <pkg_id> --out <file.json>` (the controls with their bytes, for `ext-import --bundle` in another Zone)',
+  description: 'An Agent has no library of its own: it uses its owner\'s (`owner` in the `list` answer), as the Workspaces it creates are its owner\'s — the owner\'s packages and templates are there for it, and the packages the product preinstalls (origin `system`, e.g. `paper.buckyos.bns.did`) are in every user\'s library. Installing a package file is a Zone administrator\'s, from this command line or the system installer dialog — and a read-write Agent of an administrator installs one into its owner\'s library when the package is not high risk (`approved_by` the owner, `acting_agent` the Agent). Say where the file came from with --source (a message or a link makes an unsigned package with HTML controls high risk). A high-risk package fails with PASSWORD_REQUIRED and installs nothing: hand it to the owner, who confirms with their password. An Agent removes a package file only when it was recorded below high risk; entries saved from a Workspace are anyone\'s who may change the library. Versions follow the semantic version: the same version with other content and a lower version are refused (LIBRARY_PACKAGE_INVALID with data.version_rejection), a higher one is `upgraded`. A read-only Agent only lists.',
   positionals: [{ name: 'action', description: 'list | install | remove | bundle', required: true }, { name: 'target', description: 'install: local .pikg path; remove, bundle: package id', required: false }],
   options: [
     { name: 'out', property: 'out', description: 'bundle: the JSON file to write', type: 'string' },
     { name: 'idents', property: 'idents', description: 'bundle: only these controls (and what they build on), comma-separated identities', type: 'string' },
+    { name: 'source', property: 'source', description: `install: where the file came from (${PACKAGE_SOURCES.join(' | ')}; default cli)`, type: 'string' },
+    { name: 'referrer', property: 'referrer', description: 'install: who passed the file on (their DID), with --source message or link', type: 'string' },
   ],
-  inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'install', 'remove', 'bundle'] }, target: { type: 'string' }, out: { type: 'string' }, idents: { type: 'string' } }, required: ['action'], additionalProperties: false },
+  inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'install', 'remove', 'bundle'] }, target: { type: 'string' }, out: { type: 'string' }, idents: { type: 'string' }, source: { type: 'string', enum: PACKAGE_SOURCES }, referrer: { type: 'string' } }, required: ['action'], additionalProperties: false },
   outputSchema: OBJECT_OUTPUT,
   resultSchemaVersion: 1,
   access: { mode: 'fixed', level: 'write' },
   asyncMode: 'sync',
   requiresSession: true,
-  examples: ['buckyos aiws library list', 'buckyos aiws library install ./kpi-pack-0.1.0.pikg', 'buckyos aiws library remove kpi-pack.alice.bns.did', 'buckyos aiws library bundle kpi-pack.alice.bns.did --out ./kpi-pack.bundle.json'],
+  examples: ['buckyos aiws library list', 'buckyos aiws library install ./kpi-pack-0.1.0.pikg', 'buckyos aiws library install ./clock-1.0.0.pikg --source message --referrer did:bns:carol', 'buckyos aiws library remove kpi-pack.alice.bns.did', 'buckyos aiws library bundle kpi-pack.alice.bns.did --out ./kpi-pack.bundle.json'],
   handler: async (ctx, input) => {
     const action = requiredInputString(input, 'action')
     if (action === 'list') return aiws(ctx, 'ext.list_library', {})
-    if (action === 'remove') return aiws(ctx, 'ext.uninstall', { pkg_id: requiredInputString(input, 'target') })
+    if (action === 'remove') {
+      const pkg_id = requiredInputString(input, 'target')
+      return packageAction(ctx, 'ext.uninstall', { pkg_id }, (owner) => `nothing was removed. Ask ${owner} to remove ${pkg_id} themselves (AI Workspace › Extensions, or \`buckyos aiws library remove ${pkg_id}\` on their own command line).`)
+    }
     if (action === 'bundle') {
       const host = getHost()
       const out = host.path.resolve(ctx.cwd, requiredInputString(input, 'out'))
@@ -1998,7 +2024,12 @@ const libraryCommand: CommandDefinition = {
     }
     if (action !== 'install') throw new UsageError('AIWS_USAGE', 'library: list, install <file.pikg>, remove <pkg_id> or bundle <pkg_id> --out <file.json>')
     const path = getHost().path.resolve(ctx.cwd, requiredInputString(input, 'target'))
-    return aiws(ctx, 'ext.install', { pikg: await uploadPackage(ctx, path), mode: 'dev' })
+    const kind = inputString(input, 'source')
+    const referrer = inputString(input, 'referrer')
+    if (referrer && !kind) throw new UsageError('AIWS_USAGE', '--referrer goes with --source (message or link)')
+    const source = kind ? { source: { kind, ...(referrer ? { referrer } : {}) } } : {}
+    return packageAction(ctx, 'ext.install', { pikg: await uploadPackage(ctx, path), mode: 'dev', ...source },
+      (owner) => `nothing was installed; do not retry. Hand the package to ${owner}: put ${getHost().path.basename(path)} where they can open it (their Zone files) and ask them to install it — the system installer asks for their password — or to run \`buckyos app install <file>\` on their own command line.`)
   },
 }
 

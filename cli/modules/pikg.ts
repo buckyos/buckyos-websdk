@@ -386,12 +386,17 @@ export function createPikgModule(dependencies: PikgModuleDependencies = {}): Com
         verb: 'sign',
         summary: 'Sign the App Document of a local PIKG (APPDOC.jwt)',
         description:
-          'Checks the package, signs its App Document with the private key of the selected identity (or --key with --did) and writes APPDOC.jwt next to APPDOC.json. The AppDoc Object ID stays; the pikg digest changes.',
+          'Checks the package, signs its App Document with the private key of the selected identity (or --key with --did) and writes APPDOC.jwt next to APPDOC.json. The AppDoc Object ID stays; the pikg digest changes. Inside an Agent (--as-agent, or when no identity is found and the environment carries a session) the Zone signs it with the calling Agent\'s own key: the package is then self-signed for this Zone, and an Agent installs it without its owner\'s password unless it carries code that runs on a node from a stranger.',
         positionals: [{ name: 'pikg_path', description: 'Local .pikg file' }],
         options: [
           { name: 'out', description: 'Write the signed package here instead of replacing the input', type: 'string' },
           { name: 'key', description: 'Ed25519 private key (PKCS#8 PEM) to sign with instead of an identity', type: 'string' },
           { name: 'did', description: 'Signer DID for --key', type: 'string' },
+          {
+            name: 'as-agent',
+            description: 'Sign as the calling Agent: the Zone signs with the Agent\'s key (a read-write Agent\'s session; the key never leaves the Zone)',
+            type: 'boolean',
+          },
         ],
         inputSchema: {
           type: 'object',
@@ -400,6 +405,7 @@ export function createPikgModule(dependencies: PikgModuleDependencies = {}): Com
             out: { type: 'string', minLength: 1 },
             key: { type: 'string', minLength: 1 },
             did: { type: 'string', minLength: 1 },
+            as_agent: { type: 'boolean' },
           },
           required: ['pikg_path'],
           additionalProperties: false,
@@ -410,11 +416,12 @@ export function createPikgModule(dependencies: PikgModuleDependencies = {}): Com
         asyncMode: 'sync',
         requiresSession: false,
         execution: 'local',
-        networkAccess: false,
+        networkAccess: true,
         examples: [
           'buckyos pikg sign ./dapp_dist/demo-0.1.0.pikg',
           'buckyos --identity did:bns:alice pikg sign ./demo-0.1.0.pikg --out ./demo-0.1.0.signed.pikg',
           'buckyos pikg sign ./demo-0.1.0.pikg --key ./publisher.pem --did did:bns:alice',
+          'buckyos pikg sign ./dapp_dist/garden-0.1.0.pikg --as-agent',
         ],
         handler: async (ctx, input) => await signCommand(ctx, input),
       },
@@ -1583,12 +1590,17 @@ async function signCommand(
   const destination = outInput ? resolveFromCwd(ctx, outInput) : path
   const signer = await signingKey(ctx, input)
   const before = await inspectPikg(path)
-  const jwt = await signAppDoc(before.app_doc, signer.privateKeyPem, signer.did)
+  const signed = signer.kind === 'agent'
+    ? await signAsAgent(ctx, before.app_doc)
+    : { jwt: await signAppDoc(before.app_doc, signer.privateKeyPem, signer.did), did: signer.did, publicKey: undefined }
   const temporary = join(dirname(destination), `.${basename(destination)}.sign-${crypto.randomUUID()}`)
   try {
-    await writeSignedPikg(path, temporary, jwt)
+    await writeSignedPikg(path, temporary, signed.jwt)
     const after = await inspectPikg(temporary)
-    if (after.app.app_doc_object_id !== before.app.app_doc_object_id || after.signature?.signer_did !== signer.did) {
+    if (
+      after.app.app_doc_object_id !== before.app.app_doc_object_id || after.signature?.signer_did !== signed.did ||
+      (signed.publicKey !== undefined && after.signature?.public_key !== signed.publicKey)
+    ) {
       throw new ToolError('INVALID_PACKAGE', 'the signed package does not read back as signed', EXIT_OPERATION)
     }
     await replaceFile(temporary, destination)
@@ -1608,27 +1620,37 @@ async function signCommand(
   }
 }
 
+type Signer =
+  | { kind: 'key'; did: string; privateKeyPem: string; source: string }
+  | { kind: 'agent'; source: 'agent' }
+
+/** Who signs: `--as-agent` (the calling Agent, through the Zone), `--key` with `--did`, the selected identity, the only
+ * identity found, or — none found, and the environment carries a session (an Agent's runtime) — the calling Agent. */
 async function signingKey(
   ctx: CommandContext,
   input: Record<string, unknown>,
-): Promise<{ did: string; privateKeyPem: string; source: string }> {
+): Promise<Signer> {
   const keyPath = optionalInputString(input, 'key')
   const did = optionalInputString(input, 'did')
+  if (input.as_agent === true) {
+    if (keyPath || did) throw new UsageError('ARGUMENT_CONFLICT', '--as-agent signs with the Agent\'s own key: leave out --key and --did')
+    return { kind: 'agent', source: 'agent' }
+  }
   if (keyPath) {
     const signerDid = did ?? (ctx.config.identity?.startsWith('did:') ? ctx.config.identity : undefined)
     if (!signerDid) throw new UsageError('MISSING_REQUIRED_INPUT', '--key needs --did <signer DID>')
     const privateKeyPem = (await getHost().readTextFile(resolveFromCwd(ctx, keyPath))).trim()
-    return { did: signerDid, privateKeyPem, source: 'key-file' }
+    return { kind: 'key', did: signerDid, privateKeyPem, source: 'key-file' }
   }
   if (did) throw new UsageError('ARGUMENT_CONFLICT', '--did goes with --key; select an identity with --identity')
   if (ctx.config.identity) {
     const material = await resolveIdentityMaterial(ctx.config.identity, ctx.config)
-    return { did: material.did, privateKeyPem: material.privateKeyPem, source: material.source }
+    return { kind: 'key', did: material.did, privateKeyPem: material.privateKeyPem, source: material.source }
   }
   const scan = await scanIdentityCandidates(ctx.config)
   if (scan.candidates.length === 1) {
     const material = scan.candidates[0].material
-    return { did: material.did, privateKeyPem: material.privateKeyPem, source: material.source }
+    return { kind: 'key', did: material.did, privateKeyPem: material.privateKeyPem, source: material.source }
   }
   if (scan.candidates.length > 1) {
     throw new UsageError(
@@ -1636,11 +1658,38 @@ async function signingKey(
       `several identities can sign (${scan.candidates.map((candidate) => candidate.material.did).join(', ')}): select one with --identity`,
     )
   }
+  if (ctx.config.sessionToken && (ctx.connect || ctx.session)) return { kind: 'agent', source: 'agent' }
   throw new ToolError(
     'IDENTITY_NOT_FOUND',
-    'no identity with a private key is available to sign with: give one with --identity, or a key with --key and --did (a key that only lives in a wallet app cannot sign here)',
+    'no identity with a private key is available to sign with: give one with --identity, or a key with --key and --did (a key that only lives in a wallet app cannot sign here); an Agent signs with --as-agent',
     EXIT_AUTH,
   )
+}
+
+const AGENT_SIGN_METHOD = 'agent.sign_app_doc'
+const AGENT_SIGN_TIMEOUT_MS = 30_000
+
+/** The calling Agent's signature of `appDoc` (`agent.sign_app_doc` of the Control Panel): the Zone keeps the Agent's
+ * key and signs with it; a read-only Agent, or a session that is not an Agent's, is refused. */
+async function signAsAgent(
+  ctx: CommandContext,
+  appDoc: unknown,
+): Promise<{ jwt: string; did: string; publicKey: string }> {
+  const remote = ctx.connect ? await ctx.connect() : { clients: ctx.clients }
+  const answer = await remote.clients.call<Record<string, unknown>>(
+    'control-panel',
+    AGENT_SIGN_METHOD,
+    { app_doc: appDoc },
+    { traceId: ctx.traceId, timeoutMs: AGENT_SIGN_TIMEOUT_MS, signal: ctx.signal },
+  )
+  const field = (name: string): string => {
+    const value = answer?.[name]
+    if (typeof value !== 'string' || value.length === 0) {
+      throw new ToolError('INVALID_RESPONSE', `${AGENT_SIGN_METHOD} answered without ${name}`, EXIT_UNAVAILABLE)
+    }
+    return value
+  }
+  return { jwt: field('jwt'), did: field('signer_did'), publicKey: field('public_key') }
 }
 
 async function cleanCommand(

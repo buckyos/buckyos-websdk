@@ -18,6 +18,13 @@ export interface CommandIO {
   inputIsTerminal: boolean
 }
 
+/** What a local command gets when it opens a session for one step (`pikg sign --as-agent`). */
+export interface LocalConnection {
+  clients: ServiceClientRegistry
+  principal: ResolvedPrincipal
+  connection: ResolvedConnection
+}
+
 export interface CommandContext {
   command: { module: string; verb: string }
   definition: RegisteredCommand
@@ -36,6 +43,9 @@ export interface CommandContext {
   config: ResolvedConfig
   configStore: ConfigStore
   session?: SessionController
+  /** A local command opens a session here when one step needs the Zone: from the session token and endpoint of the
+   * environment (an Agent's runtime sets both), as a session command would. Absent when the command already has one. */
+  connect?: () => Promise<LocalConnection>
 }
 
 export interface MockContextOptions {

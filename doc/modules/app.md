@@ -18,7 +18,7 @@ App 的稳定用户选择器是 App 名称或 App DID，不要求用户手工输
 普通 App 的本地/远程安装和升级以 PIKG 为唯一文件型输入；AppDoc、PackageMeta 和 payload
 不作为多个需要用户分别提交的入口。首次安装必须先通过 `fetch` 构造并保存 `InstallPlan`，
 再将计划文件交给 `install --plan`。对已经安装的 App，`install` 不接受计划文件，而是基于
-现有安装状态生成默认升级计划；相同版本不重装，低版本拒绝降级。
+现有安装状态生成默认升级计划；相同版本相同内容不重装，相同版本不同内容和低版本都拒绝。
 
 本模块只做 App 自身的生命周期管理。App 业务设置由 App API 管理；可用范围、数据库
 binding、Secret 解析和其它资源/权限管理不在本模块。Secret 只以 SecretRef 形式出现。
@@ -170,8 +170,9 @@ warning 与本次检查时间属于 `InstallInspection.status/resolution_status`
 | 未安装 | 无 | 任意 | `PLAN_REQUIRED`，提示先执行 `fetch <source> --plan <path>` |
 | 已安装 | 有 | 任意 | `PLAN_NOT_APPLICABLE`，首次安装计划不得用于覆盖现有安装 |
 | 已安装 | 无 | 高于当前版本 | 使用默认升级计划升级 |
-| 已安装 | 无 | 等于当前版本 | `satisfied`，不重装且不创建任务 |
-| 已安装 | 无 | 低于当前版本 | `DOWNGRADE_NOT_ALLOWED` |
+| 已安装 | 无 | 等于当前版本，AppDoc Object ID 相同 | `satisfied`，不重装且不创建任务 |
+| 已安装 | 无 | 等于当前版本，AppDoc Object ID 不同 | `VERSION_REJECTED`（`details.version_rejection.code: same_version_different_content`），要求换版本号；`--policy local-developer` 时作为本地开发覆盖装上，记录里标 `dev_overwrite` |
+| 已安装 | 无 | 低于当前版本 | `VERSION_REJECTED`（`details.version_rejection.code: downgrade`）；回到上一个版本用 `app rollback` |
 
 升级不接受首次安装参数或计划文件。默认升级计划必须以当前已安装状态为基础，保留用户已经
 选择的组件、权限、mount、Service Settings、环境、资源池、实例数量和启停期望；只应用新
@@ -182,8 +183,18 @@ warning 与本次检查时间属于 `InstallInspection.status/resolution_status`
 连同其 fingerprint 提交给 `apps.submit`，保留本次预检的 `task_id` 绑定。该执行计划沿用
 已有安装配置，同时绑定新的 AppDoc 和包；用户无需生成或编辑新的计划文件。
 
-版本判定必须同时固定权威 AppDoc identity 和 Installer 认定的版本。相同版本视为已满足，
-不因为换了一个同版本 PIKG 而重装。不同 App DID 的计划或 PIKG 不得用于覆盖已安装目标。
+版本判定必须同时固定权威 AppDoc identity 和 Installer 认定的版本（规则见
+[类型登记表](https://github.com/buckyos/buckyos/blob/main/doc/pikg/types.md) §4 规则 4）。相同版本、相同
+AppDoc Object ID 视为已满足；只重新封装 ZIP 或签名不改 Object ID，不会重装。不同 App DID 的计划或 PIKG
+不得用于覆盖已安装目标。
+
+版本不对时 CLI 在确认之前就停下：`apps.inspect` 的 `blockers` 含 `version_rejected`，规则的结论在
+`landing.version_rejection`。直接调 `apps.submit` 的调用方得到的是 `CONFLICT`（同版本不同内容）或
+`DOWNGRADE_NOT_ALLOWED`。
+
+Agent 模板（`app_type: agent`）和 aiws 包装进库，不是 App：`app install <pikg>` 直接检查、确认、提交，
+不需要也不接受计划文件。扩展工具包和 skill 包不经过 `app install`，分别返回 `EXT_TOOLS_NOT_AN_APP`
+（用 `buckyos ext-tools import`）和 `SKILLS_NOT_AN_APP`（用 `buckyos skill install --agent`）。
 
 示例：
 
@@ -242,8 +253,11 @@ FileObject 上传。服务端将完整 PIKG 写入私有临时文件，核对实
 - 公开安装同时验证 Owner 签名、BNS 当前 AppDoc、包内 Object ID、namespace 与 payload
   digest。
 - 包内存在 `APPDOC.jwt` 不等于已发布；无法证明 BNS 当前权威状态时，公开安装必须拒绝。
-- 未签名 `APPDOC.json` 只能在显式、受限、可撤销的 local developer authority 下安装；CLI
-  通过 `--policy local-developer` 显式选择该 authority。Installer 只能将其用于当前已验证的 staged PIKG，不得扩大到 Catalog/Identifier 来源。此时使用 PIKG 内嵌 AppDoc，不要求签名或 BNS 发布，但仍完整验证 PIKG 内容图和安全约束。
+- 安装策略由服务端按包的安全等级定，不由 CLI 选：可信签名走 `NORMAL`，无签名、自签、朋友的签名和
+  不认识的签名走 local developer authority（`LOCAL_DEVELOPER`）。它只用于当前已验证的 staged PIKG，
+  不得扩大到 Catalog/Identifier 来源；此时使用 PIKG 内嵌 AppDoc，不要求签名或 BNS 发布，但仍完整验证
+  PIKG 内容图和安全约束。`--policy` 只是命令行会话的调试覆盖；`--policy local-developer` 另外允许
+  同版本不同内容覆盖（见 § 5.3）。
 - InstallPlan、install record 和 `app get/status` 必须保留 App DID、AppDoc Object ID、
   `pikg_digest`、签名/发布验证结果与安装来源。
 

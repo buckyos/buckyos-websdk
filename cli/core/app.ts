@@ -11,7 +11,7 @@ import {
   resolveConfig,
   type ResolvedConfig,
 } from './config.ts'
-import type { CommandContext } from './context.ts'
+import type { CommandContext, LocalConnection } from './context.ts'
 import { EXIT_PERMISSION, EXIT_SUCCESS, normalizeError, ToolError, UsageError } from './errors.ts'
 import { applyImplicitDeviceIdentity, identityCandidateView } from './identity.ts'
 import { errorEnvelope, renderError, renderSuccess, successEnvelope } from './output.ts'
@@ -355,6 +355,7 @@ export class BuckyOSToolApplication {
         config,
         configStore: store,
         session: session?.authentication,
+        connect: session ? undefined : () => this.#connectLocal(config),
       }
       const data = await command.handler(context, input)
       try {
@@ -407,6 +408,12 @@ export class BuckyOSToolApplication {
       cwd: this.#cwd,
       homeDir: this.#homeDir,
     })
+  }
+
+  async #connectLocal(config: ResolvedConfig): Promise<LocalConnection> {
+    const session = await this.#createSession(config)
+    const authenticated = await session.authentication.ensureValid()
+    return { clients: session.clients, principal: authenticated.principal, connection: session.connection }
   }
 
   async #createSession(config: ResolvedConfig): Promise<InteractiveSession> {

@@ -132,7 +132,7 @@ export function createSkillModule(dependencies: SkillModuleDependencies = {}): C
         verb: 'install',
         summary: 'Install skills into an Agent: plan, confirm, install',
         description:
-          'The source is a skill PIKG (local file or HTTP(S) URL, app_type agent_skills, at most 64 MiB), a directory laid out like its agent_skills sub package (cmd_skills/, plan_skills/, goal_skills/; the package is named after the directory), or --draft <slug> for a draft in the AgentRoot. A PIKG is checked here, put into the Zone through the Control Panel (apps.staging.finalize) and read by the Agent itself, which checks it again and assesses its security and risk level; its identity is its AppId, the same version with other content and a lower version are refused, and a newer version removes the skills it no longer has. Installing a PIKG needs a Zone administrator who owns the Agent; a directory or a draft needs the owner. A skill is text only: a package with tools/ (commands, install scripts) or a file that is not UTF-8 text is refused; commands come from the standard layer or from extension packages (buckyos ext-tools) and a manual only names them in `commands`. The Agent plans the installation first (nothing is written): the plan, its levels and risk findings are shown and must be confirmed; --yes accepts every risk level. Installing is checking and copying: nothing runs. Sessions created before keep their frozen manuals.',
+          'The source is a skill PIKG (local file or HTTP(S) URL, app_type agent_skills, at most 64 MiB), a directory laid out like its agent_skills sub package (cmd_skills/, plan_skills/, goal_skills/; the package is named after the directory), or --draft <slug> for a draft in the AgentRoot. A PIKG is checked here, put into the Zone through the Control Panel (apps.staging.finalize) and read by the Agent itself, which checks it again and assesses its security and risk level (a URL is a link source); its identity is its AppId, the same version with other content and a lower version are refused, and a newer version removes the skills it no longer has. A PIKG goes onto an Agent whose owner is a Zone administrator: the owner installs it, or a read-write Agent of the owner does, on itself or on another Agent of the same owner, when the risk level of the package is not high. A high one, a directory and a draft are for the owner: run by an Agent, the command stops with PASSWORD_REQUIRED and the command for the owner to run; a read-only Agent installs nothing (PERMISSION_DENIED). A skill is text only: a package with tools/ (commands, install scripts) or a file that is not UTF-8 text is refused; commands come from the standard layer or from extension packages (buckyos ext-tools) and a manual only names them in `commands`. The Agent plans the installation first (nothing is written): the plan, its levels and risk findings are shown and must be confirmed; --yes accepts every risk level. Installing is checking and copying: nothing runs. Sessions created before keep their frozen manuals.',
         positionals: [{ name: 'source', description: 'Skill .pikg file, skill directory, or HTTP(S) URL', required: false }],
         options: [
           AGENT_OPTION,
@@ -160,7 +160,8 @@ export function createSkillModule(dependencies: SkillModuleDependencies = {}): C
       command({
         verb: 'remove',
         summary: 'Remove an installed skill from an Agent',
-        description: 'Only installed and imported skills can be removed. Without --kind the kind is looked up by name.',
+        description:
+          'Only installed and imported skills can be removed. Without --kind the kind is looked up by name. An Agent removes only skills a skill PIKG installed whose recorded risk level is not high; anything else stops with PASSWORD_REQUIRED and the command for the owner to run.',
         positionals: [{ name: 'name', description: 'Skill name' }],
         options: [AGENT_OPTION, KIND_OPTION],
         level: 'destructive',
@@ -172,7 +173,8 @@ export function createSkillModule(dependencies: SkillModuleDependencies = {}): C
           const name = requiredInputString(input, 'name')
           const kind = await kindOf(ctx, agentId, name, input)
           await confirm(ctx, 'skill remove', `Remove ${kind} skill ${name} from ${agentId}?`)
-          const removed = await callService<unknown>(ctx, agentId, 'skills.remove', { kind, name })
+          const ownerCommand = `buckyos skill remove ${name} --kind ${kind} --agent ${agentId}`
+          const removed = await callPackageMethod(ctx, agentId, 'skills.remove', { kind, name }, ownerCommand)
           return { agent_id: agentId, removed: expectObject(removed, 'skills.remove') }
         },
       }),
@@ -180,7 +182,7 @@ export function createSkillModule(dependencies: SkillModuleDependencies = {}): C
         verb: 'uninstall',
         summary: 'Remove every skill a package installed into an Agent',
         description:
-          'The package is named by its AppId (install.pikg.app_id in skill list --json); a directory or draft install by its package name. A skill of the Agent package one of them had replaced comes back.',
+          'The package is named by its AppId (install.pikg.app_id in skill list --json); a directory or draft install by its package name. A skill of the Agent package one of them had replaced comes back. An Agent uninstalls a skill PIKG whose recorded risk level is not high; anything else stops with PASSWORD_REQUIRED and the command for the owner to run.',
         positionals: [{ name: 'app_id', description: 'AppId of the skill package' }],
         level: 'destructive',
         properties: { app_id: NAME_PROPERTY },
@@ -190,7 +192,8 @@ export function createSkillModule(dependencies: SkillModuleDependencies = {}): C
           const agentId = agentIdFrom(input)
           const appId = requiredInputString(input, 'app_id')
           await confirm(ctx, 'skill uninstall', `Remove every skill of ${appId} from ${agentId}?`)
-          const removed = expectObject(await callService<unknown>(ctx, agentId, 'skills.remove', { app_id: appId }), 'skills.remove')
+          const ownerCommand = `buckyos skill uninstall ${appId} --agent ${agentId}`
+          const removed = expectObject(await callPackageMethod(ctx, agentId, 'skills.remove', { app_id: appId }, ownerCommand), 'skills.remove')
           return { agent_id: agentId, ...removed }
         },
       }),
@@ -434,6 +437,42 @@ interface SkillSource {
   extra: Record<string, unknown>
 }
 
+/** Refusals of rule A (`[install:<reason>]`) and their error codes. */
+const INSTALL_REFUSALS: Record<string, string> = {
+  password_required: 'PASSWORD_REQUIRED',
+  session_not_allowed: 'PERMISSION_DENIED',
+  admin_required: 'PERMISSION_DENIED',
+}
+
+/**
+ * What an Agent may not do with a skill package itself goes to its owner: the refusal says why, `ownerCommand` is
+ * what the owner runs signed in as themselves (or does in Files / the Skills page).
+ */
+function installRefusal(reason: string, message: string, ownerCommand: string, details: Record<string, unknown> = {}): ToolError {
+  const text = reason === 'password_required'
+    ? `${message}\nHand it to your owner: tell them what it is and why it needs them, and ask them to confirm it with their password (in Files or on the Agent's Skills page, or by running \`${ownerCommand}\` signed in as themselves). Do not look for another way to do it.`
+    : message
+  return new ToolError(INSTALL_REFUSALS[reason] ?? 'PERMISSION_DENIED', text, EXIT_PERMISSION, false, { reason, owner_command: ownerCommand, ...details })
+}
+
+async function callPackageMethod<T = unknown>(
+  ctx: CommandContext,
+  agentId: string,
+  method: string,
+  params: Record<string, unknown>,
+  ownerCommand: string,
+): Promise<T> {
+  try {
+    return await callService<T>(ctx, agentId, method, params)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    // The Agent's refusal travels inside its error's JSON (`"message":"forbidden: [install:…] …"`): keep the text.
+    const refused = /\[install:([a-z_]+)\][^"]*/.exec(message)
+    if (refused && refused[1] in INSTALL_REFUSALS) throw installRefusal(refused[1], refused[0], ownerCommand)
+    throw error
+  }
+}
+
 async function selfImprove(ctx: CommandContext, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   const agentId = agentIdFrom(input)
   const duty = inputString(input, 'duty')
@@ -465,13 +504,20 @@ async function installCommand(
   const source = await skillSource(ctx, input, dependencies)
   const runtimeId = inputString(input, 'runtime_id')
   const runtime = runtimeId ? { runtime_id: runtimeId } : {}
+  const draft = inputString(input, 'draft')
+  const shown = source.summary.url ?? source.summary.path ?? inputString(input, 'source')
+  const ownerCommand = draft
+    ? `buckyos skill install --draft ${draft} --agent ${agentId}`
+    : `buckyos skill install ${shown} --agent ${agentId}`
   const plan = expectObject(
-    await callService<unknown>(ctx, agentId, 'skills.install_plan', { ...source.params, ...runtime }),
+    await callPackageMethod<unknown>(ctx, agentId, 'skills.install_plan', { ...source.params, ...runtime }, ownerCommand),
     'skills.install_plan',
   )
   const planDigest = plan.plan_digest
   if (typeof planDigest !== 'string' || !planDigest) invalidResponse('skills.install_plan')
   const blockers = Array.isArray(plan.blockers) ? plan.blockers as Record<string, unknown>[] : []
+  const refusal = blockers.find((blocker) => String(blocker.code) in INSTALL_REFUSALS)
+  if (refusal) throw installRefusal(String(refusal.code), `[install:${refusal.code}] ${refusal.note}`, ownerCommand, { plan })
   if (blockers.length) {
     throw new ToolError('SKILL_PACKAGE_REFUSED', blockers.map((blocker) => String(blocker.note)).join('; '), 2, false, { plan })
   }
@@ -489,11 +535,11 @@ async function installCommand(
     await confirm(ctx, 'skill install', `Install into ${agentId} (risk: ${riskLevel(plan)})?`)
   }
   const report = expectObject(
-    await callService<unknown>(ctx, agentId, 'skills.install', {
+    await callPackageMethod<unknown>(ctx, agentId, 'skills.install', {
       ...source.params,
       plan_digest: planDigest,
       replace: input.replace === true,
-    }),
+    }, ownerCommand),
     'skills.install',
   )
   return { agent_id: agentId, source: source.summary, ...source.extra, plan, ...report }
@@ -508,6 +554,16 @@ function riskLevel(plan: Record<string, unknown>): string {
   return typeof risk.level === 'string' ? risk.level : 'unknown'
 }
 
+/** Why a signature is trusted (`trust.trusted_by`): the Zone's publisher trust table, or the controller's published
+ * identity. */
+export function trustedByText(trustedBy: Record<string, unknown>): string {
+  if (trustedBy.via === 'publisher_table') {
+    const origin = trustedBy.origin === 'system' ? 'added by an administrator' : 'built in'
+    return `publisher trust table of this Zone: ${trustedBy.publisher} (${origin}), key ${trustedBy.kid}, trust ${trustedBy.trust} for ${trustedBy.domain}`
+  }
+  return `${trustedBy.publisher} resolves with authoritative evidence to the signing key`
+}
+
 function planText(plan: Record<string, unknown>): string {
   const lines = [`Install plan: ${plan.package}${plan.version ? ` ${plan.version}` : ''} (${plan.digest})`]
   const pikg = plan.pikg && typeof plan.pikg === 'object' ? plan.pikg as Record<string, unknown> : undefined
@@ -515,6 +571,11 @@ function planText(plan: Record<string, unknown>): string {
     const trust = pikg.trust && typeof pikg.trust === 'object' ? pikg.trust as Record<string, unknown> : {}
     const signer = trust.signer && typeof trust.signer === 'object' ? (trust.signer as Record<string, unknown>).signer_did : undefined
     lines.push(`  AppId ${pikg.app_id}; security: ${trust.security_level}${signer ? ` (signed by ${signer})` : ''}; risk: ${trust.risk_level}`)
+    const trustedBy = trust.trusted_by && typeof trust.trusted_by === 'object' ? trust.trusted_by as Record<string, unknown> : undefined
+    if (trustedBy) lines.push(`  Trusted because: ${trustedByText(trustedBy)}`)
+    if (trust.counted_as_outside === true) {
+      lines.push('  Risk counted as from outside: an Agent installs it and nobody this Zone knows signed it (an Agent signs what it built: buckyos pikg sign <pikg> --as-agent)')
+    }
     const landing = plan.landing && typeof plan.landing === 'object' ? plan.landing as Record<string, unknown> : {}
     const installed = landing.installed && typeof landing.installed === 'object' ? landing.installed as Record<string, unknown> : undefined
     if (installed) lines.push(`  Installed: ${installed.version} -> ${plan.version} (${landing.version_decision})`)
@@ -587,23 +648,27 @@ async function skillSource(
       EXIT_UNAVAILABLE,
     )
   }
-  if (classified.kind === 'pikg') return await pikgSource(ctx, classified.path, { kind: 'pikg', path: classified.path }, dependencies)
+  if (classified.kind === 'pikg') return await pikgSource(ctx, classified.path, { kind: 'pikg', path: classified.path }, dependencies, { kind: 'cli' })
   await host.mkdir(ctx.configStore.root, { recursive: true, mode: 0o700 })
   const temporary = await host.makeTempDir({ dir: ctx.configStore.root, prefix: '.skill-pikg-' })
   try {
     const snapshot = await downloadPikg(classified.url, host.path.join(temporary, 'source.pikg'), dependencies.download, ctx.signal)
-    return await pikgSource(ctx, snapshot.path, { kind: 'url', url: snapshot.display }, dependencies)
+    return await pikgSource(ctx, snapshot.path, { kind: 'url', url: snapshot.display }, dependencies, { kind: 'link', note: snapshot.display })
   } finally {
     await host.remove(temporary, { recursive: true }).catch(() => {})
   }
 }
 
-/** Checked here (so that a wrong file goes no further), then staged: the Agent reads the package from the Zone. */
+/**
+ * Checked here (so that a wrong file goes no further), then staged: the Agent reads the package from the Zone. `origin`
+ * is the source of pikg types §3.13 (`cli`; a URL is a `link`), part of its risk level.
+ */
 async function pikgSource(
   ctx: CommandContext,
   path: string,
   summary: Record<string, unknown>,
   dependencies: SkillModuleDependencies,
+  origin: Record<string, unknown>,
 ): Promise<SkillSource> {
   const inspection = await inspectPikg(path)
   if (inspection.app.app_type !== SKILLS_SUB_PKG) {
@@ -622,7 +687,7 @@ async function pikgSource(
   const pikg = { content_obj_id: staged.content_obj_id, pikg_digest: staged.pikg_digest }
   return {
     summary,
-    params: { pikg, source: { kind: 'cli' } },
+    params: { pikg, source: origin },
     extra: { pikg_digest: inspection.pikg_digest, content_obj_id: staged.content_obj_id },
   }
 }

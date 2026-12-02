@@ -1,5 +1,5 @@
 import './setup.ts'
-import { join, parse as parsePath } from 'node:path'
+import { join, parse as parsePath, resolve } from 'node:path'
 import { BuckyOSToolApplication, type ToolStdio } from '../core/app.ts'
 import { AIWS_MANIFEST_VERSION, aiwsTemplateDigest, namelib, pikg } from 'buckyos/node'
 import { createDeterministicTarGz, digestFile, listTarGzStream } from '../modules/pikg_archive.ts'
@@ -480,7 +480,7 @@ Deno.test('pikg command schemas are local and expose the doctor workflow', () =>
   for (const command of module.commands) {
     assertEquals(command.requiresSession, false)
     assertEquals(command.execution, 'local')
-    assertEquals(command.networkAccess, false)
+    assertEquals(command.networkAccess, command.verb === 'sign', command.verb)
   }
 })
 
@@ -1369,6 +1369,120 @@ Deno.test('G1/G2: pikg sign writes a verified APPDOC.jwt and keeps the AppDoc Ob
   } finally {
     await Deno.remove(root, { recursive: true })
   }
+})
+
+/** An Agent's runtime: no identity of its own, a session token and the Zone's endpoint in the environment; the Control
+ * Panel signs with the calling Agent's key (kept in the Zone). */
+function agentSignApp(root: string, project: string, io: CaptureStdio, answer: (params: Record<string, unknown>) => Promise<unknown>) {
+  const calls: Array<{ service: string; method: string; params: Record<string, unknown> }> = []
+  const principal = { id: 'alice', appId: 'writer.alice.example', authentication: 'environment' as const }
+  const app = new BuckyOSToolApplication({
+    cwd: project,
+    homeDir: join(root, 'home'),
+    environment: { HOME: join(root, 'home'), BUCKYOS_APPCLIENT_SESSION_TOKEN: 'agent-runtime-token', BUCKYOS_TOOL_ENDPOINT: 'https://alice.example' },
+    stdio: io,
+    pikg: { now: () => 1_800_000_000 },
+    createAuthentication: (config) => {
+      const session = { token: 'agent-runtime-token', claims: { exp: 4_000_000_000 }, renewable: false, principal }
+      return {
+        config,
+        connect: () => Promise.resolve(session),
+        ensureValid: () => Promise.resolve(session),
+        reconnect: () => Promise.resolve(session),
+        current: () => session,
+        status: () => ({ authenticated: true }),
+      }
+    },
+    runtime: { initialize: () => Promise.resolve({ zone: 'alice.example', endpoint: 'https://alice.example', defaultProtocol: 'https://' }) },
+    createClients: () => ({
+      call: async <T>(service: string, method: string, params: Record<string, unknown>) => {
+        calls.push({ service, method, params })
+        return await answer(params) as T
+      },
+    }),
+  })
+  return { app, calls }
+}
+
+Deno.test('R7: an Agent signs its package through the Zone with its own key, and the reader verifies it', async () => {
+  const root = await Deno.makeTempDir()
+  try {
+    const project = join(root, 'garden')
+    await Deno.mkdir(join(project, 'dist'), { recursive: true })
+    await Deno.writeTextFile(join(project, 'dist', 'index.html'), '<p>garden</p>')
+    const io = new CaptureStdio()
+    const local = pikgApp(root, project, io)
+    assertEquals(await local.run(['--non-interactive', 'pikg', 'init', '.', '--owner', 'did:bns:alice', '--kind', 'static-web', '--source', './dist']), 0)
+    io.takeEnvelope()
+    assertEquals(await local.run(['pikg', 'build']), 0)
+    const built = io.takeEnvelope().data
+    assertEquals(await local.run(['pikg', 'pack', built.dist_dir]), 0)
+    const packed = io.takeEnvelope().data
+
+    const agentDid = 'did:web:writer.alice.example'
+    const agentKey = await namelib.generateEd25519KeyPair()
+    const otherKey = await namelib.generateEd25519KeyPair()
+    // the server side: the calling Agent's own key, whatever the request says
+    const { app, calls } = agentSignApp(root, project, io, async (params) => ({
+      jwt: await pikg.signAppDoc(params.app_doc as Record<string, unknown>, agentKey.privateKeyPem, agentDid),
+      signer_did: agentDid,
+      public_key: agentKey.publicKeyJwk.x,
+    }))
+    assertEquals(await app.run(['pikg', 'sign', packed.pikg_path, '--as-agent', '--key', 'k.pem']), 2)
+    assertEquals(io.takeEnvelope().error.code, 'ARGUMENT_CONFLICT')
+    const out = join(project, 'garden.signed.pikg')
+    assertEquals(await app.run(['pikg', 'sign', packed.pikg_path, '--as-agent', '--out', out]), 0, io.stdoutText)
+    const signed = io.takeEnvelope().data
+    assertEquals(calls.map((call) => [call.service, call.method]), [['control-panel', 'agent.sign_app_doc']])
+    assertEquals(Object.keys(calls[0].params), ['app_doc'], 'the Agent names no key and no signer')
+    assertEquals(signed.signature, { signer_did: agentDid, public_key: agentKey.publicKeyJwk.x })
+    assertEquals(signed.signer_source, 'agent')
+    assertEquals(signed.app_doc_object_id, packed.app_doc_object_id)
+    assertEquals(await local.run(['pikg', 'info', out]), 0, io.stdoutText)
+    const info = io.takeEnvelope().data
+    assertEquals([info.signature_validation, info.signature.signer_did, info.signature.public_key], ['verified', agentDid, agentKey.publicKeyJwk.x])
+    const bytes = await Deno.readFile(out)
+    const read = await pikg.inspectPikgBytes(bytes)
+    assertEquals(read.signature, { signer_did: agentDid, public_key: agentKey.publicKeyJwk.x })
+
+    // no identity here and a session in the environment: the Agent's signature without the flag
+    assertEquals(await app.run(['pikg', 'sign', packed.pikg_path, '--out', join(project, 'auto.pikg')]), 0, io.stdoutText)
+    assertEquals(io.takeEnvelope().data.signature.signer_did, agentDid)
+    assertEquals(calls.length, 2)
+
+    // an answer that does not read back as the Agent's signature is refused
+    const lying = agentSignApp(root, project, io, async (params) => ({
+      jwt: await pikg.signAppDoc(params.app_doc as Record<string, unknown>, otherKey.privateKeyPem, agentDid),
+      signer_did: agentDid,
+      public_key: agentKey.publicKeyJwk.x,
+    }))
+    assertEquals(await lying.app.run(['pikg', 'sign', packed.pikg_path, '--as-agent', '--out', join(project, 'lie.pikg')]), 6)
+    assertEquals(io.takeEnvelope().error.code, 'INVALID_PACKAGE')
+    // the Zone refuses a read-only Agent (or a session that is not an Agent's)
+    const refused = agentSignApp(root, project, io, () => Promise.reject(new Error('No permission:agent.sign_app_doc: the read-only Agent did:web:reader.alice.example signs and installs no package')))
+    assertEquals(await refused.app.run(['pikg', 'sign', packed.pikg_path, '--as-agent']), 4)
+    assertEquals(io.takeEnvelope().error.code, 'PERMISSION_DENIED')
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test('R7: the APPDOC.jwt the Rust signer writes (agent.sign_app_doc) reads in TypeScript', async () => {
+  const fixtures = resolve(Deno.cwd(), '..', '..', 'buckyos', 'doc', 'fixtures')
+  let jwt: string
+  try {
+    jwt = (await Deno.readTextFile(join(fixtures, 'appdoc-v1.jwt'))).trim()
+  } catch {
+    console.warn(`skipped: no ${fixtures}`)
+    return
+  }
+  const appDoc = JSON.parse(await Deno.readTextFile(join(fixtures, 'appdoc-v1.json')))
+  const { claims, signature } = await pikg.verifyAppDocJwt(jwt)
+  assertEquals(appDocObjectId(claims), appDocObjectId(appDoc))
+  assertEquals(signature, {
+    signer_did: appDoc.controller,
+    public_key: (await Deno.readTextFile(join(fixtures, 'appdoc-v1.verifying-key'))).trim(),
+  })
 })
 
 Deno.test('the SDK reader works on bytes and Blobs and reports the MIME type of .pikg', async () => {

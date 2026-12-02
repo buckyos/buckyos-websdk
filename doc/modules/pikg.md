@@ -54,7 +54,7 @@ npx buckyos pikg info ./dapp_dist/demo-0.1.0.pikg
 | `aiws-controls` | `aiws` | `aiws` | AIWS bundle 目录（`aiws-manifest.json` + `controls/<dir>/`，可加 `templates/<id>/`）；不存在时写一个 declarative 控件骨架（`--composite` 时是 composite 控件） |
 | `ext-tools` | `ext_tools` | `ext_tools_<os>_<arch>`，初始是本机平台 | 扩展包工程目录（`ext-manifest.json` + `payload/<platform>/{bin,smoke,store/<id>}`）；没有 `ext-manifest.json` 时写一个能打包的骨架 |
 
-扩展工具包的格式见 [PIKG 格式 §5.1](https://github.com/buckyos/buckyos/blob/main/doc/pikg/format.md)，包括在线项（清单的 `online` 与 `provides[].needs`：包只声明、节点装好以后从上游下载的东西；`ext_tools_manifest` 按同一套规则检查它，`url` 必须是 https）。在线项下载失败后的重试是 `buckyos ext-tools download <包> <在线项> [--node <节点>]`，状态在 `buckyos ext-tools status` 的 `nodes.<节点>.online` 下。`--name` 就是清单的 `id`。加平台：放好 `payload/<platform>/`，把平台写进 `ext-manifest.json` 的 `platforms`，在 `pikg.json` 加对应子包；工程根的 `ext-manifest.json` 是唯一来源，每个 payload 根上放一份相同的副本。
+扩展工具包的格式见 [PIKG 格式 §5.1](https://github.com/buckyos/buckyos/blob/main/doc/pikg/format.md)，包括在线项（清单的 `online` 与 `provides[].needs`：包只声明、节点装好以后从上游下载的东西；`ext_tools_manifest` 按同一套规则检查它，`url` 必须是 https）。在线项下载失败后的重试是 `buckyos ext-tools download <包> <在线项> [--node <节点>]`，状态在 `buckyos ext-tools status` 里每个包的 `nodes.<节点>.online` 下。`--name` 就是清单的 `id`。加平台：放好 `payload/<platform>/`，把平台写进 `ext-manifest.json` 的 `platforms`，在 `pikg.json` 加对应子包；工程根的 `ext-manifest.json` 是唯一来源，每个 payload 根上放一份相同的副本。
 
 Agent 模板的骨架只有起步需要的几个文件；完整的 `agent.toml` 各节、其他 behavior、三类 skill、`goal_checks/` 和 `goal_jobs/` 照内置模板 [Jarvis](https://github.com/buckyos/buckyos/tree/main/src/apps/jarvis_agent/agent) 写，元数据参考 [Jarvis 的 dapp_meta](https://github.com/buckyos/buckyos/tree/main/src/apps/jarvis_agent/dapp_meta)。模板里的 skill 目录在 build 和 pack 时同样跑 `skill_lint`（§8）。
 
@@ -208,7 +208,7 @@ npx buckyos pikg sign ./demo-0.1.0.pikg --key ./publisher.pem --did did:bns:alic
 
 ## 7. AI Workspace 包（`aiws`）：控件与模板
 
-`categories:["aiws"]`，`pkg_list` 只能含 `aiws`，payload 是 AIWS bundle：`aiws-manifest.json`（`manifest_version`、`purpose: "aiws"`、`controls[]`、`workspace_templates[]`）加每个控件的平铺目录 `controls/<dir>/`（`component.json` 与其文件）和每个模板的 `templates/<id>/`（`snapshot.json`、`objects/`、`chunks/`，管理者导出的模板还有 `permissions.json`）。一个包可以只有控件、只有模板（画报包就是这样），或两者都有；模板要用的控件随包带上。`build` / `pack` / `info` 都按清单重算每个控件和模板的内容摘要并预检 `component.json` 与模板的形状、快照和所需控件，与 AI Workspace 服务安装时的校验一致；`info` 在结果里多出 `aiws`（`manifest_version`、`controls`、`templates`）。大的包可以用 `dir` 形式（§4）。安装：`buckyos app install <x.pikg>`（control-panel 转交 aiworkspace `ext.install`，不建 AppSpec、不起服务）或开发态 `buckyos aiws library install <x.pikg>`。从工作区导出见 `buckyos aiws ext-export --pikg`；协议见 buckyos `src/frame/aiworkspace/README.md` “Extension controls”。
+`categories:["aiws"]`，`pkg_list` 只能含 `aiws`，payload 是 AIWS bundle：`aiws-manifest.json`（`manifest_version`、`purpose: "aiws"`、`controls[]`、`workspace_templates[]`）加每个控件的平铺目录 `controls/<dir>/`（`component.json` 与其文件）和每个模板的 `templates/<id>/`（`snapshot.json`、`objects/`、`chunks/`，管理者导出的模板还有 `permissions.json`）。一个包可以只有控件、只有模板（画报包就是这样），或两者都有；模板要用的控件随包带上。`build` / `pack` / `info` 都按清单重算每个控件和模板的内容摘要并预检 `component.json` 与模板的形状、快照和所需控件，与 AI Workspace 服务安装时的校验一致；`info` 在结果里多出 `aiws`（`manifest_version`、`controls`、`templates`）。大的包可以用 `dir` 形式（§4）。安装按 buckyos `doc/pikg/types.md` §2 的规则 A：Zone 管理员，或管理员的读写 Agent 替主人装（包的风险等级不是 `high` 时不要密码，`high` 的返回 `[install:password_required]`，CLI 报 `PASSWORD_REQUIRED`，退出码 4，交给主人用密码装）。入口：`buckyos app install <x.pikg>`（control-panel 核对计划指纹后转交 aiworkspace `ext.install`，不建 AppSpec、不起服务）、系统安装对话框，或命令行 `buckyos aiws library install <x.pikg>`（直调 `ext.install`，装进调用者自己的库；Agent 装进主人的库）。从工作区导出见 `buckyos aiws ext-export --pikg`；协议见 buckyos `src/frame/aiworkspace/README.md` “Extension controls”。
 
 ## 8. Agent skill 包
 
@@ -234,7 +234,7 @@ npx buckyos skill install ./dapp_dist/hello-skills-0.1.0.pikg --agent <agent_id>
 npx buckyos skill install ./skills --agent <agent_id>          # 目录：作者试用，包名取目录名
 ```
 
-`buckyos skill`（都带 `--agent <id>`，走 Agent 的 kRPC；安装、删除、启用 / 禁用、UI 集合只有 owner 能做）：
+`buckyos skill`（都带 `--agent <id>`，走 Agent 的 kRPC；删除、启用 / 禁用、UI 集合只有 owner 能做；装 PIKG 要求既是 Zone 管理员、又是这个 Agent 的 owner，装目录和草稿只要 owner）：
 
 | 命令 | 作用 |
 | --- | --- |
@@ -242,11 +242,13 @@ npx buckyos skill install ./skills --agent <agent_id>          # 目录：作者
 | `status [--runtime <id>]` | 每个 work skill 在该 runtime 上是否可用、命令是否齐 |
 | `install <source> [--from pikg\|dir\|url\|did] [--runtime <id>] [--replace]`、`install --draft <slug>` | 先取安装计划与风险清单，确认后安装；`--runtime` 只决定计划里拿哪个 runtime 核对手册的 `commands` |
 | `remove <name> [--kind]`、`disable <name> [--kind] [--reason]`、`enable <name> [--kind]` | 删除（仅 installed / imported）、禁用、启用 |
-| `ui-list`、`ui-add <name>`、`ui-remove <name>` | 新对话默认带的手册；结果里有 `total_bytes` |
+| `uninstall <app_id>` | 删除一个包带来的全部 skill（包按 AppId 认，`skill list --json` 的 `install.pikg.app_id`；目录和草稿装的按包名）；被它替换的内置 skill 恢复 |
+| `ui-list`、`ui-add <name>`、`ui-remove <name>`、`ui-reset` | 新对话默认带的手册；结果里有 `total_bytes`；`ui-reset` 恢复成模板点名的那些 |
+| `self-improve [duty] [on\|off]` | 查看或开关自我改进 Goal 的各项职责 |
 | `import (<file> \| <url> \| -) [--name <slug>] [--scope work\|ui\|plan] [--runtime <id>]` | 把一段文本交给 Agent 写成草稿，不安装 |
 | `drafts`、`draft-show <slug> [--file <path>]`、`draft-discard <slug>` | 草稿的列表、查看、丢弃 |
 
-`skill install` 的来源是本地 `.pikg`、HTTP(S) URL（下载到本机后同样离线校验）、布局同上的目录，或 `--draft <slug>`（Agent 自己读草稿）。Catalog DID 目前拒绝（`SKILL_SOURCE_UNSUPPORTED`）：Catalog 还不能把 skill PIKG 交给 CLI。PIKG 由 TypeScript reader 严格验证，目录在发送前跑一遍 `skill_lint`；skill 目录下的普通文件（每个 `{ content: <base64> }`）交给 Agent，其他文件在 `ignored_files` 中列出；`tools/` 下的文件也会读进包，好让 lint 和 Agent 明确拒绝，而不是悄悄丢掉。流程是 `skills.install_plan`（不落盘）→ 展示计划和风险 → 确认 → `skills.install`（带 `plan_digest`）：安装只是检查和复制，不运行任何东西；计划会列出手册点名但该 runtime 上缺的命令和能带来它们的扩展包，这不阻止安装；`--yes` 接受任何风险等级；交互终端问 `[y/N]`；非交互且没有 `--yes` 以 `CONFIRMATION_REQUIRED` 退出，错误的 `details.plan` 带着计划。`remove`、`draft-discard` 同样在非交互时要 `--yes`。普通 Rust App Installer 不安装此类型。
+`skill install` 的来源是本地 `.pikg`、HTTP(S) URL（下载到本机后同样离线校验）、布局同上的目录，或 `--draft <slug>`（Agent 自己读草稿）。Catalog DID 目前拒绝（`SKILL_SOURCE_UNSUPPORTED`）：Catalog 还不能把 skill PIKG 交给 CLI。PIKG 先由 TypeScript reader 严格验证（不超过 64 MiB），再经 Control Panel 的 `apps.staging.finalize` 放进 Zone，CLI 只把引用 `pikg: { content_obj_id, pikg_digest }` 交给 Agent，Agent 自己读包、再验一遍并定安全等级和风险等级；身份是 AppId，同版本不同内容和更低的版本被拒，更高的版本会移除新版本里没有的 skill。目录在发送前跑一遍 `skill_lint`，skill 目录下的普通文件（每个 `{ content: <base64> }`）交给 Agent，其他文件在 `ignored_files` 中列出；`tools/` 下的文件也会读进包，好让 lint 和 Agent 明确拒绝，而不是悄悄丢掉。流程是 `skills.install_plan`（不落盘）→ 展示计划和风险 → 确认 → `skills.install`（带 `plan_digest`）：安装只是检查和复制，不运行任何东西；计划会列出手册点名但该 runtime 上缺的命令和能带来它们的扩展包，这不阻止安装；`--yes` 接受任何风险等级；交互终端问 `[y/N]`；非交互且没有 `--yes` 以 `CONFIRMATION_REQUIRED` 退出，错误的 `details.plan` 带着计划。`remove`、`draft-discard` 同样在非交互时要 `--yes`。普通 Rust App Installer 不安装此类型。
 
 包样例与 Session 冻结语义见 [skill 样例](https://github.com/buckyos/buckyos/blob/main/test/skills_pikg_sample/README.md) 和 [OpenDAN 开发指南](https://github.com/buckyos/buckyos/blob/main/doc/sdk/OpenDAN_Agent_Dev_Guide.md)。
 
@@ -265,4 +267,4 @@ const quick = await pikg.inspectPikgBlob(file, { contents: false })  // 只验�
 
 所有命令使用统一 JSON envelope；参数/schema 错误为 usage error，容器/对象图错误为 `INVALID_PACKAGE`，不安全清理为 `UNSAFE_CLEAN_TARGET`，失败不会生成伪 Task ID。诊断写 stderr，错误码和退出码以 [errors.ts](../../cli/core/errors.ts) 为准。
 
-本页不重复 App 安装命令。普通 App 首装、本地新包升级、Catalog 升级及 `app publish` 的 Repo candidate 边界见 [App 模块](app.md)；完整应用教程见 [快速入门](https://github.com/buckyos/buckyos/blob/main/doc/sdk/app-dev-quickstart.md)。
+本页不重复 App 安装命令。普通 App 首装、本地新包升级、Catalog 升级、回到上一个版本及 `app publish` 上架见 [App 模块](app.md)；完整应用教程见 [快速入门](https://github.com/buckyos/buckyos/blob/main/doc/sdk/app-dev-quickstart.md)。

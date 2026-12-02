@@ -1,15 +1,19 @@
 import type { CommandDefinition, CommandModule, JsonSchema } from '../core/command.ts'
 import type { CommandContext } from '../core/context.ts'
 import { UsageError } from '../core/errors.ts'
-import { stageLocalPikg } from './app.ts'
+import { installRefusal, stageLocalPikg } from './app.ts'
 
 const OBJECT_OUTPUT: JsonSchema = { type: 'object', additionalProperties: true }
 const ID = { type: 'string' as const, minLength: 1 }
 
-function call<T = Record<string, unknown>>(ctx: CommandContext, method: string, params: Record<string, unknown>): Promise<T> {
-  return ctx.clients.call('control-panel', method, params, {
-    traceId: ctx.traceId, signal: ctx.signal, timeoutMs: Math.max(1, (ctx.deadline ?? Date.now() + 60000) - Date.now()),
-  })
+async function call<T = Record<string, unknown>>(ctx: CommandContext, method: string, params: Record<string, unknown>): Promise<T> {
+  try {
+    return await ctx.clients.call<T>('control-panel', method, params, {
+      traceId: ctx.traceId, signal: ctx.signal, timeoutMs: Math.max(1, (ctx.deadline ?? Date.now() + 60000) - Date.now()),
+    })
+  } catch (error) {
+    throw installRefusal(error instanceof Error ? error.message : String(error)) ?? error
+  }
 }
 
 function requestOf(input: Record<string, unknown>, enabled: boolean): Record<string, unknown> {
