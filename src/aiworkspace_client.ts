@@ -322,7 +322,11 @@ export interface AiwsTemplateItem {
   /** Anything the template's author keeps with it (a picture template's `{ kind, mode, roles }`): a JSON object of at
    * most 4096 bytes of JSON text, never read by the service. */
   meta?: Record<string, unknown>
+  /** Manifest 6 (N2): `workspace` makes a new Workspace; `canvas` and `paper` are added into one. */
+  category?: AiwsTemplateCategory
 }
+
+export type AiwsTemplateCategory = 'workspace' | 'canvas' | 'paper'
 
 /** One template to export (`ext.export_template`, `ext.pack` / `ext.install` `templates`): chosen Surfaces (and data
  * entities) of the Workspace. */
@@ -355,13 +359,26 @@ export interface AiwsLibraryPackage {
   version: string
   title: string
   author: string
-  mode: string
+  /** `system` (preinstalled by the product), `pikg` (a package file), `workspace` (saved from a Workspace). */
+  origin: 'system' | 'pikg' | 'workspace'
   installed_at: string
   /** The package's manifest_version is above what the service reads: listed, not importable. */
   needs_newer?: boolean
-  controls: { ident: string; name: string; kind: string; version: number; digest: string; dir: string; title?: string; description?: string; catalog?: Record<string, unknown>; deps?: string[] }[]
-  templates?: { id: string; title: string; description?: string; params?: Record<string, AiwsTemplateParam>; requires: AiwsTemplateItem['requires']; meta: Record<string, unknown> | null }[]
+  /** What rule 3 recorded for a package file (doc/pikg/types.md); null for a Workspace's own entry. */
+  app_doc_object_id: string | null
+  pikg_digest: string | null
+  security_level: 'system' | 'trusted' | 'friend' | 'self_signed' | 'stranger' | 'unsigned' | null
+  risk_level: 'low' | 'medium' | 'high' | null
+  signer_did: string | null
+  approved_by: string | null
+  source: { kind: string; referrer?: string; curator?: string; note?: string } | null
+  controls: { ident: string; name: string; kind: string; version: number; digest: string; dir: string; title?: string; description?: string; catalog?: Record<string, unknown>; deps?: string[]; migrations?: AiwsControlMigration[] }[]
+  templates?: { id: string; title: string; description?: string; params?: Record<string, AiwsTemplateParam>; requires: AiwsTemplateItem['requires']; meta: Record<string, unknown> | null; category: AiwsTemplateCategory | null }[]
 }
+
+/** A control's migration from an older version (manifest 6, M13): `ext.upgrade` applies the one from the version a
+ * Workspace holds when its caller gives none. */
+export interface AiwsControlMigration extends AiwsMigration { from: number; to: number }
 
 /** `ext.pack`: the `.pikg` the service wrote into the caller's `exports` bucket. */
 export interface AiwsExtPackResult {

@@ -52,6 +52,7 @@ const MEDIA_TYPE_BY_EXTENSION: Record<string, string> = {
   ppt: 'application/vnd.ms-powerpoint',
   odt: 'application/vnd.oasis.opendocument.text',
   zip: 'application/zip',
+  pikg: 'application/vnd.buckyos.pikg+zip',
   tar: 'application/x-tar',
   gz: 'application/gzip',
   '7z': 'application/x-7z-compressed',

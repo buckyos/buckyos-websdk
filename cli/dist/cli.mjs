@@ -2,7 +2,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import * as nodePath from "node:path";
 import { resolve as resolve$5, dirname as dirname$3 } from "node:path";
-import { BuckyOSSDK, RuntimeType, buckyos, namelib, VerifyHubClient, createAppInstanceId, parseSessionTokenClaims, ndn, verifyBundle, controlSkeleton, aiwsContentDigest, AIWS_MANIFEST_VERSION, AIWS_MANIFEST_FILE, taskMgrTaskEventPath, ndm_proxy, objectUrl as objectUrl$1, ExecutorCommandStream, resolveBindings, noUiDialogs, createOps, orderKeyBetween, bindingsPayload, AIWS_PROTOCOL_VERSION, BindFailure, aiwsTarget, watchControl, buildControl, pullControl, exportBundle, AiwsFailure, tableDelete, optionAdd, fieldAdd, tableSet, tableInsert, textAppend, textDeleteBlocks, textReplaceAll, textReplaceBlock, move, rename, setProps, folderCreate, canvasCreate, blockCreate, NfspClient, AiwsSourceError, packBuildFiles, commitOps, aiwsPageUrl, templateDir, isSourcePath } from "buckyos/node";
+import { BuckyOSSDK, RuntimeType, buckyos, namelib, VerifyHubClient, createAppInstanceId, parseSessionTokenClaims, pikg, controlSkeleton, aiwsContentDigest, AIWS_MANIFEST_VERSION, AIWS_MANIFEST_FILE, taskMgrTaskEventPath, ndm_proxy, ndn, objectUrl as objectUrl$1, ExecutorCommandStream, resolveBindings, noUiDialogs, createOps, orderKeyBetween, bindingsPayload, AIWS_PROTOCOL_VERSION, BindFailure, aiwsTarget, watchControl, buildControl, pullControl, exportBundle, AiwsFailure, tableDelete, optionAdd, fieldAdd, tableSet, tableInsert, textAppend, textDeleteBlocks, textReplaceAll, textReplaceBlock, move, rename, setProps, folderCreate, canvasCreate, blockCreate, NfspClient, AiwsSourceError, packBuildFiles, commitOps, aiwsPageUrl, templateDir, isSourcePath } from "buckyos/node";
 import * as provisionSdk from "buckyos/provision";
 import { providerErrorFromRpc, AiccLlmClient, LLMComputeException } from "buckyos/xllm";
 import { createHash } from "node:crypto";
@@ -550,7 +550,7 @@ function buildDistributionPolicy(options) {
   for (const candidate of parsed.writeParents) {
     writePaths.add(path.dirname(resolveInputPath(candidate, cwd, path)));
   }
-  const subprocesses = parsed.module === "pikg" && ["init", "build"].includes(parsed.verb ?? "") ? ["docker"] : parsed.module === "aiws" && ["run-exec", "run-program"].includes(parsed.verb ?? "") && options.runtimeExecutable ? [options.runtimeExecutable] : options.distribution === "system" && parsed.module === "obj" && parsed.verb === "call" ? [path.join(buckyosRoot, "bin", "opendan", path.sep === "\\" ? "agent_tool.exe" : "agent_tool")] : [];
+  const subprocesses = parsed.module === "pikg" && ["init", "build"].includes(parsed.verb ?? "") ? ["docker"] : parsed.module === "pikg" && parsed.verb === "doctor" ? [path.join(buckyosRoot, "bin", "opendan", path.sep === "\\" ? "opendan.exe" : "opendan")] : parsed.module === "aiws" && ["run-exec", "run-program"].includes(parsed.verb ?? "") && options.runtimeExecutable ? [options.runtimeExecutable] : options.distribution === "system" && parsed.module === "obj" && parsed.verb === "call" ? [path.join(buckyosRoot, "bin", "opendan", path.sep === "\\" ? "agent_tool.exe" : "agent_tool")] : [];
   const network = parsed.module !== void 0 && !["pikg", "command", "completion", "config", "provision"].includes(parsed.module);
   const allowedEnvironment = options.distribution === "developer" ? TOOL_ENVIRONMENT_NAMES.filter((name) => name !== "BUCKYOS_ROOT") : TOOL_ENVIRONMENT_NAMES;
   return Object.freeze({
@@ -2687,11 +2687,11 @@ function createConfigModule() {
           "buckyos config get zone --profile-name production"
         ],
         handler: async (ctx, input) => {
-          const profileName = optionalString$4(input.profile_name);
+          const profileName = optionalString$3(input.profile_name);
           const value = profileName ? await ctx.configStore.readProfile(profileName) : await ctx.configStore.readConfig();
           if (!value)
             throw new UsageError("PROFILE_NOT_FOUND", `profile not found: ${profileName}`);
-          const key = optionalString$4(input.key);
+          const key = optionalString$3(input.key);
           if (!key)
             return { value };
           if (!Object.hasOwn(value, key)) {
@@ -2735,7 +2735,7 @@ function createConfigModule() {
         handler: async (ctx, input) => {
           const key = String(input.key);
           const rawValue = String(input.value);
-          const profileName = optionalString$4(input.profile_name);
+          const profileName = optionalString$3(input.profile_name);
           if (profileName) {
             validateProfileName(profileName);
             const profile = await ctx.configStore.readProfile(profileName) ?? { schema_version: 1 };
@@ -2881,7 +2881,7 @@ function outputValue(value) {
   }
   return value;
 }
-function optionalString$4(value) {
+function optionalString$3(value) {
   return typeof value === "string" && value ? value : void 0;
 }
 function completionScript(registry, shell) {
@@ -3289,29 +3289,89 @@ const ZIP_CENTRAL_SIGNATURE = 33639248;
 const ZIP_EOCD_SIGNATURE = 101010256;
 const ZIP64_EOCD_SIGNATURE = 101075792;
 const ZIP64_LOCATOR_SIGNATURE = 117853008;
-const MAX_CENTRAL_DIRECTORY = 64 * 1024 * 1024;
-const MAX_PIKG_ENTRIES = 4096;
-const CRC_TABLE = new Uint32Array(256);
-for (let index = 0; index < CRC_TABLE.length; index++) {
-  let value = index;
-  for (let bit = 0; bit < 8; bit++)
-    value = value >>> 1 ^ (value & 1 ? 3988292384 : 0);
-  CRC_TABLE[index] = value >>> 0;
+const MAX_PIKG_ENTRIES = pikg.MAX_PIKG_ENTRIES;
+const MAX_PIKG_DIR_ENTRIES = pikg.MAX_PIKG_DIR_ENTRIES;
+function toolError(error) {
+  if (!(error instanceof Error) || error.name !== "PikgError")
+    return error;
+  const failure2 = error;
+  if (failure2.code === "INVALID_PACKAGE") {
+    return new ToolError("INVALID_PACKAGE", failure2.message, 6, false, {
+      stage: failure2.stage,
+      ...failure2.entry ? { entry: failure2.entry } : {}
+    });
+  }
+  return new UsageError(failure2.code, failure2.message);
 }
-async function digestFile(path) {
+function mapErrors(run) {
+  return (...args) => {
+    let result;
+    try {
+      result = run(...args);
+    } catch (error) {
+      throw toolError(error);
+    }
+    if (result instanceof Promise) {
+      return result.catch((error) => {
+        throw toolError(error);
+      });
+    }
+    return result;
+  };
+}
+const hostHash = () => getHost().createHash("sha256");
+async function hostFileSource(path) {
+  const stat2 = await getHost().stat(path);
+  if (!stat2.isFile)
+    throw new ToolError("INVALID_PACKAGE", "PIKG is not a ZIP file", 6, false, { stage: "container" });
+  let file;
+  let queue = Promise.resolve();
+  const read2 = async (offset, length) => {
+    file ??= await getHost().open(path, { read: true });
+    await file.seek(offset);
+    const output = new Uint8Array(length);
+    let position = 0;
+    while (position < length) {
+      const count = await file.read(output.subarray(position));
+      if (count === null)
+        throw new ToolError("INVALID_PACKAGE", "ZIP file is truncated", 6, false, { stage: "container" });
+      position += count;
+    }
+    return output;
+  };
+  return {
+    size: stat2.size,
+    read(offset, length) {
+      const next = queue.then(() => read2(offset, length));
+      queue = next.catch(() => void 0);
+      return next;
+    },
+    async close() {
+      await queue;
+      await file?.close();
+      file = void 0;
+    }
+  };
+}
+async function digestFile(path, range) {
   const file = await getHost().open(path, { read: true });
   const sha = getHost().createHash("sha256");
   let crc = 4294967295;
   let size = 0;
   try {
+    if (range)
+      await file.seek(range.offset);
     const buffer = new Uint8Array(256 * 1024);
-    while (true) {
-      const read2 = await file.read(buffer);
-      if (read2 === null)
+    while (!range || size < range.length) {
+      const read2 = await file.read(range ? buffer.subarray(0, Math.min(buffer.length, range.length - size)) : buffer);
+      if (read2 === null) {
+        if (range)
+          throw new ToolError("SOURCE_CHANGED", `file is shorter than expected: ${path}`);
         break;
+      }
       const chunk = buffer.subarray(0, read2);
       sha.update(chunk);
-      crc = updateCrc32(crc, chunk);
+      crc = pikg.updateCrc32(crc, chunk);
       size += read2;
       if (!Number.isSafeInteger(size))
         throw new UsageError("FILE_TOO_LARGE", "file is too large");
@@ -3325,6 +3385,147 @@ function sha256Bytes(bytes) {
   const sha = getHost().createHash("sha256");
   sha.update(bytes);
   return sha.digestHex();
+}
+const readTarGz = mapErrors(pikg.readTarGz);
+const listTarGzStream = mapErrors(pikg.listTarGzStream);
+function fileReadableStream(path) {
+  let file;
+  return new ReadableStream({
+    async pull(controller) {
+      file ??= await getHost().open(path, { read: true });
+      const buffer = new Uint8Array(256 * 1024);
+      const read2 = await file.read(buffer);
+      if (read2 === null) {
+        await file.close();
+        controller.close();
+        return;
+      }
+      controller.enqueue(buffer.subarray(0, read2));
+    },
+    async cancel() {
+      await file?.close();
+    }
+  });
+}
+async function openZip(path, maxEntries = MAX_PIKG_ENTRIES) {
+  const source = await hostFileSource(path);
+  try {
+    const archive = await mapErrors(pikg.openZipSource)(pikg.cachedSource(source), maxEntries);
+    return { path: resolve$3(path), size: archive.size, entries: archive.entries, byName: archive.byName };
+  } finally {
+    await source.close();
+  }
+}
+function zipEntryStream(path, entry) {
+  let reader;
+  let source;
+  return new ReadableStream({
+    async start() {
+      source = await hostFileSource(path);
+      reader = pikg.zipEntryStream({ source, size: source.size, entries: [], byName: /* @__PURE__ */ new Map() }, entry).getReader();
+    },
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          await source?.close();
+          controller.close();
+        } else
+          controller.enqueue(value);
+      } catch (error) {
+        await source?.close();
+        controller.error(toolError(error));
+      }
+    },
+    async cancel() {
+      await reader?.cancel();
+      await source?.close();
+    }
+  });
+}
+async function createDirSnapshot(sourceDir, rootName, jsonPath, chunksPath) {
+  const before = await snapshotTree(sourceDir);
+  const placed = /* @__PURE__ */ new Map();
+  const files = [];
+  const directories = [];
+  let offset = 0;
+  const output = await getHost().open(chunksPath, { createNew: true, write: true, mode: 384 });
+  try {
+    for (const source of before.sources) {
+      if (source.kind === "directory") {
+        directories.push(source.path);
+        continue;
+      }
+      const chunks = [];
+      const input = await getHost().open(source.physicalPath, { read: true });
+      try {
+        let remaining = source.size;
+        while (remaining > 0) {
+          const piece = new Uint8Array(Math.min(pikg.DIR_CHUNK_SIZE, remaining));
+          let filled = 0;
+          while (filled < piece.length) {
+            const read2 = await input.read(piece.subarray(filled));
+            if (read2 === null)
+              throw new ToolError("SOURCE_CHANGED", `subpackage source changed while it was read: ${source.path}`);
+            filled += read2;
+          }
+          const id = pikg.mixChunkId(piece.length, sha256Bytes(piece));
+          if (!placed.has(id)) {
+            await writeAll(output, piece);
+            placed.set(id, [offset, piece.length]);
+            offset += piece.length;
+          }
+          chunks.push(id);
+          remaining -= piece.length;
+        }
+      } finally {
+        await input.close();
+      }
+      files.push({ path: source.path, size: source.size, chunks });
+    }
+    await output.sync();
+  } finally {
+    await output.close();
+  }
+  const after = await snapshotTree(sourceDir);
+  if (after.identity !== before.identity)
+    throw new ToolError("SOURCE_CHANGED", "subpackage source changed while it was read");
+  const closure = mapErrors(pikg.buildDirClosure)(rootName, files, directories);
+  const snapshot = {
+    root: closure.root,
+    objects: Object.fromEntries([...closure.objects].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)),
+    chunks: [...placed].map(([id, [at, length]]) => [id, at, length])
+  };
+  await getHost().writeTextFile(jsonPath, `${JSON.stringify(snapshot, null, 2)}
+`, { createNew: true, mode: 384 });
+  return { root: closure.root, totalSize: closure.totalSize, objects: closure.objects.size, chunks: placed.size };
+}
+async function copyZipEntryToWriter(archive, entry, output) {
+  const reader = zipEntryStream(archive.path, entry).getReader();
+  const crc = { value: 4294967295, size: 0 };
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done)
+      break;
+    crc.value = pikg.updateCrc32(crc.value, value);
+    crc.size += value.length;
+    await writeAll(output, value);
+  }
+  if (crc.size !== entry.size || (crc.value ^ 4294967295) >>> 0 !== entry.crc32) {
+    throw new ToolError("INVALID_PACKAGE", `entry changed while copied: ${entry.name}`, 6, false, { stage: "content" });
+  }
+}
+async function snapshotTree(root) {
+  const sources = await collectTarSources(await getHost().realPath(root));
+  return {
+    sources: sources.map((source) => ({
+      path: source.archivePath.replace(/\/$/, ""),
+      physicalPath: source.physicalPath,
+      kind: source.kind,
+      size: source.size
+    })),
+    identity: JSON.stringify(sources.map(sourceIdentity))
+  };
 }
 async function createDeterministicTarGz(sourceDir, destination) {
   const root = await getHost().realPath(sourceDir);
@@ -3360,180 +3561,8 @@ async function createDeterministicTarGz(sourceDir, destination) {
 async function gzipFile(source, destination) {
   await getHost().gzipFile(source, destination);
 }
-async function readTarGz(bytes, limit) {
-  const tar = await gunzipBytes(bytes, limit);
-  const files = [];
-  const seen = /* @__PURE__ */ new Set();
-  let offset = 0;
-  while (offset + BLOCK_SIZE <= tar.length && tar.subarray(offset, offset + BLOCK_SIZE).some(Boolean)) {
-    const header = parseTarHeader(tar.subarray(offset, offset + BLOCK_SIZE));
-    const start = offset + BLOCK_SIZE;
-    if (start + header.size > tar.length) {
-      throw invalidZip("payload", `tar entry is truncated: ${header.path}`);
-    }
-    offset = start + Math.ceil(header.size / BLOCK_SIZE) * BLOCK_SIZE;
-    if (header.kind !== "file")
-      continue;
-    if (seen.has(header.path))
-      throw invalidZip("payload", `duplicate tar entry: ${header.path}`);
-    seen.add(header.path);
-    files.push({ path: header.path, executable: header.executable, bytes: tar.slice(start, start + header.size) });
-  }
-  return files;
-}
-function parseTarHeader(block) {
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  const text2 = (offset, length) => decoder.decode(block.subarray(offset, offset + length)).replace(/\0.*$/s, "");
-  let raw;
-  let size;
-  let mode;
-  try {
-    const prefix = text2(257, 6) === "ustar" ? text2(345, 155) : "";
-    raw = prefix ? `${prefix}/${text2(0, 100)}` : text2(0, 100);
-    size = Number.parseInt(text2(124, 12).trim() || "0", 8);
-    mode = Number.parseInt(text2(100, 8).trim() || "0", 8);
-  } catch {
-    throw invalidZip("payload", "tar header is not valid UTF-8");
-  }
-  if (!Number.isSafeInteger(size) || size < 0) {
-    throw invalidZip("payload", `tar entry is truncated: ${raw}`);
-  }
-  const type = String.fromCharCode(block[156] || 48);
-  const path = raw.replace(/^(?:\.\/)+/, "").replace(/\/$/, "");
-  if (type === "5" && (path === "" || path === ".")) {
-    return { path, kind: "root", size, executable: false };
-  }
-  if (!path || path.startsWith("/") || /^[A-Za-z]:/.test(path) || path.includes("\\") || path.split("/").some((segment) => !segment || segment === "." || segment === "..")) {
-    throw invalidZip("payload", `unsafe tar entry path: ${JSON.stringify(raw)}`);
-  }
-  if (type !== "5" && type !== "0") {
-    throw invalidZip("payload", `tar entry is not a regular file or directory: ${path}`);
-  }
-  return { path, kind: type === "5" ? "directory" : "file", size, executable: (mode & 73) !== 0 };
-}
-async function listTarGzStream(gzip, limit, capture2) {
-  const listing = { files: /* @__PURE__ */ new Map(), directories: /* @__PURE__ */ new Set(), captured: /* @__PURE__ */ new Map() };
-  const header = new Uint8Array(BLOCK_SIZE);
-  let headerFill = 0;
-  let skip = 0;
-  let body;
-  let ended = false;
-  let total = 0;
-  try {
-    const stream = gzip.pipeThrough(
-      new DecompressionStream("gzip")
-    );
-    for await (const chunk of stream) {
-      total += chunk.length;
-      if (total > limit)
-        throw invalidZip("limits", "payload expands beyond the size limit");
-      let offset = 0;
-      while (offset < chunk.length && !ended) {
-        if (skip > 0) {
-          const take2 = Math.min(skip, chunk.length - offset);
-          if (body && body.fill < body.bytes.length) {
-            const part = Math.min(take2, body.bytes.length - body.fill);
-            body.bytes.set(chunk.subarray(offset, offset + part), body.fill);
-            body.fill += part;
-            if (body.fill === body.bytes.length) {
-              listing.captured.set(body.path, body.bytes);
-              body = void 0;
-            }
-          }
-          skip -= take2;
-          offset += take2;
-          continue;
-        }
-        const take = Math.min(BLOCK_SIZE - headerFill, chunk.length - offset);
-        header.set(chunk.subarray(offset, offset + take), headerFill);
-        headerFill += take;
-        offset += take;
-        if (headerFill < BLOCK_SIZE)
-          break;
-        headerFill = 0;
-        if (!header.some(Boolean)) {
-          ended = true;
-          break;
-        }
-        const entry = parseTarHeader(header);
-        skip = Math.ceil(entry.size / BLOCK_SIZE) * BLOCK_SIZE;
-        if (entry.kind === "directory")
-          listing.directories.add(entry.path);
-        if (entry.kind !== "file")
-          continue;
-        if (listing.files.has(entry.path)) {
-          throw invalidZip("payload", `duplicate tar entry: ${entry.path}`);
-        }
-        listing.files.set(entry.path, { size: entry.size, executable: entry.executable });
-        if (capture2(entry.path, entry.size)) {
-          if (entry.size === 0)
-            listing.captured.set(entry.path, new Uint8Array());
-          else
-            body = { path: entry.path, bytes: new Uint8Array(entry.size), fill: 0 };
-        }
-      }
-    }
-  } catch (error) {
-    if (error instanceof ToolError)
-      throw error;
-    throw invalidZip("compression", "payload is not a valid gzip stream");
-  }
-  if (skip > 0 || headerFill > 0 || body)
-    throw invalidZip("payload", "tar stream is truncated");
-  return listing;
-}
-function fileReadableStream(path) {
-  let file;
-  return new ReadableStream({
-    async pull(controller) {
-      file ??= await getHost().open(path, { read: true });
-      const buffer = new Uint8Array(256 * 1024);
-      const read2 = await file.read(buffer);
-      if (read2 === null) {
-        await file.close();
-        controller.close();
-        return;
-      }
-      controller.enqueue(buffer.subarray(0, read2));
-    },
-    async cancel() {
-      await file?.close();
-    }
-  });
-}
-async function gunzipBytes(bytes, limit) {
-  const stream = new ReadableStream({
-    start(controller) {
-      controller.enqueue(bytes);
-      controller.close();
-    }
-  }).pipeThrough(
-    new DecompressionStream("gzip")
-  );
-  const chunks = [];
-  let size = 0;
-  try {
-    for await (const chunk of stream) {
-      size += chunk.length;
-      if (size > limit)
-        throw invalidZip("limits", "payload expands beyond the size limit");
-      chunks.push(chunk);
-    }
-  } catch (error) {
-    if (error instanceof ToolError)
-      throw error;
-    throw invalidZip("compression", "payload is not a valid gzip stream");
-  }
-  const result = new Uint8Array(size);
-  let position = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, position);
-    position += chunk.length;
-  }
-  return result;
-}
-async function writeStoredZip(destination, sources) {
-  if (sources.length > MAX_PIKG_ENTRIES) {
+async function writeStoredZip(destination, sources, maxEntries = MAX_PIKG_ENTRIES) {
+  if (sources.length > maxEntries) {
     throw new UsageError("TOO_MANY_ENTRIES", "PIKG contains too many entries");
   }
   const names = /* @__PURE__ */ new Set();
@@ -3543,14 +3572,10 @@ async function writeStoredZip(destination, sources) {
     if (names.has(source.name))
       throw invalidZip("structure", `duplicate entry: ${source.name}`);
     names.add(source.name);
-    if (source.bytes === void 0 === (source.path === void 0)) {
+    if ([source.bytes, source.path, source.zip].filter((body) => body !== void 0).length !== 1) {
       throw new Error(`zip source ${source.name} must provide exactly one body`);
     }
-    const digest = source.bytes ? {
-      size: source.bytes.byteLength,
-      sha256: sha256Bytes(source.bytes),
-      crc32: crc32(source.bytes)
-    } : await digestFile(source.path);
+    const digest = source.bytes ? { size: source.bytes.byteLength, sha256: "", crc32: pikg.crc32(source.bytes) } : source.zip ? { size: source.zip.entry.size, sha256: "", crc32: source.zip.entry.crc32 } : await digestFile(source.path, source.range);
     prepared.push({
       ...source,
       nameBytes: new TextEncoder().encode(source.name),
@@ -3585,8 +3610,10 @@ async function writeStoredZip(destination, sources) {
       offset += local.length;
       if (source.bytes) {
         await writeAll(output, source.bytes);
+      } else if (source.zip) {
+        await copyZipEntryToWriter(source.zip.archive, source.zip.entry, output);
       } else {
-        await copyFileToWriter(source.path, output);
+        await copyFileToWriter(source.path, output, source.range);
       }
       offset += source.digest.size;
       const centralExtra = source.zip64 ? zip64Extra([source.digest.size, source.digest.size, source.offset]) : EMPTY;
@@ -3649,314 +3676,6 @@ async function writeStoredZip(destination, sources) {
   } finally {
     await output.close();
   }
-}
-async function openZip(path) {
-  const stat2 = await getHost().stat(path);
-  if (!stat2.isFile || stat2.size < 22)
-    throw invalidZip("container", "PIKG is not a ZIP file");
-  const file = await getHost().open(path, { read: true });
-  try {
-    const magic = await readAt(file, 0, 4);
-    if (new DataView(magic.buffer, magic.byteOffset, magic.byteLength).getUint32(0, true) !== ZIP_LOCAL_SIGNATURE) {
-      throw invalidZip("container", "PIKG magic mismatch");
-    }
-    const tailLength = Math.min(stat2.size, 22 + 65535);
-    const tail = await readAt(file, stat2.size - tailLength, tailLength);
-    const eocdPosition = findLastSignature(tail, ZIP_EOCD_SIGNATURE);
-    if (eocdPosition < 0 || eocdPosition + 22 > tail.length) {
-      throw invalidZip("container", "ZIP end-of-central-directory record is missing");
-    }
-    const eocd = new DataView(
-      tail.buffer,
-      tail.byteOffset + eocdPosition,
-      tail.length - eocdPosition
-    );
-    const commentLength = eocd.getUint16(20, true);
-    if (eocdPosition + 22 + commentLength !== tail.length) {
-      throw invalidZip("container", "ZIP has trailing data or a truncated comment");
-    }
-    if (eocd.getUint16(4, true) !== 0 || eocd.getUint16(6, true) !== 0) {
-      throw invalidZip("container", "multi-disk ZIP files are not supported");
-    }
-    let count = eocd.getUint16(10, true);
-    if (eocd.getUint16(8, true) !== count) {
-      throw invalidZip("container", "ZIP entry counts disagree");
-    }
-    let centralSize = eocd.getUint32(12, true);
-    let centralOffset = eocd.getUint32(16, true);
-    if (count === 65535 || centralSize === 4294967295 || centralOffset === 4294967295) {
-      const eocdAbsolute = stat2.size - tailLength + eocdPosition;
-      if (eocdAbsolute < 20)
-        throw invalidZip("container", "ZIP64 locator is missing");
-      const locatorBytes = await readAt(file, eocdAbsolute - 20, 20);
-      const locator = new DataView(locatorBytes.buffer, locatorBytes.byteOffset, 20);
-      if (locator.getUint32(0, true) !== ZIP64_LOCATOR_SIGNATURE) {
-        throw invalidZip("container", "ZIP64 locator signature mismatch");
-      }
-      if (locator.getUint32(4, true) !== 0 || locator.getUint32(16, true) !== 1) {
-        throw invalidZip("container", "multi-disk ZIP64 files are not supported");
-      }
-      const recordOffset = uint64(locator, 8);
-      const recordBytes = await readAt(file, recordOffset, 56);
-      const record = new DataView(recordBytes.buffer, recordBytes.byteOffset, 56);
-      if (record.getUint32(0, true) !== ZIP64_EOCD_SIGNATURE) {
-        throw invalidZip("container", "ZIP64 end record signature mismatch");
-      }
-      if (record.getUint32(16, true) !== 0 || record.getUint32(20, true) !== 0) {
-        throw invalidZip("container", "multi-disk ZIP64 files are not supported");
-      }
-      if (uint64(record, 24) !== uint64(record, 32)) {
-        throw invalidZip("container", "ZIP64 entry counts disagree");
-      }
-      count = uint64(record, 32);
-      centralSize = uint64(record, 40);
-      centralOffset = uint64(record, 48);
-    }
-    if (count > MAX_PIKG_ENTRIES)
-      throw invalidZip("structure", "PIKG has too many entries");
-    if (centralSize > MAX_CENTRAL_DIRECTORY) {
-      throw invalidZip("structure", "PIKG central directory exceeds the size limit");
-    }
-    if (centralOffset + centralSize > stat2.size) {
-      throw invalidZip("container", "ZIP central directory is out of bounds");
-    }
-    const central = await readAt(file, centralOffset, centralSize);
-    const decoder = new TextDecoder("utf-8", { fatal: true });
-    const entries = [];
-    const byName = /* @__PURE__ */ new Map();
-    const fileNames = /* @__PURE__ */ new Set();
-    const directories = /* @__PURE__ */ new Set();
-    let position = 0;
-    for (let index = 0; index < count; index++) {
-      if (position + 46 > central.length || u32(central, position) !== ZIP_CENTRAL_SIGNATURE) {
-        throw invalidZip("structure", `central directory entry #${index} is truncated`);
-      }
-      const flags = u16(central, position + 8);
-      const compression = u16(central, position + 10);
-      const crc = u32(central, position + 16);
-      let compressedSize = u32(central, position + 20);
-      let size = u32(central, position + 24);
-      const nameLength = u16(central, position + 28);
-      const extraLength = u16(central, position + 30);
-      const commentLength2 = u16(central, position + 32);
-      const externalAttributes = u32(central, position + 38);
-      let localOffset = u32(central, position + 42);
-      const end = position + 46 + nameLength + extraLength + commentLength2;
-      if (end > central.length)
-        throw invalidZip("structure", "central directory is truncated");
-      let name;
-      try {
-        name = decoder.decode(central.subarray(position + 46, position + 46 + nameLength));
-      } catch {
-        throw invalidZip("structure", `entry #${index} name is not UTF-8`);
-      }
-      validateZipEntryName(name);
-      if (byName.has(name))
-        throw invalidZip("structure", `duplicate entry: ${name}`);
-      if (flags & 1)
-        throw invalidZip("structure", `encrypted entry is not allowed: ${name}`);
-      if (![0, 8].includes(compression)) {
-        throw invalidZip("structure", `unsupported compression method for ${name}`);
-      }
-      const extra = central.subarray(
-        position + 46 + nameLength,
-        position + 46 + nameLength + extraLength
-      );
-      if (size === 4294967295 || compressedSize === 4294967295 || localOffset === 4294967295) {
-        const values = parseZip64Extra(extra);
-        let valueIndex = 0;
-        if (size === 4294967295)
-          size = requiredZip64(values, valueIndex++, name);
-        if (compressedSize === 4294967295) {
-          compressedSize = requiredZip64(values, valueIndex++, name);
-        }
-        if (localOffset === 4294967295)
-          localOffset = requiredZip64(values, valueIndex++, name);
-      }
-      const mode = externalAttributes >>> 16 & 65535;
-      if ((mode & 61440) === 40960) {
-        throw invalidZip("structure", `symlink entry is not allowed: ${name}`);
-      }
-      const isDirectory = name.endsWith("/");
-      const normalized = name.replace(/\/$/, "");
-      if (isDirectory)
-        directories.add(normalized);
-      else
-        fileNames.add(name);
-      const entry = {
-        name,
-        compressedSize,
-        size,
-        crc32: crc,
-        compression,
-        flags,
-        localOffset,
-        dataOffset: 0,
-        externalAttributes,
-        isDirectory
-      };
-      entries.push(entry);
-      byName.set(name, entry);
-      position = end;
-    }
-    if (position !== central.length) {
-      throw invalidZip("structure", "central directory size mismatch");
-    }
-    for (const fileName of fileNames) {
-      const parts = fileName.split("/");
-      let prefix = "";
-      for (const part of parts.slice(0, -1)) {
-        prefix = prefix ? `${prefix}/${part}` : part;
-        directories.add(prefix);
-      }
-    }
-    const conflict = [...fileNames].find((name) => directories.has(name));
-    if (conflict)
-      throw invalidZip("structure", `path is both file and directory: ${conflict}`);
-    const intervals = [];
-    for (const entry of entries) {
-      const local = await readAt(file, entry.localOffset, 30);
-      if (u32(local, 0) !== ZIP_LOCAL_SIGNATURE) {
-        throw invalidZip("structure", `local header is missing for ${entry.name}`);
-      }
-      const localFlags = u16(local, 6);
-      const localCompression = u16(local, 8);
-      const localNameLength = u16(local, 26);
-      const localExtraLength = u16(local, 28);
-      if (localFlags !== entry.flags || localCompression !== entry.compression) {
-        throw invalidZip("structure", `local header disagrees for ${entry.name}`);
-      }
-      const localName = await readAt(file, entry.localOffset + 30, localNameLength);
-      let decodedLocalName;
-      try {
-        decodedLocalName = decoder.decode(localName);
-      } catch {
-        throw invalidZip("structure", `local entry name is not UTF-8: ${entry.name}`);
-      }
-      if (decodedLocalName !== entry.name) {
-        throw invalidZip("structure", `local entry name disagrees for ${entry.name}`);
-      }
-      entry.dataOffset = entry.localOffset + 30 + localNameLength + localExtraLength;
-      const end = entry.dataOffset + entry.compressedSize;
-      if (end > centralOffset) {
-        throw invalidZip("structure", `entry data is out of bounds: ${entry.name}`);
-      }
-      intervals.push([entry.localOffset, end, entry.name]);
-    }
-    intervals.sort((left, right) => left[0] - right[0]);
-    for (let index = 1; index < intervals.length; index++) {
-      if (intervals[index][0] < intervals[index - 1][1]) {
-        throw invalidZip("structure", `overlapping ZIP entries: ${intervals[index][2]}`);
-      }
-    }
-    return { path: resolve$3(path), size: stat2.size, entries, byName };
-  } finally {
-    await file.close();
-  }
-}
-async function readZipEntry(archive, entry, limit) {
-  if (entry.size > limit)
-    throw invalidZip("limits", `entry exceeds size limit: ${entry.name}`);
-  const chunks = [];
-  let size = 0;
-  const verification = createEntryVerification(entry);
-  try {
-    for await (const chunk of zipEntryStream(archive.path, entry)) {
-      size += chunk.byteLength;
-      if (size > limit || size > entry.size) {
-        throw invalidZip("limits", `entry expands beyond its declared size: ${entry.name}`);
-      }
-      verification.update(chunk);
-      chunks.push(chunk.slice());
-    }
-  } catch (error) {
-    if (error instanceof ToolError)
-      throw error;
-    throw invalidZip("compression", `failed to read entry ${entry.name}`);
-  }
-  verification.finish(size);
-  const result = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return result;
-}
-async function verifyZipEntry(archive, entry, expectedSha256) {
-  const verification = createEntryVerification(entry);
-  try {
-    for await (const chunk of zipEntryStream(archive.path, entry))
-      verification.update(chunk);
-  } catch (error) {
-    if (error instanceof ToolError)
-      throw error;
-    throw invalidZip("compression", `failed to read entry ${entry.name}`);
-  }
-  const result = verification.finish();
-  if (expectedSha256 && result.sha256 !== expectedSha256.toLowerCase()) {
-    throw invalidZip("content", `content digest mismatch: ${entry.name}`, entry.name);
-  }
-  return result;
-}
-function createEntryVerification(entry) {
-  const sha = getHost().createHash("sha256");
-  let crc = 4294967295;
-  let size = 0;
-  return {
-    update(chunk) {
-      size += chunk.length;
-      if (size > entry.size) {
-        throw invalidZip("limits", `entry is larger than declared: ${entry.name}`);
-      }
-      sha.update(chunk);
-      crc = updateCrc32(crc, chunk);
-    },
-    finish(actualSize = size) {
-      if (actualSize !== entry.size || size !== entry.size) {
-        throw invalidZip("content", `entry size mismatch: ${entry.name}`, entry.name);
-      }
-      const actualCrc = (crc ^ 4294967295) >>> 0;
-      if (actualCrc !== entry.crc32) {
-        throw invalidZip("content", `entry CRC mismatch: ${entry.name}`, entry.name);
-      }
-      return { size, sha256: sha.digestHex(), crc32: actualCrc };
-    }
-  };
-}
-function zipEntryStream(path, entry) {
-  let file;
-  let remaining = entry.compressedSize;
-  const compressed = new ReadableStream({
-    async start() {
-      file = await getHost().open(path, { read: true });
-      await file.seek(entry.dataOffset);
-    },
-    async pull(controller) {
-      if (!file || remaining === 0) {
-        void file?.close();
-        controller.close();
-        return;
-      }
-      const buffer = new Uint8Array(Math.min(256 * 1024, remaining));
-      const read2 = await file.read(buffer);
-      if (read2 === null) {
-        void file.close();
-        controller.error(invalidZip("container", `truncated entry: ${entry.name}`));
-        return;
-      }
-      remaining -= read2;
-      controller.enqueue(buffer.subarray(0, read2));
-    },
-    cancel() {
-      void file?.close();
-    }
-  });
-  if (entry.compression === 0)
-    return compressed;
-  return compressed.pipeThrough(
-    new DecompressionStream("deflate-raw")
-  );
 }
 async function collectTarSources(root) {
   const output = [];
@@ -4098,103 +3817,41 @@ function writeChecksum(target, value) {
   const text2 = value.toString(8).padStart(6, "0");
   writeString(target, 148, 8, `${text2}\0 `);
 }
-function validateZipEntryName(name) {
-  if (!name || name.includes("\0") || name.includes("\\") || name.startsWith("/")) {
-    throw invalidZip("structure", `unsafe entry name: ${JSON.stringify(name)}`);
-  }
-  if (/^[A-Za-z]:/.test(name))
-    throw invalidZip("structure", `absolute entry name: ${name}`);
-  const directory = name.endsWith("/");
-  const segments = name.split("/");
-  for (let index = 0; index < segments.length; index++) {
-    const segment = segments[index];
-    if (segment === "." || segment === ".." || !segment && !(directory && index === segments.length - 1)) {
-      throw invalidZip("structure", `unsafe entry name: ${name}`);
-    }
-  }
-}
 function invalidZip(stage, message2, entry) {
   return new ToolError("INVALID_PACKAGE", message2, 6, false, {
     stage,
     ...entry ? { entry } : {}
   });
 }
-function crc32(bytes) {
-  return (updateCrc32(4294967295, bytes) ^ 4294967295) >>> 0;
-}
-function updateCrc32(crc, bytes) {
-  let value = crc;
-  for (const byte of bytes)
-    value = CRC_TABLE[(value ^ byte) & 255] ^ value >>> 8;
-  return value >>> 0;
+function validateZipEntryName(name) {
+  try {
+    pikg.validateZipEntryName(name);
+  } catch (error) {
+    throw toolError(error);
+  }
 }
 async function writeAll(file, bytes) {
   let offset = 0;
   while (offset < bytes.length)
     offset += await file.write(bytes.subarray(offset));
 }
-async function copyFileToWriter(path, output) {
+async function copyFileToWriter(path, output, range) {
   const input = await getHost().open(path, { read: true });
   try {
+    if (range)
+      await input.seek(range.offset);
     const buffer = new Uint8Array(256 * 1024);
-    while (true) {
-      const read2 = await input.read(buffer);
+    let copied = 0;
+    while (!range || copied < range.length) {
+      const read2 = await input.read(range ? buffer.subarray(0, Math.min(buffer.length, range.length - copied)) : buffer);
       if (read2 === null)
         break;
       await writeAll(output, buffer.subarray(0, read2));
+      copied += read2;
     }
   } finally {
     await input.close();
   }
-}
-async function readAt(file, offset, length) {
-  if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 0) {
-    throw invalidZip("container", "ZIP offset is invalid");
-  }
-  await file.seek(offset);
-  const output = new Uint8Array(length);
-  let position = 0;
-  while (position < length) {
-    const read2 = await file.read(output.subarray(position));
-    if (read2 === null)
-      throw invalidZip("container", "ZIP file is truncated");
-    position += read2;
-  }
-  return output;
-}
-function findLastSignature(bytes, signature) {
-  for (let index = bytes.length - 4; index >= 0; index--) {
-    if (u32(bytes, index) === signature)
-      return index;
-  }
-  return -1;
-}
-function parseZip64Extra(extra) {
-  let position = 0;
-  while (position + 4 <= extra.length) {
-    const id = u16(extra, position);
-    const length = u16(extra, position + 2);
-    const end = position + 4 + length;
-    if (end > extra.length)
-      throw invalidZip("structure", "ZIP extra field is truncated");
-    if (id === 1) {
-      if (length % 8 !== 0)
-        throw invalidZip("structure", "ZIP64 extra field is malformed");
-      const view = new DataView(extra.buffer, extra.byteOffset + position + 4, length);
-      const values = [];
-      for (let offset = 0; offset < length; offset += 8)
-        values.push(uint64(view, offset));
-      return values;
-    }
-    position = end;
-  }
-  throw invalidZip("structure", "ZIP64 extra field is missing");
-}
-function requiredZip64(values, index, name) {
-  const value = values[index];
-  if (value === void 0)
-    throw invalidZip("structure", `ZIP64 values are missing for ${name}`);
-  return value;
 }
 function zip64Extra(values) {
   const output = new Uint8Array(4 + values.length * 8);
@@ -4209,19 +3866,6 @@ function setUint64(view, offset, value) {
     throw new Error("uint64 value is unsafe");
   view.setBigUint64(offset, BigInt(value), true);
 }
-function uint64(view, offset) {
-  const value = view.getBigUint64(offset, true);
-  if (value > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw invalidZip("limits", "ZIP64 value is too large");
-  }
-  return Number(value);
-}
-function u16(bytes, offset) {
-  return new DataView(bytes.buffer, bytes.byteOffset + offset, 2).getUint16(0, true);
-}
-function u32(bytes, offset) {
-  return new DataView(bytes.buffer, bytes.byteOffset + offset, 4).getUint32(0, true);
-}
 async function removeIfExists(path) {
   try {
     await getHost().remove(path);
@@ -4231,1511 +3875,209 @@ async function removeIfExists(path) {
   }
 }
 const EMPTY = new Uint8Array();
-const basename$1 = (path) => getHost().path.basename(path);
 const join$1 = (...parts) => getHost().path.join(...parts);
 const resolve$2 = (...parts) => getHost().path.resolve(...parts);
-const PACKAGE_META_SCHEMA = "buckyos.pikg.package-meta.v1";
-const DIST_MANIFEST_NAME = ".buckyos-pikg-dist.json";
-const APPDOC_ENTRY = "APPDOC.json";
-const APPDOC_JWT_ENTRY = "APPDOC.jwt";
-const PACKAGE_META_ENTRY = "PACKAGE_META.json";
-const MAX_APPDOC_BYTES = 1024 * 1024;
-const MAX_METADATA_ENTRY_BYTES = 8 * 1024 * 1024;
-const MAX_METADATA_TOTAL_BYTES = 64 * 1024 * 1024;
-const SAFE_SUBPACKAGE = /^[A-Za-z0-9._-]+$/;
-const SAFE_BNS_LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
-const SHA256_DIGEST = /^sha256:([0-9a-fA-F]{64})$/;
-const OBJECT_ID$1 = /^(appdoc|pkg):[0-9a-f]{64}$/;
-function validateSubpackageName(name) {
-  if (!SAFE_SUBPACKAGE.test(name) || name === "." || name === "..") {
-    throw new UsageError("INVALID_SUBPACKAGE_NAME", `invalid subpackage name: ${name}`);
-  }
-}
-function normalizeArch$1(value) {
-  switch (value.trim().toLowerCase()) {
-    case "amd64":
-    case "x86_64":
-    case "x64":
-      return "x86_64";
-    case "arm64":
-    case "aarch64":
-      return "aarch64";
-    default:
-      return value.trim().toLowerCase();
-  }
-}
-function normalizeOs(value) {
-  switch (value.trim().toLowerCase()) {
-    case "darwin":
-    case "apple":
-    case "macos":
-    case "osx":
-      return "macos";
-    case "win":
-    case "win32":
-    case "windows":
-      return "windows";
-    default:
-      return value.trim().toLowerCase();
-  }
-}
-function derivedSelector(key) {
-  const selectors = {
-    amd64_docker_image: { os: "linux", arch: "x86_64" },
-    aarch64_docker_image: { os: "linux", arch: "aarch64" },
-    amd64_linux_app: { os: "linux", arch: "x86_64" },
-    aarch64_linux_app: { os: "linux", arch: "aarch64" },
-    amd64_win_app: { os: "windows", arch: "x86_64" },
-    aarch64_win_app: { os: "windows", arch: "aarch64" },
-    amd64_apple_app: { os: "macos", arch: "x86_64" },
-    aarch64_apple_app: { os: "macos", arch: "aarch64" },
-    web: {},
-    agent: {},
-    agent_skills: {},
-    aiws: {},
-    script: {}
-  };
-  return selectors[key] ?? extToolsPlatformOfKey(key)?.selector;
-}
-function canonicalSelector(value, label) {
-  if (value === void 0)
-    return void 0;
-  const selector = expectObject$3(value, label);
-  rejectUnknown(selector, ["os", "arch", "min_kernel_version"], label);
-  const output = {};
-  for (const key of ["os", "arch", "min_kernel_version"]) {
-    if (selector[key] !== void 0) {
-      output[key] = expectNonEmptyString(selector[key], `${label}.${key}`);
-    }
-  }
-  if (output.os)
-    output.os = normalizeOs(output.os);
-  if (output.arch)
-    output.arch = normalizeArch$1(output.arch);
-  return output;
-}
-function assertSelectorCompatible(key, selector, label) {
-  const derived = derivedSelector(key);
-  if (!derived || !selector)
-    return;
-  for (const field of ["os", "arch"]) {
-    if (derived[field] !== void 0 && selector[field] !== derived[field]) {
-      throw new UsageError(
-        "SELECTOR_CONFLICT",
-        `${label}.${field} conflicts with the selector derived from ${key}`
-      );
-    }
-  }
-}
-function deriveAppNamespace(appDid) {
-  return appIdFromDid(appDid);
-}
-function appIdFromDid(appDid) {
-  const app = parseDid(appDid, "did");
-  if (app.id.includes("#") || app.id.includes("/") || app.id.includes("%") || app.id.includes(":")) {
-    throw new UsageError(
-      "INVALID_APP_ID",
-      "App DID must use hostname form without path, fragment, port, or encoding"
-    );
-  }
-  const labels = app.id.split(".");
-  if (labels.some((label) => !SAFE_BNS_LABEL.test(label))) {
-    throw new UsageError("INVALID_APP_ID", "App DID must contain canonical lowercase DNS labels");
-  }
-  if (app.method === "web") {
-    if (labels.length >= 3 && labels.at(-1) === "did") {
-      throw new UsageError(
-        "INVALID_APP_ID",
-        "did:web hostname conflicts with the reserved non-Web .did form"
-      );
-    }
-    return app.id;
-  }
-  return `${app.id}.${app.method}.did`;
-}
-function createPackageMeta(packageName, version, author, owner, payload, timestamp) {
-  const content = ndn.ChunkId.fromMix256Result(
-    payload.size,
-    ndn.hexToBytes(payload.sha256)
-  ).toString();
-  const value = {
-    name: packageName,
-    author,
-    owner,
-    create_time: timestamp,
-    last_update_time: timestamp,
-    size: payload.size,
-    content,
-    version
-  };
-  const objectId = ndn.buildNamedObjectByJson(ndn.OBJ_TYPE_PKG, value)[0].toString();
-  return { value, objectId };
-}
-function validatePermissions(value, label) {
-  if (!Array.isArray(value))
-    throw invalid("schema", `${label} must be an array`);
-  return value.map((raw, index) => {
-    const item = expectObject$3(raw, `${label}[${index}]`);
-    assertKnownFields(item, ["scope_path", "required", "actions", "exp"], `${label}[${index}]`);
-    expectNonEmptyString(item.scope_path, `${label}[${index}].scope_path`);
-    if (typeof item.required !== "boolean") {
-      throw invalid("schema", `${label}[${index}].required must be boolean`);
-    }
-    if (item.actions !== void 0 && (!Array.isArray(item.actions) || item.actions.some((action) => typeof action !== "string"))) {
-      throw invalid("schema", `${label}[${index}].actions must be a string array`);
-    }
-    if (item.exp !== null && item.exp !== void 0 && (typeof item.exp !== "number" || !Number.isInteger(item.exp) || item.exp < 0 || item.exp > 4294967295)) {
-      throw invalid("schema", `${label}[${index}].exp must be null or a uint32`);
-    }
-    return raw;
-  });
-}
-const BUCKET_POLICIES = ["documents", "app_data", "collected", "ambient", "temp", "cache"];
-function validateBuckets(config, label) {
-  if (config.storage_quota_mib !== void 0) {
-    expectUint(config.storage_quota_mib, `${label}.storage_quota_mib`, Number.MAX_SAFE_INTEGER);
-  }
-  let needsAppPool = false;
-  for (const [name, raw] of Object.entries(expectObject$3(config.buckets ?? {}, `${label}.buckets`))) {
-    const at = `${label}.buckets.${name}`;
-    if (!/^[A-Za-z0-9._-]{1,128}$/.test(name) || name === "." || name === "..") {
-      throw invalid("schema", `${at} is not a valid bucket name`);
-    }
-    const bucket = expectObject$3(raw, at);
-    assertKnownFields(
-      bucket,
-      ["kind", "data_policy", "scope", "versioning", "quota_mib", "max_objects", "default_ttl_days", "lifecycle"],
-      at
-    );
-    if (!["data", "object"].includes(String(bucket.kind)))
-      throw invalid("schema", `${at}.kind is data or object`);
-    const policy2 = String(bucket.data_policy);
-    if (!BUCKET_POLICIES.includes(policy2))
-      throw invalid("schema", `${at}.data_policy is invalid`);
-    if (bucket.scope !== void 0 && !["user", "zone"].includes(String(bucket.scope))) {
-      throw invalid("schema", `${at}.scope is user or zone`);
-    }
-    if (bucket.scope === "user")
-      delete bucket.scope;
-    optionalBoolean(bucket.versioning, `${at}.versioning`);
-    const userOwned = policy2 === "documents" || policy2 === "collected";
-    if (bucket.quota_mib !== void 0) {
-      expectUint(bucket.quota_mib, `${at}.quota_mib`, Number.MAX_SAFE_INTEGER);
-      if (userOwned)
-        throw invalid("schema", `${at}: a ${policy2} bucket uses the user's quota`);
-    }
-    if (bucket.max_objects !== void 0)
-      expectUint(bucket.max_objects, `${at}.max_objects`, Number.MAX_SAFE_INTEGER);
-    if (bucket.versioning === true && !["documents", "app_data", "collected"].includes(policy2)) {
-      throw invalid("schema", `${at}: a ${policy2} bucket cannot be versioned`);
-    }
-    if (bucket.default_ttl_days !== void 0) {
-      expectUint(bucket.default_ttl_days, `${at}.default_ttl_days`, 4294967295);
-      if (!["ambient", "temp", "cache"].includes(policy2)) {
-        throw invalid("schema", `${at}: a ${policy2} bucket cannot declare default_ttl_days`);
-      }
-    }
-    if (policy2 === "temp") {
-      const days = bucket.default_ttl_days;
-      if (typeof days !== "number" || days < 1 || days > 30) {
-        throw invalid("schema", `${at}: a temp bucket declares default_ttl_days 1..30`);
-      }
-    }
-    if (bucket.lifecycle !== void 0) {
-      const lifecycle = bucket.lifecycle;
-      if (!Array.isArray(lifecycle))
-        throw invalid("schema", `${at}.lifecycle must be an array`);
-      if (lifecycle.length === 0)
-        delete bucket.lifecycle;
-      for (const [index, rule] of lifecycle.entries()) {
-        const kind = String(expectObject$3(rule, `${at}.lifecycle[${index}]`).rule);
-        if (!["expire", "noncurrent_expire", "expired_delete_marker"].includes(kind)) {
-          throw invalid("schema", `${at}.lifecycle[${index}].rule is invalid`);
-        }
-        if (policy2 === "temp" || userOwned && kind !== "noncurrent_expire") {
-          throw invalid("schema", `${at}: a ${policy2} bucket does not accept the ${kind} rule`);
-        }
-      }
-    }
-    needsAppPool ||= policy2 === "app_data" || policy2 === "temp";
-  }
-  if (needsAppPool && config.storage_quota_mib === void 0) {
-    throw invalid("schema", `${label}.storage_quota_mib is required when app_data or temp buckets are declared`);
-  }
-}
-function validateServiceConfigTips(value, label) {
-  const config = expectObject$3(value, label);
-  for (const field of [
-    "service_endpoints",
-    "data_mount_points",
-    "local_cache_mount_points",
-    "external_mount_points",
-    "rdb_instances",
-    "bash_envs",
-    "runtime_caps"
-  ]) {
-    if (config[field] !== void 0)
-      expectObject$3(config[field], `${label}.${field}`);
-  }
-  for (const [name, raw] of Object.entries(
-    expectObject$3(config.service_endpoints ?? {}, `${label}.service_endpoints`)
-  )) {
-    const endpoint = expectObject$3(raw, `${label}.service_endpoints.${name}`);
-    assertKnownFields(
-      endpoint,
-      ["protocol", "inner_port", "required", "description", "expose"],
-      `${label}.service_endpoints.${name}`
-    );
-    if (!["http", "https", "tcp", "udp"].includes(String(endpoint.protocol))) {
-      throw invalid("schema", `${label}.service_endpoints.${name}.protocol is invalid`);
-    }
-    expectUint(endpoint.inner_port, `${label}.service_endpoints.${name}.inner_port`, 65535);
-    optionalBoolean(endpoint.required, `${label}.service_endpoints.${name}.required`);
-    validateStringMap(
-      endpoint.description ?? {},
-      `${label}.service_endpoints.${name}.description`
-    );
-    if (endpoint.expose !== void 0 && endpoint.expose !== null) {
-      const expose = expectObject$3(endpoint.expose, `${label}.service_endpoints.${name}.expose`);
-      assertKnownFields(
-        expose,
-        ["route", "scope", "allow_guest"],
-        `${label}.service_endpoints.${name}.expose`
-      );
-      const route = expectObject$3(expose.route, `${label}.service_endpoints.${name}.expose.route`);
-      if (route.type === "web") {
-        assertKnownFields(route, ["type"], `${label}.service_endpoints.${name}.expose.route`);
-      } else if (route.type === "port") {
-        assertKnownFields(
-          route,
-          ["type", "preferred_port"],
-          `${label}.service_endpoints.${name}.expose.route`
-        );
-        if (route.preferred_port !== void 0) {
-          expectUint(
-            route.preferred_port,
-            `${label}.service_endpoints.${name}.expose.route.preferred_port`,
-            65535
-          );
-        }
-      } else {
-        throw invalid("schema", `${label}.service_endpoints.${name}.expose.route.type is invalid`);
-      }
-      optionalString$3(expose.scope, `${label}.service_endpoints.${name}.expose.scope`);
-      optionalBoolean(
-        expose.allow_guest,
-        `${label}.service_endpoints.${name}.expose.allow_guest`
-      );
-    }
-  }
-  for (const field of [
-    "data_mount_points",
-    "local_cache_mount_points",
-    "external_mount_points"
-  ]) {
-    for (const [name, raw] of Object.entries(expectObject$3(config[field] ?? {}, `${label}.${field}`))) {
-      if (raw === null)
-        continue;
-      const mount = expectObject$3(raw, `${label}.${field}.${name}`);
-      assertKnownFields(
-        mount,
-        ["mount_point_name", "access", "reason"],
-        `${label}.${field}.${name}`
-      );
-      expectNonEmptyString(mount.mount_point_name, `${label}.${field}.${name}.mount_point_name`);
-      expectNonEmptyString(mount.access, `${label}.${field}.${name}.access`);
-      validateStringMap(mount.reason, `${label}.${field}.${name}.reason`);
-    }
-  }
-  for (const [name, raw] of Object.entries(
-    expectObject$3(config.rdb_instances ?? {}, `${label}.rdb_instances`)
-  )) {
-    const database = expectObject$3(raw, `${label}.rdb_instances.${name}`);
-    assertKnownFields(
-      database,
-      ["backend", "version", "schema", "connection"],
-      `${label}.rdb_instances.${name}`
-    );
-    if (!["sqlite", "postgres"].includes(String(database.backend))) {
-      throw invalid("schema", `${label}.rdb_instances.${name}.backend is invalid`);
-    }
-    if (database.version !== void 0) {
-      expectUint(
-        database.version,
-        `${label}.rdb_instances.${name}.version`,
-        Number.MAX_SAFE_INTEGER
-      );
-    }
-    const schemas = validateStringMap(
-      database.schema ?? {},
-      `${label}.rdb_instances.${name}.schema`
-    );
-    for (const backend of Object.keys(schemas)) {
-      if (!["sqlite", "postgres"].includes(backend)) {
-        throw invalid("schema", `${label}.rdb_instances.${name}.schema.${backend} is invalid`);
-      }
-    }
-    optionalString$3(database.connection, `${label}.rdb_instances.${name}.connection`);
-  }
-  validateBuckets(config, label);
-  if (config.instance_volume !== void 0) {
-    const volume = expectObject$3(config.instance_volume, `${label}.instance_volume`);
-    assertKnownFields(
-      volume,
-      ["mode", "quota_mib", "ephemeral_contents"],
-      `${label}.instance_volume`
-    );
-    if (volume.mode !== void 0 && !["required", "optional", "disabled"].includes(String(volume.mode))) {
-      throw invalid("schema", `${label}.instance_volume.mode is invalid`);
-    }
-    if (volume.quota_mib !== void 0) {
-      expectUint(volume.quota_mib, `${label}.instance_volume.quota_mib`, Number.MAX_SAFE_INTEGER);
-    }
-    if (volume.ephemeral_contents !== void 0 && (!Array.isArray(volume.ephemeral_contents) || volume.ephemeral_contents.some((item) => typeof item !== "string"))) {
-      throw invalid("schema", `${label}.instance_volume.ephemeral_contents must be a string array`);
-    }
-  }
-  for (const [name, raw] of Object.entries(expectObject$3(config.bash_envs ?? {}, `${label}.bash_envs`))) {
-    const environment2 = expectObject$3(raw, `${label}.bash_envs.${name}`);
-    assertKnownFields(environment2, ["required", "description"], `${label}.bash_envs.${name}`);
-    if (typeof environment2.required !== "boolean") {
-      throw invalid("schema", `${label}.bash_envs.${name}.required must be boolean`);
-    }
-    validateStringMap(environment2.description ?? {}, `${label}.bash_envs.${name}.description`);
-  }
-  validateStringMap(config.runtime_caps ?? {}, `${label}.runtime_caps`);
-  optionalString$3(config.container_param, `${label}.container_param`);
-  optionalString$3(config.start_param, `${label}.start_param`);
-  return config;
-}
-function appDocObjectId(value) {
-  return ndn.buildNamedObjectByJson("appdoc", value)[0].toString();
-}
-const AIWS_SUB_PACKAGE = "aiws";
-const MAX_AIWS_PAYLOAD_BYTES = 256 * 1024 * 1024;
-async function verifyAiwsPayload(tarGz) {
-  const files = /* @__PURE__ */ new Map();
-  for (const entry of await readTarGz(tarGz, MAX_AIWS_PAYLOAD_BYTES))
-    files.set(entry.path, entry.bytes);
-  let checked;
-  try {
-    checked = await verifyBundle(files);
-  } catch (error) {
-    throw invalid("aiws", `aiws bundle: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  const errors = checked.diagnostics.filter((d) => d.severity === "error");
-  if (errors.length > 0) {
-    throw invalid("aiws", `aiws bundle: ${errors.map((d) => `${d.file}: ${d.message}`).join("; ")}`);
-  }
-  return {
-    manifest_version: checked.manifest.manifest_version,
-    controls: checked.manifest.controls.map((c) => ({ ident: c.ident, kind: c.kind, version: c.version, digest: c.digest })),
-    templates: checked.manifest.workspace_templates.map((t) => ({ id: t.id, title: t.title, digest: t.digest, requires: t.requires }))
-  };
-}
-const EXT_TOOLS_APP_TYPE = "ext_tools";
-const EXT_TOOLS_MANIFEST_FILE = "ext-manifest.json";
-const EXT_TOOLS_MANIFEST_SCHEMA = "buckyos.ext_tools/1";
-const MAX_EXT_TOOLS_PAYLOAD_BYTES = 64 * 1024 * 1024 * 1024;
-const EXT_TOOLS_RESERVED_COMMANDS = [
-  "agent-session",
-  "agent_tool",
-  "ai_provider",
-  "ai_provider_test",
-  "ai_quota",
-  "aicc-tool",
-  "ask_user",
-  "buckyos",
-  "caption_image",
-  "detect_image",
-  "edit_image",
-  "edit_video",
-  "enhance_audio",
-  "extend_video",
-  "gen_image",
-  "gen_music",
-  "gen_video",
-  "import_office",
-  "import_table",
-  "inpaint_image",
-  "llm_understand_media",
-  "materialize_resource",
-  "ocr_image",
-  "reflow",
-  "remove_bg",
-  "resume_aicc_task",
-  "segment_image",
-  "speech_to_text",
-  "text_to_speech",
-  "upscale_image",
-  "upscale_video",
-  "xagent"
-];
-const MAX_EXT_TOOLS_LAUNCHER_BYTES = 1024 * 1024;
-const EXT_TOOLS_ID = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
-const EXT_TOOLS_COMMAND = /^[A-Za-z0-9_+-][A-Za-z0-9._+-]*$/;
-const EXT_TOOLS_WINDOWS_SUFFIXES = ["", ".exe", ".cmd", ".bat", ".ps1"];
-const BUILD_MACHINE_PATH = /(?:^|[\s"'=:(])(\/home\/|\/Users\/|\/root\/|\/tmp\/|\/var\/folders\/|\/opt\/buckyos\/|[A-Za-z]:\\\\?Users\\)/;
-const EXT_TOOLS_PLATFORMS = [
-  { name: "linux-x86_64", key: "ext_tools_linux_x86_64", selector: { os: "linux", arch: "x86_64" } },
-  { name: "linux-aarch64", key: "ext_tools_linux_aarch64", selector: { os: "linux", arch: "aarch64" } },
-  { name: "darwin-arm64", key: "ext_tools_darwin_arm64", selector: { os: "macos", arch: "aarch64" } },
-  { name: "darwin-x86_64", key: "ext_tools_darwin_x86_64", selector: { os: "macos", arch: "x86_64" } },
-  { name: "windows-x86_64", key: "ext_tools_windows_x86_64", selector: { os: "windows", arch: "x86_64" } }
-];
-function extToolsPlatformOfKey(key) {
-  return EXT_TOOLS_PLATFORMS.find((platform) => platform.key === key);
-}
-const EXT_TOOLS_VERSION = /^[A-Za-z0-9._+-]+$/;
-const EXT_TOOLS_ONLINE_FORMATS = ["zip", "tar.gz"];
-function unknownKeys(value, allowed) {
-  return Object.keys(value).filter((key) => !allowed.includes(key));
-}
-function isHttpsUrl(value) {
-  if (typeof value !== "string")
-    return false;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && url.hostname !== "";
-  } catch {
-    return false;
-  }
-}
-function extToolsOnlineSourceErrors(item, raw) {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw))
-    return ["must be an object"];
-  const source = raw;
-  const errors = unknownKeys(source, ["url", "sha256", "size_bytes", "format", "into", "rename", "overlay"]).map((key) => `${key} is not a field`);
-  if (!isHttpsUrl(source.url))
-    errors.push(`url ${JSON.stringify(source.url)} must be an https address`);
-  if (typeof source.sha256 !== "string" || !/^[0-9a-fA-F]{64}$/.test(source.sha256))
-    errors.push("sha256 must be 64 hex digits");
-  if (!Number.isSafeInteger(source.size_bytes) || source.size_bytes <= 0)
-    errors.push("size_bytes must be the size of the archive");
-  if (typeof source.format !== "string" || !EXT_TOOLS_ONLINE_FORMATS.includes(source.format))
-    errors.push(`format ${JSON.stringify(source.format)} must be zip or tar.gz`);
-  if (source.into !== void 0 && (typeof source.into !== "string" || !isSafeRelativePath(source.into)))
-    errors.push("into must be a relative path inside the item");
-  const pairs = source.rename === void 0 ? [] : source.rename;
-  const renamed = Array.isArray(pairs) && pairs.every(
-    (pair) => Array.isArray(pair) && pair.length === 2 && pair.every((path) => typeof path === "string" && isSafeRelativePath(path)) && pair[0] !== pair[1]
-  );
-  if (!renamed)
-    errors.push("rename must be [from, to] pairs of relative paths inside the item");
-  const root = `online/${item}`;
-  const overlay = source.overlay;
-  if (overlay !== void 0 && !(typeof overlay === "string" && isSafeRelativePath(overlay) && (overlay === root || overlay.startsWith(`${root}/`)))) {
-    errors.push(`overlay must be ${root} or a directory below it`);
-  }
-  return errors;
-}
-function extToolsOnlineErrors(manifest) {
-  const errors = [];
-  const items = /* @__PURE__ */ new Set();
-  if (manifest.online === void 0)
-    return { errors, items };
-  if (!Array.isArray(manifest.online))
-    return { errors: ["online must be a list of items"], items };
-  const platforms = Array.isArray(manifest.platforms) ? manifest.platforms : [];
-  for (const raw of manifest.online) {
-    const item = raw ?? {};
-    const id = item.id;
-    if (typeof id !== "string" || !EXT_TOOLS_ID.test(id)) {
-      errors.push(`online: id ${JSON.stringify(id)} must be lowercase letters, digits and -`);
-      continue;
-    }
-    if (items.has(id))
-      errors.push(`online: ${id} is listed twice`);
-    items.add(id);
-    for (const key of unknownKeys(item, ["id", "version", "desc", "license", "auto", "platforms"]))
-      errors.push(`online ${id}: ${key} is not a field`);
-    if (typeof item.version !== "string" || !EXT_TOOLS_VERSION.test(item.version))
-      errors.push(`online ${id}: version must be letters, digits and ._+-`);
-    for (const text2 of ["desc", "license"])
-      if (item[text2] !== void 0 && typeof item[text2] !== "string")
-        errors.push(`online ${id}: ${text2} must be a string`);
-    if (item.auto !== void 0 && typeof item.auto !== "boolean")
-      errors.push(`online ${id}: auto must be true or false`);
-    const sources = item.platforms;
-    if (!sources || typeof sources !== "object" || Array.isArray(sources) || Object.keys(sources).length === 0) {
-      errors.push(`online ${id}: platforms must not be empty`);
-      continue;
-    }
-    for (const [platform, source] of Object.entries(sources)) {
-      if (!platforms.includes(platform))
-        errors.push(`online ${id}: ${platform} is not a platform of the package`);
-      for (const problem of extToolsOnlineSourceErrors(id, source))
-        errors.push(`online ${id} on ${platform}: ${problem}`);
-    }
-  }
-  return { errors, items };
-}
-function extToolsManifestErrors(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    return ["must be a JSON object"];
-  const manifest = value;
-  const errors = [];
-  const allowed = ["schema", "id", "version", "requires", "conflicts", "provides", "platforms", "size_bytes", "license", "desc", "online"];
-  for (const key of Object.keys(manifest))
-    if (!allowed.includes(key))
-      errors.push(`${key} is not a field of the manifest`);
-  if (manifest.schema !== EXT_TOOLS_MANIFEST_SCHEMA)
-    errors.push(`schema must be ${EXT_TOOLS_MANIFEST_SCHEMA}`);
-  if (typeof manifest.id !== "string" || !EXT_TOOLS_ID.test(manifest.id))
-    errors.push("id must be lowercase letters, digits and -");
-  if (typeof manifest.version !== "string" || !EXT_TOOLS_VERSION.test(manifest.version))
-    errors.push("version must be letters, digits and ._+-");
-  if (!Array.isArray(manifest.provides))
-    errors.push("provides must be a list");
-  else if (manifest.provides.length === 0 && !(Array.isArray(manifest.online) && manifest.online.length > 0)) {
-    errors.push("a package provides commands or declares online items");
-  }
-  const online = extToolsOnlineErrors(manifest);
-  errors.push(...online.errors);
-  const commands = /* @__PURE__ */ new Set();
-  for (const raw of Array.isArray(manifest.provides) ? manifest.provides : []) {
-    const entry = raw ?? {};
-    const command2 = entry.command;
-    if (typeof command2 !== "string" || !EXT_TOOLS_COMMAND.test(command2)) {
-      errors.push(`provides: ${JSON.stringify(command2)} is not a command name`);
-      continue;
-    }
-    if (commands.has(command2))
-      errors.push(`provides: command ${command2} is listed twice`);
-    if (EXT_TOOLS_RESERVED_COMMANDS.includes(command2))
-      errors.push(`provides: ${command2} is a standard command and cannot be provided by a package`);
-    commands.add(command2);
-    for (const key of unknownKeys(entry, ["command", "version_probe", "smoke", "needs"]))
-      errors.push(`provides: ${key} is not a field of ${command2}`);
-    if (typeof entry.version_probe !== "string" || !entry.version_probe.trim())
-      errors.push(`provides: ${command2} has no version_probe`);
-    const smoke = entry.smoke;
-    if (smoke !== void 0 && (typeof smoke !== "string" || !isSafeRelativePath(smoke))) {
-      errors.push(`provides: the smoke of ${command2} must be a relative path inside the payload`);
-    }
-    const needs = entry.needs === void 0 ? [] : entry.needs;
-    if (!Array.isArray(needs) || !needs.every((need) => typeof need === "string")) {
-      errors.push(`provides: the needs of ${command2} must list online items by id`);
-      continue;
-    }
-    for (const need of needs)
-      if (!online.items.has(need))
-        errors.push(`provides: ${command2} needs ${need}, which is not an online item of the package`);
-    if (new Set(needs).size !== needs.length)
-      errors.push(`provides: ${command2} needs an online item twice`);
-  }
-  if (!Array.isArray(manifest.platforms) || manifest.platforms.length === 0)
-    errors.push("platforms must not be empty");
-  for (const platform of Array.isArray(manifest.platforms) ? manifest.platforms : []) {
-    if (!EXT_TOOLS_PLATFORMS.some((known) => known.name === platform))
-      errors.push(`unknown platform ${JSON.stringify(platform)}`);
-  }
-  for (const raw of Array.isArray(manifest.requires) ? manifest.requires : manifest.requires === void 0 ? [] : [null]) {
-    const required = raw ?? {};
-    if (typeof required.id !== "string" || !EXT_TOOLS_ID.test(required.id) || required.id === manifest.id || typeof required.version !== "string") {
-      errors.push(`requires: ${JSON.stringify(raw)} is not another package's {id, version}`);
-    }
-  }
-  if (manifest.conflicts !== void 0 && !(Array.isArray(manifest.conflicts) && manifest.conflicts.every((id) => typeof id === "string" && id !== manifest.id))) {
-    errors.push("conflicts must list other packages by id");
-  }
-  return errors;
-}
-function isSafeRelativePath(path) {
-  return !path.includes("\\") && !path.startsWith("/") && path.split("/").every((part) => part && part !== "." && part !== "..");
-}
-function parseExtToolsManifest(bytes) {
-  let value;
-  try {
-    value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  } catch (error) {
-    throw invalid("ext_tools", `${EXT_TOOLS_MANIFEST_FILE} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  const errors = extToolsManifestErrors(value);
-  if (errors.length > 0)
-    throw invalid("ext_tools", `${EXT_TOOLS_MANIFEST_FILE}: ${errors.join("; ")}`);
-  const manifest = value;
-  manifest.requires ??= [];
-  manifest.conflicts ??= [];
-  return manifest;
-}
-function extToolsPayloadErrors(manifest, platform, tree, buildPaths = []) {
-  const errors = [];
-  const windows = platform.startsWith("windows-");
-  const suffixes = windows ? EXT_TOOLS_WINDOWS_SUFFIXES : [""];
-  const online = manifest.online ?? [];
-  for (const path of [...tree.files.keys(), ...tree.directories]) {
-    const [top, second] = path.split("/");
-    const isTop = !path.includes("/");
-    const known = top === EXT_TOOLS_MANIFEST_FILE && isTop || top === "bin" || top === "smoke" || top === "store" || top === "online";
-    if (!known)
-      errors.push(`${path}: a package only holds ${EXT_TOOLS_MANIFEST_FILE}, bin/, smoke/, store/${manifest.id}/ and online/<item>/`);
-    if (top === "store" && second !== void 0 && second !== manifest.id)
-      errors.push(`${path}: a package only writes store/${manifest.id}/`);
-    if (top === "online" && second !== void 0 && !online.some((item) => item.id === second))
-      errors.push(`${path}: not an online item of the package`);
-  }
-  for (const item of online) {
-    const overlay = item.platforms[platform]?.overlay;
-    const present = overlay !== void 0 && (tree.directories.has(overlay) || [...tree.files.keys()].some((path) => path.startsWith(`${overlay}/`)));
-    if (overlay !== void 0 && !present)
-      errors.push(`${overlay}: the overlay of online item ${item.id} is missing`);
-  }
-  const declared = new Set(manifest.provides.map((provided) => provided.command));
-  for (const provided of manifest.provides) {
-    const launcher = suffixes.map((suffix) => tree.files.get(`bin/${provided.command}${suffix}`)).find(Boolean);
-    if (!launcher)
-      errors.push(`bin/${provided.command}: the launcher of a provided command is missing`);
-    else if (!windows && !launcher.executable)
-      errors.push(`bin/${provided.command}: the launcher is not executable`);
-    const smoke = provided.smoke && windows ? provided.smoke.replace(/\.[^./]+$/, ".ps1") : provided.smoke;
-    if (smoke && !tree.files.has(smoke))
-      errors.push(`${smoke}: the smoke script of ${provided.command} is missing`);
-  }
-  for (const path of tree.files.keys()) {
-    if (!path.startsWith("bin/"))
-      continue;
-    const name = path.slice("bin/".length);
-    const command2 = suffixes.map((suffix) => suffix && name.endsWith(suffix) ? name.slice(0, -suffix.length) : name).find((candidate) => declared.has(candidate));
-    if (!command2)
-      errors.push(`${path}: not in provides, so nothing knows this package provides it`);
-  }
-  const decoder = new TextDecoder();
-  for (const [path, bytes] of tree.launchers) {
-    const text2 = decoder.decode(bytes);
-    const named = buildPaths.find((dir) => text2.includes(dir));
-    if (named)
-      errors.push(`${path}: names ${named} on the machine that built it`);
-    else if (BUILD_MACHINE_PATH.test(text2))
-      errors.push(`${path}: names an absolute path of the machine that built it (${BUILD_MACHINE_PATH.exec(text2)?.[1]})`);
-  }
-  return errors;
-}
-function assertExtToolsOf(appDoc, manifest, platform, platforms) {
-  if (manifest.id !== appDoc.name)
-    throw invalid("ext_tools", `${EXT_TOOLS_MANIFEST_FILE} id ${manifest.id} is not the App name ${appDoc.name}`);
-  if (manifest.version !== appDoc.version)
-    throw invalid("ext_tools", `${EXT_TOOLS_MANIFEST_FILE} version ${manifest.version} is not the App version ${appDoc.version}`);
-  if (!manifest.platforms.includes(platform))
-    throw invalid("ext_tools", `${EXT_TOOLS_MANIFEST_FILE} does not list the payload's platform ${platform}`);
-  const missing = manifest.platforms.filter((name) => !platforms.includes(name));
-  if (missing.length > 0)
-    throw invalid("ext_tools", `${EXT_TOOLS_MANIFEST_FILE} lists platforms without a payload: ${missing.join(", ")}`);
-}
-async function verifyExtToolsPayload(gzip, key, appDoc) {
-  const platform = extToolsPlatformOfKey(key);
-  if (!platform)
-    throw invalid("appdoc", `an ext_tools package has no sub package ${key}`);
-  const listing = await listTarGzStream(
-    gzip,
-    MAX_EXT_TOOLS_PAYLOAD_BYTES,
-    (path, size) => path === EXT_TOOLS_MANIFEST_FILE || path.startsWith("bin/") && size <= MAX_EXT_TOOLS_LAUNCHER_BYTES
-  );
-  const raw = listing.captured.get(EXT_TOOLS_MANIFEST_FILE);
-  if (!raw)
-    throw invalid("ext_tools", `${key}: ${EXT_TOOLS_MANIFEST_FILE} is not at the root of the payload`);
-  const manifest = parseExtToolsManifest(raw);
-  assertExtToolsOf(appDoc, manifest, platform.name, Object.keys(expectObject$3(appDoc.pkg_list, "APPDOC.pkg_list")).flatMap((k) => extToolsPlatformOfKey(k)?.name ?? []));
-  const launchers = new Map([...listing.captured].filter(([path]) => path.startsWith("bin/")));
-  const errors = extToolsPayloadErrors(manifest, platform.name, { files: listing.files, directories: listing.directories, launchers });
-  if (errors.length > 0)
-    throw invalid("ext_tools", `${key}: ${errors.join("; ")}`);
-  return manifest;
-}
+const PACKAGE_META_SCHEMA = pikg.PACKAGE_META_SCHEMA;
+const DIST_MANIFEST_NAME = pikg.DIST_MANIFEST_NAME;
+const APPDOC_ENTRY = pikg.APPDOC_ENTRY;
+const APPDOC_JWT_ENTRY = pikg.APPDOC_JWT_ENTRY;
+const PACKAGE_META_ENTRY = pikg.PACKAGE_META_ENTRY;
+pikg.MAX_APPDOC_BYTES;
+pikg.MAX_METADATA_ENTRY_BYTES;
+pikg.MAX_METADATA_TOTAL_BYTES;
+pikg.AIWS_SUB_PACKAGE;
+const EXT_TOOLS_APP_TYPE = pikg.EXT_TOOLS_APP_TYPE;
+const EXT_TOOLS_MANIFEST_FILE = pikg.EXT_TOOLS_MANIFEST_FILE;
+const EXT_TOOLS_MANIFEST_SCHEMA = pikg.EXT_TOOLS_MANIFEST_SCHEMA;
+const EXT_TOOLS_RESERVED_COMMANDS = pikg.EXT_TOOLS_RESERVED_COMMANDS;
+pikg.EXT_TOOLS_ONLINE_FORMATS;
+const EXT_TOOLS_PLATFORMS = pikg.EXT_TOOLS_PLATFORMS;
+const DIR_SNAPSHOT_SUFFIX = ".dir.json";
+const DIR_CHUNKS_SUFFIX = ".dir.chunks";
+const validateSubpackageName = mapErrors(pikg.validateSubpackageName);
+const normalizeArch$1 = pikg.normalizeArch;
+pikg.normalizeOs;
+const derivedSelector = pikg.derivedSelector;
+const canonicalSelector = mapErrors(pikg.canonicalSelector);
+const assertSelectorCompatible = mapErrors(
+  pikg.assertSelectorCompatible
+);
+const deriveAppNamespace = mapErrors(pikg.deriveAppNamespace);
+mapErrors(pikg.appIdFromDid);
+const createPackageMeta = mapErrors(pikg.createPackageMeta);
+const validatePermissions = mapErrors(pikg.validatePermissions);
+const validateServiceConfigTips = mapErrors(
+  pikg.validateServiceConfigTips
+);
+const appDocObjectId = mapErrors(pikg.appDocObjectId);
+const parsePackageMeta = mapErrors(pikg.parsePackageMeta);
+const validateAppPresentation = mapErrors(pikg.validateAppPresentation);
+mapErrors(pikg.validateAppDocShape);
+const validateAppWindow = mapErrors(pikg.validateAppWindow);
+const validateContentHandlers = mapErrors(pikg.validateContentHandlers);
+const expectObject$3 = mapErrors(pikg.expectObject);
+const expectNonEmptyString = mapErrors(pikg.expectNonEmptyString);
+const rejectUnknown = mapErrors(pikg.rejectUnknown);
+const stableJsonDigest = pikg.stableJsonDigest;
+const extToolsPlatformOfKey = pikg.extToolsPlatformOfKey;
+const extToolsManifestErrors = pikg.extToolsManifestErrors;
+mapErrors(pikg.parseExtToolsManifest);
+const extToolsPayloadErrors = pikg.extToolsPayloadErrors;
+const verifyAiwsPayload = mapErrors(pikg.verifyAiwsTarGz);
+const signAppDoc = mapErrors(
+  pikg.signAppDoc
+);
+const validateObjectGraph = mapErrors(pikg.validateObjectGraph);
+const verifyExtToolsPayload = mapErrors(pikg.verifyExtToolsPayload);
 async function validateSnapshot(distDir, appDoc, packageMeta) {
   const payloads = /* @__PURE__ */ new Map();
-  for (const entryValue of Object.values(packageMeta.content_index)) {
-    const entry = validateContentIndexEntry(entryValue, "content_index");
-    const path = join$1(distDir, entry.path);
-    const digest = await digestFile(path);
-    payloads.set(entry.path, digest);
+  const objects2 = /* @__PURE__ */ new Map();
+  const chunkPlaces = /* @__PURE__ */ new Map();
+  for (const raw of Object.values(packageMeta.content_index)) {
+    const entry = raw;
+    if (entry?.format === "dir") {
+      const snapshot = await readDirSnapshot(distDir, entry.sub_pkg_name);
+      if (snapshot.root !== entry.digest)
+        throw invalidSnapshot(`${entry.sub_pkg_name}${DIR_SNAPSHOT_SUFFIX} is not the indexed DirObject`);
+      for (const [id, value] of Object.entries(snapshot.objects)) {
+        if (mapErrors(pikg.namedObjectId)(String(id.split(":")[0]), value) !== id) {
+          throw invalidSnapshot(`${entry.sub_pkg_name}${DIR_SNAPSHOT_SUFFIX}: object ${id} does not match its id`);
+        }
+        objects2.set(id, value);
+      }
+      const chunkFile = join$1(distDir, `${entry.sub_pkg_name}${DIR_CHUNKS_SUFFIX}`);
+      for (const [id, offset, length] of snapshot.chunks) {
+        const digest = await digestFile(chunkFile, { offset, length });
+        if (pikg.mixChunkId(length, digest.sha256) !== id)
+          throw invalidSnapshot(`${chunkFile}: chunk ${id} does not match its bytes`);
+        chunkPlaces.set(id, { path: chunkFile, offset, length });
+      }
+    } else if (typeof entry?.path === "string" && /^[A-Za-z0-9._-]+\.tar\.gz$/.test(entry.path)) {
+      payloads.set(entry.path, await digestFile(join$1(distDir, entry.path)));
+    }
   }
-  const validated = validateObjectGraph(appDoc, packageMeta, payloads, true, false, true);
+  const validated = validateObjectGraph(appDoc, packageMeta, { payload: (path) => payloads.get(path), objects: objects2 });
+  const reached = /* @__PURE__ */ new Set();
+  for (const sub of validated.subpackages) {
+    for (const chunk of sub.dir?.chunks.keys() ?? []) {
+      if (!chunkPlaces.has(chunk))
+        throw invalidSnapshot(`chunk ${chunk} of ${sub.key} is not in the snapshot`);
+      reached.add(chunk);
+    }
+  }
+  const stray = [...chunkPlaces.keys()].find((chunk) => !reached.has(chunk));
+  if (stray)
+    throw invalidSnapshot(`chunk ${stray} belongs to no dir sub package`);
   if (appDoc.app_type === "aiws") {
-    for (const sub of validated.subpackages)
-      await verifyAiwsPayload(await getHost().readFile(join$1(distDir, sub.payload_path)));
+    for (const sub of validated.subpackages) {
+      if (sub.dir)
+        await mapErrors(pikg.verifyAiwsFiles)(await dirSnapshotFiles(sub.dir, chunkPlaces));
+      else
+        await verifyAiwsPayload(await getHost().readFile(join$1(distDir, sub.payload_path)));
+    }
   }
   if (appDoc.app_type === EXT_TOOLS_APP_TYPE) {
-    for (const sub of validated.subpackages)
+    for (const sub of validated.subpackages) {
       await verifyExtToolsPayload(fileReadableStream(join$1(distDir, sub.payload_path)), sub.key, appDoc);
+    }
   }
   return validated;
+}
+async function readDirSnapshot(distDir, key) {
+  let value;
+  try {
+    value = JSON.parse(await getHost().readTextFile(join$1(distDir, `${key}${DIR_SNAPSHOT_SUFFIX}`)));
+  } catch {
+    throw invalidSnapshot(`${key}${DIR_SNAPSHOT_SUFFIX} is missing or not JSON`);
+  }
+  const snapshot = value;
+  if (!snapshot || typeof snapshot.root !== "string" || !snapshot.objects || typeof snapshot.objects !== "object" || !Array.isArray(snapshot.chunks) || snapshot.chunks.some((item) => !Array.isArray(item) || typeof item[0] !== "string" || !Number.isSafeInteger(item[1]) || !Number.isSafeInteger(item[2]))) {
+    throw invalidSnapshot(`${key}${DIR_SNAPSHOT_SUFFIX} is malformed`);
+  }
+  return snapshot;
+}
+async function dirSnapshotFiles(walk, places) {
+  const files = /* @__PURE__ */ new Map();
+  for (const file of walk.files) {
+    const bytes = new Uint8Array(file.size);
+    let offset = 0;
+    for (const chunk of file.chunks) {
+      const place2 = places.get(chunk);
+      const handle = await getHost().open(place2.path, { read: true });
+      try {
+        await handle.seek(place2.offset);
+        let read2 = 0;
+        while (read2 < place2.length) {
+          const count = await handle.read(bytes.subarray(offset + read2, offset + place2.length));
+          if (count === null)
+            throw invalidSnapshot(`${place2.path} is truncated`);
+          read2 += count;
+        }
+      } finally {
+        await handle.close();
+      }
+      offset += place2.length;
+    }
+    files.set(file.path, bytes);
+  }
+  return files;
 }
 async function packSnapshot(distDir, destination, appDoc, packageMeta) {
   const validated = await validateSnapshot(distDir, appDoc, packageMeta);
   const encoder = new TextEncoder();
-  await writeStoredZip(destination, [
+  const sources = [
     { name: APPDOC_ENTRY, bytes: encoder.encode(`${JSON.stringify(appDoc, null, 2)}
 `) },
-    {
-      name: PACKAGE_META_ENTRY,
-      bytes: encoder.encode(`${JSON.stringify(packageMeta, null, 2)}
-`)
-    },
-    ...validated.subpackages.map((subpackage) => ({
-      name: subpackage.payload_path,
-      path: join$1(distDir, subpackage.payload_path)
-    }))
-  ]);
-}
-async function inspectPikg(path) {
-  const archive = await openZip(path);
-  let metadataTotal = 0;
-  for (const entry of archive.entries) {
-    if (entry.name === APPDOC_ENTRY || entry.name === APPDOC_JWT_ENTRY || entry.name === PACKAGE_META_ENTRY || entry.name.startsWith("objects/") && entry.name.endsWith(".json")) {
-      const limit = entry.name === APPDOC_ENTRY || entry.name === APPDOC_JWT_ENTRY ? MAX_APPDOC_BYTES : MAX_METADATA_ENTRY_BYTES;
-      if (entry.size > limit)
-        throw invalid("limits", `metadata entry exceeds limit: ${entry.name}`);
-      metadataTotal += entry.size;
-    }
-  }
-  if (metadataTotal > MAX_METADATA_TOTAL_BYTES) {
-    throw invalid("limits", "PIKG metadata exceeds the total size limit");
-  }
-  if (archive.byName.has("APPDOC.wt")) {
-    throw invalid("appdoc", "legacy APPDOC.wt is not supported");
-  }
-  const jsonEntry = archive.byName.get(APPDOC_ENTRY);
-  const jwtEntry = archive.byName.get(APPDOC_JWT_ENTRY);
-  if (!jsonEntry && !jwtEntry)
-    throw invalid("appdoc", "PIKG has no App Document");
-  const jsonDoc = jsonEntry ? parseJsonObject(
-    await readZipEntry(archive, jsonEntry, MAX_APPDOC_BYTES),
-    APPDOC_ENTRY
-  ) : void 0;
-  const jwt = jwtEntry ? new TextDecoder("utf-8", { fatal: true }).decode(
-    await readZipEntry(archive, jwtEntry, MAX_APPDOC_BYTES)
-  ).trim() : void 0;
-  const jwtDoc = jwt ? decodeJwtClaims(jwt) : void 0;
-  if (jsonDoc && jwtDoc && appDocObjectId(jsonDoc) !== appDocObjectId(jwtDoc)) {
-    throw invalid("appdoc", "APPDOC.json and APPDOC.jwt have different canonical documents");
-  }
-  const appDoc = jwtDoc ?? jsonDoc;
-  const metaEntry = archive.byName.get(PACKAGE_META_ENTRY);
-  if (!metaEntry)
-    throw invalid("package-meta", "PACKAGE_META.json is required");
-  const packageMeta = parsePackageMeta(
-    parseJsonObject(
-      await readZipEntry(archive, metaEntry, MAX_METADATA_ENTRY_BYTES),
-      PACKAGE_META_ENTRY
-    )
-  );
-  for (const entry of archive.entries.filter((candidate) => candidate.name.startsWith("objects/"))) {
-    const match = /^objects\/([^/]+)\.json$/.exec(entry.name);
-    if (!match) {
-      throw invalid(
-        "object-graph",
-        `invalid object entry path: ${entry.name}`,
-        entry.name
-      );
-    }
-    let objectId;
-    try {
-      objectId = ndn.ObjId.fromString(match[1]);
-    } catch {
-      throw invalid("object-graph", `invalid object entry ID: ${entry.name}`, entry.name);
-    }
-    const value = parseJsonValue(
-      await readZipEntry(archive, entry, MAX_METADATA_ENTRY_BYTES),
-      entry.name
-    );
-    const computed = ndn.buildNamedObjectByJson(objectId.objType, value)[0];
-    if (!computed.equals(objectId)) {
-      throw invalid("object-graph", `object entry ID mismatch: ${entry.name}`, entry.name);
-    }
-  }
-  const payloads = /* @__PURE__ */ new Map();
-  for (const value of Object.values(packageMeta.content_index)) {
-    const content = validateContentIndexEntry(value, "content_index");
-    const entry = archive.byName.get(content.path);
-    if (!entry)
-      throw invalid("content-index", `content entry is missing: ${content.path}`);
-    if (entry.size !== content.size) {
-      throw invalid("content-index", `content entry size mismatch: ${content.path}`, content.path);
-    }
-    const expected = parseSha256(content.digest, `content_index.${content.digest}`);
-    payloads.set(content.path, await verifyZipEntry(archive, entry, expected));
-  }
-  const validated = validateObjectGraph(
-    appDoc,
-    packageMeta,
-    payloads,
-    Boolean(jsonEntry),
-    Boolean(jwtEntry),
-    !jsonDoc || !jwtDoc || appDocObjectId(jsonDoc) === appDocObjectId(jwtDoc)
-  );
-  let aiws2;
-  if (appDoc.app_type === "aiws") {
-    const sub = validated.subpackages[0];
-    aiws2 = await verifyAiwsPayload(await readZipEntry(archive, archive.byName.get(sub.payload_path), MAX_AIWS_PAYLOAD_BYTES));
-  }
-  let extTools;
-  if (appDoc.app_type === EXT_TOOLS_APP_TYPE) {
-    for (const sub of validated.subpackages) {
-      const manifest = await verifyExtToolsPayload(zipEntryStream(archive.path, archive.byName.get(sub.payload_path)), sub.key, appDoc);
-      extTools ??= { ...manifest };
-    }
-  }
-  const pikgDigest = await digestFile(path);
-  return {
-    schema_version: 1,
-    ...aiws2 ? { aiws: aiws2 } : {},
-    ...extTools ? { ext_tools: extTools } : {},
-    protocol: PACKAGE_META_SCHEMA,
-    pikg_path: resolve$2(path),
-    size: pikgDigest.size,
-    pikg_digest: `sha256:${pikgDigest.sha256}`,
-    valid: true,
-    app: {
-      did: String(appDoc.did),
-      app_id: appIdFromDid(String(appDoc.did)),
-      ...typeof appDoc.name === "string" ? { name: appDoc.name } : {},
-      app_type: String(appDoc.app_type),
-      version: String(appDoc.version),
-      owner: String(appDoc.owner),
-      app_doc_object_id: validated.appDocObjectId
-    },
-    app_doc_form: jsonEntry && jwtEntry ? "both" : jwtEntry ? "signed" : "unsigned",
-    canonical_match: validated.canonicalMatch,
-    subpackages: validated.subpackages.map((subpackage) => ({
-      key: subpackage.key,
-      selector: subpackage.selector,
-      required: subpackage.required,
-      pkg_id: subpackage.pkg_id,
-      pkg_objid: subpackage.pkg_objid,
-      payload: {
-        path: subpackage.payload_path,
-        size: subpackage.payload_size,
-        digest: subpackage.payload_digest
-      },
-      ...subpackage.docker_image_name ? { docker_image_name: subpackage.docker_image_name } : {},
-      ...subpackage.docker_image_digest ? { docker_image_digest: subpackage.docker_image_digest } : {}
-    })),
-    offline_content_validation: "passed",
-    signature_validation: jwtEntry ? "not-resolvable-offline" : "not-present",
-    publication_validation: "not-checked"
-  };
-}
-function parsePackageMeta(value) {
-  try {
-    rejectUnknown(
-      value,
-      ["@schema", "app_doc_id", "package_objects", "content_index"],
-      PACKAGE_META_ENTRY
-    );
-  } catch (error) {
-    if (error instanceof UsageError)
-      throw invalid("package-meta", error.message);
-    throw error;
-  }
-  if (value["@schema"] !== PACKAGE_META_SCHEMA) {
-    throw invalid("package-meta", `unsupported PACKAGE_META.json schema: ${value["@schema"]}`);
-  }
-  const appDocId = expectNonEmptyString(value.app_doc_id, "PACKAGE_META.json.app_doc_id");
-  if (!OBJECT_ID$1.test(appDocId) || !appDocId.startsWith("appdoc:")) {
-    throw invalid("package-meta", "PACKAGE_META.json.app_doc_id is invalid");
-  }
-  const packageObjects = expectObject$3(value.package_objects, "PACKAGE_META.json.package_objects");
-  const contentIndex = expectObject$3(value.content_index, "PACKAGE_META.json.content_index");
-  return {
-    "@schema": PACKAGE_META_SCHEMA,
-    app_doc_id: appDocId,
-    package_objects: packageObjects,
-    content_index: contentIndex
-  };
-}
-function validateObjectGraph(appDoc, packageMeta, payloads, hasJson, hasSigned, canonicalMatch) {
-  validateAppDocShape(appDoc);
-  const appId = appDocObjectId(appDoc);
-  if (packageMeta.app_doc_id !== appId) {
-    throw invalid("object-graph", "PACKAGE_META.json app_doc_id does not match APPDOC");
-  }
-  const appVersion = String(appDoc.version);
-  const namespace = deriveNamespaceForPackage(appDoc);
-  const pkgList = appDoc.pkg_list;
-  const referenced = /* @__PURE__ */ new Set();
-  const subpackages = [];
-  const contentBySubpackage = /* @__PURE__ */ new Map();
-  for (const [digest, raw] of Object.entries(packageMeta.content_index)) {
-    const entry = validateContentIndexEntry(raw, `content_index.${digest}`);
-    if (entry.digest !== digest)
-      throw invalid("content-index", `digest key mismatch: ${digest}`);
-    const expectedHex = parseSha256(digest, `content_index.${digest}`);
-    const payload = payloads.get(entry.path);
-    if (!payload)
-      throw invalid("content-index", `payload is missing: ${entry.path}`, entry.path);
-    if (payload.size !== entry.size || payload.sha256 !== expectedHex) {
-      throw invalid("content", `payload does not match content index: ${entry.path}`, entry.path);
-    }
-    if (contentBySubpackage.has(entry.sub_pkg_name)) {
-      throw invalid("content-index", `subpackage has more than one payload: ${entry.sub_pkg_name}`);
-    }
-    contentBySubpackage.set(entry.sub_pkg_name, entry);
-  }
-  const dependencyNames = /* @__PURE__ */ new Set();
-  for (const [key, rawDesc] of Object.entries(pkgList).sort(
-    ([left], [right]) => left.localeCompare(right)
-  )) {
-    validateSubpackageNameForPackage(key);
-    const desc = expectObject$3(rawDesc, `APPDOC.pkg_list.${key}`);
-    rejectUnknown(
-      desc,
-      [
-        "pkg_id",
-        "pkg_objid",
-        "docker_image_name",
-        "docker_image_digest",
-        "source_url",
-        "selector",
-        "required"
-      ],
-      `APPDOC.pkg_list.${key}`
-    );
-    if (desc.source_url !== void 0) {
-      throw invalid("self-contained", `source_url is not allowed for bundled App: ${key}`);
-    }
-    const pkgId = expectNonEmptyString(desc.pkg_id, `APPDOC.pkg_list.${key}.pkg_id`);
-    const parsedId = parsePackageId(pkgId, key);
-    if (parsedId.version !== appVersion) {
-      throw invalid("namespace", `subpackage ${key} must use App version ${appVersion}`);
-    }
-    const uniqueName = packageUniqueName(parsedId.name, key);
-    const namespacePrefix = uniqueName.endsWith(`.${namespace}`) ? uniqueName.slice(0, -namespace.length - 1) : void 0;
-    if (uniqueName !== namespace && (!namespacePrefix || namespacePrefix.includes(".") || !/^[a-z0-9][a-z0-9_-]*$/.test(namespacePrefix))) {
-      throw invalid("namespace", `subpackage ${key} is outside App package namespace`);
-    }
-    const pkgObjid = expectNonEmptyString(desc.pkg_objid, `APPDOC.pkg_list.${key}.pkg_objid`);
-    if (!OBJECT_ID$1.test(pkgObjid) || !pkgObjid.startsWith("pkg:")) {
-      throw invalid("object-graph", `subpackage ${key} has an invalid pkg_objid`);
-    }
-    const packageObject = packageMeta.package_objects[pkgObjid];
-    if (!packageObject)
-      throw invalid("object-graph", `PackageMeta is missing for ${key}`);
-    const computed = ndn.buildNamedObjectByJson(ndn.OBJ_TYPE_PKG, packageObject)[0].toString();
-    if (computed !== pkgObjid) {
-      throw invalid("object-graph", `PackageMeta Object ID mismatch: ${key}`);
-    }
-    const metaName = expectNonEmptyString(packageObject.name, `PackageMeta(${key}).name`);
-    const metaVersion = expectNonEmptyString(packageObject.version, `PackageMeta(${key}).version`);
-    if (metaName !== parsedId.name || metaVersion !== parsedId.version) {
-      throw invalid("namespace", `PackageMeta identity does not match pkg_id: ${key}`);
-    }
-    if (packageObject.owner !== appDoc.owner || packageObject.author !== appDoc.author) {
-      throw invalid("namespace", `PackageMeta owner/author does not match AppDoc: ${key}`);
-    }
-    const metaDeps = packageObject.deps;
-    if (metaDeps !== void 0 && Object.keys(expectObject$3(metaDeps, `PackageMeta(${key}).deps`)).length) {
-      throw invalid(
-        "self-contained",
-        `third-party PackageMeta dependencies are not allowed: ${key}`
-      );
-    }
-    const entry = contentBySubpackage.get(key);
-    if (!entry)
-      throw invalid("content-index", `content index is missing for ${key}`);
-    if (entry.path !== `${key}.tar.gz` || entry.format !== "tar.gz") {
-      throw invalid("content-index", `subpackage ${key} has a noncanonical payload path`);
-    }
-    const metaSize = expectSafeInteger(packageObject.size, `PackageMeta(${key}).size`);
-    if (metaSize !== entry.size)
-      throw invalid("content", `PackageMeta size mismatch: ${key}`);
-    validateChunkContent(
-      expectNonEmptyString(packageObject.content, `PackageMeta(${key}).content`),
-      entry.size,
-      parseSha256(entry.digest, `content_index.${entry.digest}`),
-      key
-    );
-    const selector = canonicalSelectorForPackage(desc.selector, `APPDOC.pkg_list.${key}.selector`);
-    assertSelectorForPackage(key, selector);
-    if (desc.required !== void 0 && typeof desc.required !== "boolean") {
-      throw invalid("appdoc", `required must be boolean: ${key}`);
-    }
-    const dockerImageName = optionalNonEmptyString(
-      desc.docker_image_name,
-      `APPDOC.pkg_list.${key}.docker_image_name`
-    );
-    const dockerImageDigest = optionalNonEmptyString(
-      desc.docker_image_digest,
-      `APPDOC.pkg_list.${key}.docker_image_digest`
-    );
-    if (dockerImageDigest && !SHA256_DIGEST.test(dockerImageDigest)) {
-      throw invalid("appdoc", `invalid Docker image digest: ${key}`);
-    }
-    referenced.add(pkgObjid);
-    dependencyNames.add(metaName);
-    subpackages.push({
-      key,
-      selector: selector ?? derivedSelector(key) ?? null,
-      required: desc.required === void 0 ? true : desc.required,
-      pkg_id: pkgId,
-      pkg_objid: pkgObjid,
-      payload_path: entry.path,
-      payload_size: entry.size,
-      payload_digest: entry.digest,
-      ...dockerImageName ? { docker_image_name: dockerImageName } : {},
-      ...dockerImageDigest ? { docker_image_digest: dockerImageDigest } : {}
-    });
-  }
-  if (subpackages.length === 0)
-    throw invalid("appdoc", "AppDoc.pkg_list must not be empty");
-  for (const key of Object.keys(packageMeta.package_objects)) {
-    if (!referenced.has(key)) {
-      throw invalid("object-graph", `unreferenced PackageMeta object: ${key}`);
-    }
-  }
-  if (contentBySubpackage.size !== subpackages.length) {
-    throw invalid("content-index", "content index and pkg_list have different subpackages");
-  }
-  if (dependencyNames.size !== subpackages.length) {
-    throw invalid("self-contained", "AppDoc package identities are not unique");
-  }
-  return {
-    appDoc,
-    appDocObjectId: appId,
-    packageMeta,
-    subpackages,
-    hasJsonAppDoc: hasJson,
-    hasSignedAppDoc: hasSigned,
-    canonicalMatch
-  };
-}
-function validateAppPresentation(value, label) {
-  const presentation = expectObject$3(value, label);
-  rejectUnknown(presentation, ["title", "summary", "description", "icons", "links", "license"], label);
-  for (const field of ["title", "summary", "description", "icons", "links"]) {
-    const values = expectObject$3(presentation[field], `${label}.${field}`);
-    for (const [key, item] of Object.entries(values)) {
-      if (typeof item !== "string") {
-        throw invalid("appdoc", `${label}.${field}.${key} must be a string`);
-      }
-      if (field === "icons") {
-        try {
-          ndn.ObjId.fromString(item);
-        } catch {
-          throw invalid("appdoc", `${label}.${field}.${key} must be an ObjectId`);
-        }
-      }
-    }
-  }
-  if (typeof presentation.license !== "string") {
-    throw invalid("appdoc", `${label}.license must be a string`);
-  }
-  return presentation;
-}
-function validateAppDocShape(appDoc) {
-  if (appDoc.presentation !== void 0 && appDoc.presentation !== null) {
-    validateAppPresentation(appDoc.presentation, "APPDOC.presentation");
-  }
-  rejectUnknown(
-    appDoc,
-    [
-      "schema_version",
-      "doc_type",
-      "did",
-      "name",
-      "copyright",
-      "tags",
-      "categories",
-      "base_on",
-      "directory",
-      "references",
-      "version",
-      "version_tag",
-      "app_type",
-      "owner",
-      "controller",
-      "author",
-      "create_time",
-      "last_update_time",
-      "exp",
-      "pkg_list",
-      "show_name",
-      "presentation",
-      "sdk_version",
-      "req_capbilities",
-      "permissions",
-      "content_handlers",
-      "window",
-      "selector_type",
-      "service_config_tips"
-    ],
-    "APPDOC"
-  );
-  if (appDoc.schema_version !== 1) {
-    throw invalid("appdoc", "APPDOC.schema_version must be 1");
-  }
-  for (const field of [
-    "did",
-    "version",
-    "app_type",
-    "owner",
-    "controller",
-    "author",
-    "show_name",
-    "selector_type"
-  ]) {
-    expectNonEmptyString(appDoc[field], `APPDOC.${field}`);
-  }
-  if (appDoc.doc_type !== "app")
-    throw invalid("appdoc", "APPDOC.doc_type must be app");
-  if (!["service", "dapp", "web", "agent", "agent_skills", "aiws", EXT_TOOLS_APP_TYPE].includes(String(appDoc.app_type))) {
-    throw invalid("appdoc", "APPDOC.app_type is invalid");
-  }
-  if (appDoc.name !== void 0)
-    expectNonEmptyString(appDoc.name, "APPDOC.name");
-  optionalString$3(appDoc.copyright, "APPDOC.copyright");
-  for (const field of ["tags", "categories"]) {
-    const values = appDoc[field];
-    if (values !== void 0 && (!Array.isArray(values) || values.length === 0 || values.some((value) => typeof value !== "string"))) {
-      throw invalid("appdoc", `APPDOC.${field} must be a non-empty string array when present`);
-    }
-  }
-  if (appDoc.base_on !== void 0) {
-    const baseOn = expectNonEmptyString(appDoc.base_on, "APPDOC.base_on");
-    try {
-      ndn.ObjId.fromString(baseOn);
-    } catch {
-      throw invalid("appdoc", "APPDOC.base_on must be an ObjectId");
-    }
-  }
-  for (const field of ["directory", "references"]) {
-    if (appDoc[field] === void 0)
+    { name: PACKAGE_META_ENTRY, bytes: encoder.encode(`${JSON.stringify(packageMeta, null, 2)}
+`) }
+  ];
+  let usesDir = false;
+  for (const sub of validated.subpackages) {
+    if (!sub.dir) {
+      sources.push({ name: sub.payload_path, path: join$1(distDir, sub.payload_path) });
       continue;
-    const entries = expectObject$3(appDoc[field], `APPDOC.${field}`);
-    if (Object.keys(entries).length === 0) {
-      throw invalid("appdoc", `APPDOC.${field} must not be empty when present`);
     }
-    for (const [key, value] of Object.entries(entries)) {
-      expectObject$3(value, `APPDOC.${field}.${key}`);
+    usesDir = true;
+    const snapshot = await readDirSnapshot(distDir, sub.key);
+    for (const id of [...sub.dir.objects].sort()) {
+      sources.push({ name: pikg.objectEntryName(id), bytes: encoder.encode(pikg.canonicalObjectJson(snapshot.objects[id])) });
     }
-  }
-  expectSafeInteger(appDoc.create_time, "APPDOC.create_time");
-  expectSafeInteger(appDoc.last_update_time, "APPDOC.last_update_time");
-  if (expectSafeInteger(appDoc.exp, "APPDOC.exp") === 0) {
-    throw invalid("appdoc", "APPDOC.exp must be greater than zero");
-  }
-  appIdFromDid(String(appDoc.did));
-  parseDid(String(appDoc.owner), "owner");
-  parseDid(String(appDoc.controller), "controller");
-  parseDid(String(appDoc.author), "author");
-  if (appDoc.permissions !== void 0 && !Array.isArray(appDoc.permissions)) {
-    throw invalid("appdoc", "APPDOC.permissions must be an array");
-  }
-  validatePermissions(appDoc.permissions ?? [], "APPDOC.permissions");
-  if (appDoc.content_handlers !== void 0 && !Array.isArray(appDoc.content_handlers)) {
-    throw invalid("appdoc", "APPDOC.content_handlers must be an array");
-  }
-  if (appDoc.window !== void 0)
-    validateAppWindow(appDoc.window, "APPDOC.window");
-  validateServiceConfigTips(appDoc.service_config_tips, "APPDOC.service_config_tips");
-  const pkgList = expectObject$3(appDoc.pkg_list, "APPDOC.pkg_list");
-  if (Object.keys(pkgList).length === 0) {
-    throw invalid("appdoc", "APPDOC.pkg_list must not be empty");
-  }
-  if (appDoc.app_type === "agent_skills") {
-    expectNonEmptyString(appDoc.name, "APPDOC.name");
-    if (Object.keys(pkgList).join() !== "agent_skills") {
-      throw invalid("appdoc", "an agent_skills App must contain only the agent_skills sub package");
+    const places = new Map(snapshot.chunks.map(([id, offset, length]) => [id, { offset, length }]));
+    for (const chunk of [...sub.dir.chunks.keys()].sort()) {
+      sources.push({ name: pikg.chunkEntryName(chunk), path: join$1(distDir, `${sub.key}${DIR_CHUNKS_SUFFIX}`), range: places.get(chunk) });
     }
   }
-  if (appDoc.app_type === "aiws" && Object.keys(pkgList).join() !== AIWS_SUB_PACKAGE) {
-    throw invalid("appdoc", "an aiws package must contain only the aiws sub package");
-  }
-  if (appDoc.app_type === EXT_TOOLS_APP_TYPE) {
-    expectNonEmptyString(appDoc.name, "APPDOC.name");
-    const unknown = Object.keys(pkgList).find((key) => !extToolsPlatformOfKey(key));
-    if (unknown)
-      throw invalid("appdoc", `an ext_tools package must contain only ext_tools_<os>_<arch> sub packages, not ${unknown}`);
-  } else {
-    const stray = Object.keys(pkgList).find((key) => extToolsPlatformOfKey(key));
-    if (stray)
-      throw invalid("appdoc", `${stray} belongs to an ext_tools package`);
-  }
-  deriveNamespaceForPackage(appDoc);
+  const unique = new Map(sources.map((source) => [source.name, source]));
+  await writeStoredZip(destination, [...unique.values()], usesDir ? MAX_PIKG_DIR_ENTRIES : MAX_PIKG_ENTRIES);
 }
-function deriveNamespaceForPackage(appDoc) {
+async function inspectPikg(path, options = {}) {
+  const source = await hostFileSource(path);
   try {
-    return deriveAppNamespace(String(appDoc.did));
-  } catch (error) {
-    if (error instanceof UsageError)
-      throw invalid("namespace", error.message);
-    throw error;
+    const inspection = await mapErrors(pikg.inspectPikgSource)(source, { hash: hostHash, contents: options.contents });
+    return { ...inspection, pikg_path: resolve$2(path) };
+  } finally {
+    await source.close();
   }
 }
-function validateContentIndexEntry(value, label) {
-  const entry = expectObject$3(value, label);
-  rejectUnknown(entry, ["sub_pkg_name", "path", "format", "size", "digest"], label);
-  const subpackage = expectNonEmptyString(entry.sub_pkg_name, `${label}.sub_pkg_name`);
-  validateSubpackageNameForPackage(subpackage);
-  const path = expectNonEmptyString(entry.path, `${label}.path`);
-  if (path !== `${subpackage}.tar.gz`) {
-    throw invalid("content-index", `invalid payload path: ${path}`);
+async function writeSignedPikg(path, destination, jwt) {
+  const archive = await openZip(path, MAX_PIKG_DIR_ENTRIES);
+  const sources = [];
+  const order = [APPDOC_ENTRY, APPDOC_JWT_ENTRY, PACKAGE_META_ENTRY];
+  const entries = archive.entries.filter((entry) => !entry.isDirectory && entry.name !== APPDOC_JWT_ENTRY);
+  entries.sort((left, right) => rank(left.name) - rank(right.name));
+  function rank(name) {
+    const index = order.indexOf(name);
+    return index < 0 ? order.length : index;
   }
-  if (entry.format !== "tar.gz")
-    throw invalid("content-index", `invalid payload format: ${path}`);
-  const size = expectSafeInteger(entry.size, `${label}.size`);
-  const digest = expectNonEmptyString(entry.digest, `${label}.digest`);
-  parseSha256(digest, `${label}.digest`);
-  return { sub_pkg_name: subpackage, path, format: "tar.gz", size, digest };
-}
-function validateChunkContent(content, size, sha256, key) {
-  let chunk;
-  try {
-    chunk = ndn.ChunkId.fromString(content);
-  } catch {
-    throw invalid("content", `PackageMeta content is not a ChunkId: ${key}`);
+  for (const entry of entries) {
+    if (entry.name === PACKAGE_META_ENTRY)
+      sources.push({ name: APPDOC_JWT_ENTRY, bytes: new TextEncoder().encode(jwt) });
+    sources.push({ name: entry.name, zip: { archive, entry } });
   }
-  if (!["sha256", "mix256"].includes(chunk.chunkType)) {
-    throw invalid("content", `unsupported PackageMeta ChunkId type: ${key}`);
-  }
-  const hash = ndn.hexToBytes(sha256);
-  const expected = chunk.chunkType === "mix256" ? ndn.ChunkId.fromMix256Result(size, hash) : ndn.ChunkId.fromSha256Result(hash);
-  if (chunk.toString() !== expected.toString()) {
-    throw invalid("content", `PackageMeta ChunkId digest mismatch: ${key}`);
-  }
+  await writeStoredZip(destination, sources, archive.entries.length > MAX_PIKG_ENTRIES ? MAX_PIKG_DIR_ENTRIES : MAX_PIKG_ENTRIES);
 }
-function parsePackageId(value, key) {
-  const parts = value.split("#");
-  if (parts.length !== 2 || !parts[0] || !parts[1] || parts[1].startsWith("$")) {
-    throw invalid("namespace", `subpackage ${key} must use an exact-version pkg_id`);
-  }
-  return { name: parts[0], version: parts[1] };
-}
-function packageUniqueName(packageName, key) {
-  const parts = packageName.split(".");
-  const environments = /* @__PURE__ */ new Set([
-    "all",
-    "nightly-linux-amd64",
-    "nightly-linux-aarch64",
-    "nightly-windows-amd64",
-    "nightly-windows-aarch64",
-    "nightly-apple-amd64",
-    "nightly-apple-aarch64"
-  ]);
-  const unique = parts.length > 1 && environments.has(parts[0]) ? parts.slice(1).join(".") : parts.join(".");
-  if (!unique || unique.split(".").some((label) => !/^[a-z0-9][a-z0-9_-]*$/.test(label))) {
-    throw invalid("namespace", `subpackage ${key} has an invalid package name`);
-  }
-  return unique;
-}
-function decodeJwtClaims(jwt) {
-  const segments = jwt.split(".");
-  if (segments.length !== 3 || !segments[1])
-    throw invalid("appdoc", "APPDOC.jwt is malformed");
-  try {
-    const normalized = segments[1].replaceAll("-", "+").replaceAll("_", "/");
-    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
-    const binary = atob(padded);
-    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-    return parseJsonObject(bytes, APPDOC_JWT_ENTRY);
-  } catch (error) {
-    if (error instanceof ToolError)
-      throw error;
-    throw invalid("appdoc", "APPDOC.jwt claims are not valid JSON");
-  }
-}
-function parseJsonObject(bytes, label) {
-  return expectObject$3(parseJsonValue(bytes, label), label);
-}
-function parseJsonValue(bytes, label) {
-  try {
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  } catch (error) {
-    if (error instanceof ToolError)
-      throw error;
-    throw invalid("metadata", `${label} is not valid JSON`);
-  }
-}
-function parseDid(value, label) {
-  const match = /^did:([a-z0-9]+):(.+)$/.exec(value);
-  if (!match)
-    throw new UsageError("INVALID_DID", `${label} must be a DID`);
-  return { method: match[1], id: match[2] };
-}
-function parseSha256(value, label) {
-  const match = SHA256_DIGEST.exec(value);
-  if (!match)
-    throw invalid("digest", `${label} must be sha256:<64 lowercase hex>`);
-  return match[1].toLowerCase();
-}
-function canonicalSelectorForPackage(value, label) {
-  try {
-    return canonicalSelector(value, label);
-  } catch (error) {
-    if (error instanceof UsageError)
-      throw invalid("appdoc", error.message);
-    throw error;
-  }
-}
-function assertSelectorForPackage(key, selector) {
-  try {
-    assertSelectorCompatible(key, selector, `APPDOC.pkg_list.${key}.selector`);
-  } catch (error) {
-    if (error instanceof UsageError)
-      throw invalid("appdoc", error.message);
-    throw error;
-  }
-}
-function validateSubpackageNameForPackage(name) {
-  try {
-    validateSubpackageName(name);
-  } catch (error) {
-    if (error instanceof UsageError)
-      throw invalid("appdoc", error.message);
-    throw error;
-  }
-}
-function expectObject$3(value, label) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw invalid("schema", `${label} must be an object`);
-  }
-  return value;
-}
-function expectNonEmptyString(value, label) {
-  if (typeof value !== "string" || !value.trim()) {
-    throw invalid("schema", `${label} must be a string`);
-  }
-  return value;
-}
-function optionalNonEmptyString(value, label) {
-  return value === void 0 ? void 0 : expectNonEmptyString(value, label);
-}
-function expectSafeInteger(value, label) {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw invalid("schema", `${label} must be a non-negative safe integer`);
-  }
-  return value;
-}
-function expectUint(value, label, maximum) {
-  const result = expectSafeInteger(value, label);
-  if (result > maximum)
-    throw invalid("schema", `${label} is too large`);
-  return result;
-}
-function optionalBoolean(value, label) {
-  if (value !== void 0 && typeof value !== "boolean") {
-    throw invalid("schema", `${label} must be boolean`);
-  }
-}
-function optionalString$3(value, label) {
-  if (value !== void 0 && typeof value !== "string") {
-    throw invalid("schema", `${label} must be a string`);
-  }
-}
-function validateStringMap(value, label) {
-  const result = expectObject$3(value, label);
-  if (Object.values(result).some((item) => typeof item !== "string")) {
-    throw invalid("schema", `${label} values must be strings`);
-  }
-  return result;
-}
-function assertKnownFields(value, allowed, label) {
-  const accepted = new Set(allowed);
-  const unknown = Object.keys(value).find((key) => !accepted.has(key));
-  if (unknown)
-    throw invalid("schema", `${label}.${unknown} is not allowed`);
-}
-function rejectUnknown(value, allowed, label) {
-  const accepted = new Set(allowed);
-  const unknown = Object.keys(value).filter((key) => !accepted.has(key));
-  if (unknown.length) {
-    throw new UsageError("SCHEMA_VALIDATION_FAILED", `${label}.${unknown[0]} is not allowed`);
-  }
-}
-function invalid(stage, message2, entry) {
-  return new ToolError("INVALID_PACKAGE", message2, 6, false, {
-    stage,
-    ...entry ? { entry: basename$1(entry) } : {}
-  });
-}
-function stableJsonDigest(value) {
-  return sha256Bytes(new TextEncoder().encode(ndn.toCanonicalJsonString(value)));
-}
-const APP_WINDOW_CHOICES = {
-  instance: ["single", "multi"],
-  default_mode: ["windowed", "maximized"],
-  mobile_header: ["immersive", "standard"]
-};
-const APP_WINDOW_SIZES = ["width", "height", "min_width", "min_height"];
-const APP_WINDOW_FLAGS = ["resizable", "allow_minimize", "allow_maximize"];
-const APP_WINDOW_MAX_SIZE = 16384;
-function validateAppWindow(value, label) {
-  const window = expectObject$3(value, label);
-  assertKnownFields(window, [...Object.keys(APP_WINDOW_CHOICES), ...APP_WINDOW_SIZES, ...APP_WINDOW_FLAGS], label);
-  for (const [key, choices] of Object.entries(APP_WINDOW_CHOICES)) {
-    if (window[key] !== void 0 && !choices.includes(window[key])) {
-      throw invalid("appdoc", `${label}.${key} must be one of ${choices.join(", ")}`);
-    }
-  }
-  for (const key of APP_WINDOW_SIZES) {
-    const size = window[key];
-    if (size !== void 0 && (!Number.isSafeInteger(size) || Number(size) < 1 || Number(size) > APP_WINDOW_MAX_SIZE)) {
-      throw invalid("appdoc", `${label}.${key} must be 1..=${APP_WINDOW_MAX_SIZE}`);
-    }
-  }
-  for (const [min, size] of [["min_width", "width"], ["min_height", "height"]]) {
-    if (window[min] !== void 0 && window[size] !== void 0 && Number(window[min]) > Number(window[size])) {
-      throw invalid("appdoc", `${label}.${min} is larger than ${label}.${size}`);
-    }
-  }
-  for (const key of APP_WINDOW_FLAGS) {
-    if (window[key] !== void 0 && typeof window[key] !== "boolean")
-      throw invalid("appdoc", `${label}.${key} must be a boolean`);
-  }
-  return window;
-}
-function validateContentHandlers(value, permissions) {
-  if (!Array.isArray(value))
-    throw invalid("appdoc", "content_handlers must be an array");
-  const ids2 = /* @__PURE__ */ new Set();
-  for (const raw of value) {
-    const h = expectObject$3(raw, "content handler");
-    const id = expectNonEmptyString(h.handler_id, "handler_id");
-    if (!/^[a-zA-Z0-9_-]+$/.test(id) || ids2.has(id))
-      throw invalid("appdoc", "invalid or duplicate handler_id");
-    ids2.add(id);
-    if (!Number.isSafeInteger(h.version) || Number(h.version) < 1)
-      throw invalid("appdoc", "invalid handler version");
-    if (!Array.isArray(h.selectors) || !h.selectors.length)
-      throw invalid("appdoc", "missing selectors");
-    for (const rawSelector of h.selectors) {
-      const s = expectObject$3(rawSelector, "selector");
-      if (!["mime", "objType", "schema", "ext"].some((k) => k in s))
-        throw invalid("appdoc", "empty selector");
-      for (const key of ["mime", "objType", "schema"]) {
-        const v = s[key];
-        if (v !== void 0 && !(typeof v === "string" && v.length) && !(Array.isArray(v) && v.length && v.every((i) => typeof i === "string" && i.length)))
-          throw invalid("appdoc", "invalid selector field");
-      }
-      if (s.maxSize !== void 0 && (!Number.isSafeInteger(s.maxSize) || Number(s.maxSize) < 0))
-        throw invalid("appdoc", "invalid maxSize");
-    }
-    const intents = expectObject$3(h.intents, "intents");
-    if (Object.keys(intents).length !== 1 || !intents.open)
-      throw invalid("appdoc", "only open intent is supported");
-    const open2 = expectObject$3(intents.open, "open");
-    const entry = expectObject$3(open2.entry, "entry");
-    const path = expectNonEmptyString(entry.path, "entry.path");
-    let decoded;
-    try {
-      decoded = decodeURIComponent(path);
-    } catch {
-      throw invalid("appdoc", "invalid entry path");
-    }
-    if (entry.type !== "web" || !decoded.startsWith("/") || decoded.startsWith("//") || decoded.includes("..") || decoded.includes("\\") || decoded.includes("://") || decoded.includes("#") || /[\r\n]/.test(decoded))
-      throw invalid("appdoc", "unsafe Web entry");
-    if (open2.priority !== void 0 && (!Number.isSafeInteger(open2.priority) || Number(open2.priority) < 0 || Number(open2.priority) > 80))
-      throw invalid("appdoc", "priority must be 0..80");
-    if (open2.window !== void 0 && open2.window !== "new" && open2.window !== "reuse")
-      throw invalid("appdoc", "invalid window policy");
-    if (open2.multiSource !== void 0 && typeof open2.multiSource !== "boolean")
-      throw invalid("appdoc", "invalid multiSource");
-    if (open2.modes !== void 0 && (!Array.isArray(open2.modes) || !open2.modes.length || open2.modes.some((m) => m !== "view" && m !== "edit")))
-      throw invalid("appdoc", "invalid modes");
-    if (h.permissions !== void 0 && (!Array.isArray(h.permissions) || h.permissions.some((scope) => !permissions.some((p) => p && typeof p === "object" && p.scope_path === scope))))
-      throw invalid("appdoc", "handler permissions exceed App permissions");
-  }
-  return value;
+function invalidSnapshot(message2) {
+  return new ToolError("INVALID_PACKAGE", message2, 6, false, { stage: "snapshot" });
 }
 const SKILL_KINDS = ["work", "plan", "goal"];
 const SKILL_KIND_DIRS = {
@@ -6288,10 +4630,12 @@ const SHA256_ID = /^sha256:[0-9a-f]{64}$/;
 const OBJECT_ID = /^(?:appdoc|pkg):[0-9a-f]{64}$/;
 const SAFE_GENERATED_FILE = /^[A-Za-z0-9._-]+$/;
 const OBJECT_OUTPUT$f = { type: "object", additionalProperties: true };
-const APP_KINDS = ["static-web", "script", "docker", "agent-skills", "aiws-controls", "ext-tools"];
+const APP_KINDS = ["static-web", "script", "docker", "agent", "agent-skills", "aiws-controls", "ext-tools"];
 const PATH_KINDS = {
   "static-web": { key: "web", category: "web", selectorType: "static" },
   script: { key: "script", category: "dapp", selectorType: "single" },
+  // Agent template: the Agent package (agent.toml, role.md, behaviors/, skills) every Agent made from it runs
+  agent: { key: "agent", category: "agent", selectorType: "single" },
   "agent-skills": { key: "agent_skills", category: "agent_skills", selectorType: "single" },
   // AI Workspace controls: one bundle (aiws-manifest.json + controls/<dir>/), installed into the AI Workspace library
   "aiws-controls": { key: "aiws", category: "aiws", selectorType: "single" },
@@ -6415,7 +4759,8 @@ function createPikgModule(dependencies = {}) {
           "buckyos --non-interactive pikg init . --owner did:bns:root --kind agent-skills --source ./skills",
           "buckyos --non-interactive pikg init . --owner did:bns:alice --kind aiws-controls --source ./aiws",
           "buckyos --non-interactive pikg init . --owner did:bns:alice --kind aiws-controls --source ./aiws --composite",
-          "buckyos --non-interactive pikg init . --name ext-media --owner did:bns:root --kind ext-tools --source ./ext-media"
+          "buckyos --non-interactive pikg init . --name ext-media --owner did:bns:root --kind ext-tools --source ./ext-media",
+          "buckyos --non-interactive pikg init . --name helper --owner did:bns:alice --kind agent --source ./agent"
         ],
         handler: async (ctx, input) => await initCommand(ctx, input, docker)
       },
@@ -6480,6 +4825,41 @@ function createPikgModule(dependencies = {}) {
         networkAccess: false,
         examples: ["buckyos pikg info ./dapp_dist/demo-0.1.0.pikg"],
         handler: async (ctx, input) => await inspectPikg(resolveFromCwd$1(ctx, expectInputString(input, "pikg_path")))
+      },
+      {
+        verb: "sign",
+        summary: "Sign the App Document of a local PIKG (APPDOC.jwt)",
+        description: "Checks the package, signs its App Document with the private key of the selected identity (or --key with --did) and writes APPDOC.jwt next to APPDOC.json. The AppDoc Object ID stays; the pikg digest changes.",
+        positionals: [{ name: "pikg_path", description: "Local .pikg file" }],
+        options: [
+          { name: "out", description: "Write the signed package here instead of replacing the input", type: "string" },
+          { name: "key", description: "Ed25519 private key (PKCS#8 PEM) to sign with instead of an identity", type: "string" },
+          { name: "did", description: "Signer DID for --key", type: "string" }
+        ],
+        inputSchema: {
+          type: "object",
+          properties: {
+            pikg_path: { type: "string", minLength: 1 },
+            out: { type: "string", minLength: 1 },
+            key: { type: "string", minLength: 1 },
+            did: { type: "string", minLength: 1 }
+          },
+          required: ["pikg_path"],
+          additionalProperties: false
+        },
+        outputSchema: OBJECT_OUTPUT$f,
+        resultSchemaVersion: 1,
+        access: { mode: "fixed", level: "write" },
+        asyncMode: "sync",
+        requiresSession: false,
+        execution: "local",
+        networkAccess: false,
+        examples: [
+          "buckyos pikg sign ./dapp_dist/demo-0.1.0.pikg",
+          "buckyos --identity did:bns:alice pikg sign ./demo-0.1.0.pikg --out ./demo-0.1.0.signed.pikg",
+          "buckyos pikg sign ./demo-0.1.0.pikg --key ./publisher.pem --did did:bns:alice"
+        ],
+        handler: async (ctx, input) => await signCommand(ctx, input)
       },
       {
         verb: "clean",
@@ -6553,9 +4933,9 @@ async function doctorCommand(ctx, input) {
   if (appMeta && pikgMeta) {
     try {
       const app = parseAppMeta(appMeta);
-      const pikg = parsePikgMeta(pikgMeta, app);
+      const pikg2 = parsePikgMeta(pikgMeta, app);
       const missingSources = [];
-      for (const subpackage of Object.values(pikg.sub_pkgs)) {
+      for (const subpackage of Object.values(pikg2.sub_pkgs)) {
         if (subpackage.source.type !== "path")
           continue;
         const source = resolve$1(metaDir, subpackage.source.path);
@@ -6573,16 +4953,20 @@ async function doctorCommand(ctx, input) {
         status: missingSources.length === 0 ? "ok" : "missing",
         missing: missingSources
       });
-      const skills = pikg.sub_pkgs[PATH_KINDS["agent-skills"].key];
+      const skills = pikg2.sub_pkgs[PATH_KINDS["agent-skills"].key];
       if (skills?.source.type === "path" && !missingSources.includes(resolve$1(metaDir, skills.source.path))) {
         checks.push(await skillLintCheck(app.name, resolve$1(metaDir, skills.source.path)));
+      }
+      const agent = pikg2.sub_pkgs[PATH_KINDS.agent.key];
+      if (agent?.source.type === "path" && !missingSources.includes(resolve$1(metaDir, agent.source.path))) {
+        checks.push(await agentPackageCheck(ctx, resolve$1(metaDir, agent.source.path)));
       }
       if (app.categories[0] === PATH_KINDS["ext-tools"].category) {
         const catalog2 = optionalInputString(input, "catalog");
         checks.push(
           ...await extToolsChecks(
             app,
-            pikg,
+            pikg2,
             metaDir,
             catalog2 ? resolveFromCwd$1(ctx, catalog2) : void 0
           )
@@ -6702,6 +5086,9 @@ async function initCommand(ctx, input, docker) {
       } else if (kind === "agent-skills") {
         await writeSkillsSkeleton(absoluteSource, name);
         sourceSummary2.skeleton = true;
+      } else if (kind === "agent") {
+        await writeAgentSkeleton(absoluteSource, name);
+        sourceSummary2.skeleton = true;
       } else {
         await ctx.io.stderr(`warning: source does not exist yet: ${sourceSummary2.path}
 `);
@@ -6719,7 +5106,7 @@ async function initCommand(ctx, input, docker) {
     categories: [PATH_KINDS[kind]?.category ?? "dapp"],
     permissions: [],
     selector_type: PATH_KINDS[kind]?.selectorType ?? "single",
-    service_config_tips: {}
+    service_config_tips: kind === "agent" ? AGENT_SERVICE_CONFIG : {}
   };
   const pikgMeta = {
     schema_version: 1,
@@ -6751,7 +5138,7 @@ async function initCommand(ctx, input, docker) {
       categories: appMeta.categories,
       permissions: [],
       selector_type: appMeta.selector_type,
-      service_config_tips: {}
+      service_config_tips: appMeta.service_config_tips
     },
     subpackage: {
       key: subpackageKey,
@@ -6766,6 +5153,169 @@ async function initCommand(ctx, input, docker) {
   };
 }
 const MAX_SKILL_SOURCE_BYTES = 64 * 1024 * 1024;
+const MAX_AGENT_PAYLOAD_BYTES = 1024 * 1024 * 1024;
+const AGENT_SKILL_DIRS = ["cmd_skills", "plan_skills", "goal_skills"];
+const AGENT_SERVICE_CONFIG = {
+  service_endpoints: {
+    www: {
+      protocol: "http",
+      inner_port: 4060,
+      required: true,
+      expose: { route: { type: "web" }, scope: "", allow_guest: false }
+    }
+  }
+};
+async function writeAgentSkeleton(dir, name) {
+  const host2 = getHost();
+  await host2.mkdir(join(dir, "behaviors"), { recursive: true });
+  await host2.mkdir(join(dir, "cmd_skills"), { recursive: true });
+  await host2.writeTextFile(
+    join(dir, "agent.toml"),
+    [
+      `# Agent template ${name}, loaded by the OpenDAN Agent Loader. Every section and its defaults: buckyos`,
+      "# doc/sdk/OpenDAN_Agent_Dev_Guide.md and the built-in template src/apps/jarvis_agent/agent/agent.toml.",
+      "",
+      "[runtime]",
+      'language = "en"',
+      "",
+      "[llm_context]",
+      'model = "llm.chat"',
+      "max_tokens = 8192",
+      "",
+      "[llm_context.provider]",
+      'type = "buckyos"',
+      "",
+      "[llm_context.tools]",
+      "enabled = true",
+      "",
+      "[loader]",
+      "agent_state_service = true",
+      "webui = true",
+      "",
+      "[[loader.ui]]",
+      'on = "msg.chat"',
+      'session_class = "ui"',
+      'sid_strategy = "per_peer"',
+      "",
+      "[session.ui]",
+      'default_behavior = "chat"',
+      "default_cmd_skills = []",
+      ""
+    ].join("\n")
+  );
+  await host2.writeTextFile(join(dir, "role.md"), `You are ${name}, a personal Agent running on BuckyOS. Say here what you are for and how you work.
+`);
+  await host2.writeTextFile(join(dir, "self.md"), "What this Agent has learned about itself and its owner; it keeps this file up to date.\n");
+  await host2.writeTextFile(
+    join(dir, "behaviors", "chat.toml"),
+    [
+      "[meta]",
+      'name = "chat"',
+      'objective = "Talk with the owner: answer directly, and use the shell for what needs a command."',
+      "",
+      "[prompt]",
+      'mode = "function_call"',
+      'system = """',
+      "Answer in the user's language. When a question needs a command, run it and report what it showed.",
+      '"""',
+      "",
+      "[capabilities]",
+      'tool_whitelist = ["group:bash_core"]',
+      "",
+      "[budget]",
+      "max_tool_iterations = 16",
+      "max_consecutive_errors = 4",
+      "",
+      "[model]",
+      'preferred = "llm.chat"',
+      ""
+    ].join("\n")
+  );
+}
+async function agentPackageCheck(ctx, source) {
+  const check = { name: "agent_package", path: source };
+  const host2 = getHost();
+  const loader = host2.policy.subprocesses.find((command2) => /[\\/]opendan(?:\.exe)?$/.test(command2));
+  if (!loader)
+    return { ...check, status: "skipped", detail: "no Agent Loader is allowed to run here" };
+  let directory = source;
+  let temporary;
+  try {
+    if (!(await host2.stat(source)).isDirectory) {
+      await host2.mkdir(ctx.configStore.root, { recursive: true });
+      temporary = await host2.makeTempDir({ dir: ctx.configStore.root, prefix: ".pikg-agent-" });
+      for (const entry of await readTarGz(await host2.readFile(source), MAX_AGENT_PAYLOAD_BYTES)) {
+        await host2.mkdir(dirname(join(temporary, entry.path)), { recursive: true });
+        await host2.writeFile(join(temporary, entry.path), entry.bytes, entry.executable ? { mode: 493 } : {});
+      }
+      directory = temporary;
+    }
+    let result;
+    try {
+      result = await host2.run(loader, ["check-package", directory]);
+    } catch (error) {
+      if (isHostError(error, "NotFound")) {
+        return { ...check, status: "skipped", detail: `${loader} is not installed: the Agent Loader checks did not run` };
+      }
+      throw error;
+    }
+    let report;
+    try {
+      report = JSON.parse(new TextDecoder().decode(result.stdout));
+    } catch {
+      report = void 0;
+    }
+    const problems = Array.isArray(report?.problems) ? report.problems.map(
+      (problem) => `${String(problem.file ?? "")}: ${String(problem.message ?? "")}`
+    ) : [];
+    if (result.code === 0 && report?.ok === true)
+      return { ...check, status: "ok", loader };
+    if (result.code === 1 && report)
+      return { ...check, status: "error", loader, errors: problems };
+    return {
+      ...check,
+      status: "error",
+      loader,
+      detail: `check-package exited ${result.code}: ${new TextDecoder().decode(result.stderr).trim().slice(0, 500)}`
+    };
+  } finally {
+    if (temporary)
+      await removeTreeIfExists(temporary);
+  }
+}
+async function lintPackagedSkills(appName, distDir, validated) {
+  for (const sub of validated.subpackages) {
+    if (sub.key !== PATH_KINDS["agent-skills"].key && sub.key !== PATH_KINDS.agent.key || sub.format !== "tar.gz")
+      continue;
+    const agent = sub.key === PATH_KINDS.agent.key;
+    const skillPath = (path) => {
+      const parts = path.split("/");
+      if (!(agent ? AGENT_SKILL_DIRS : SKILL_DIRS).includes(parts[0]))
+        return false;
+      return !(parts.length >= 3 && parts[2] === "revisions" && parts[0] !== "tools");
+    };
+    const listing = await listTarGzStream(
+      fileReadableStream(join(distDir, sub.payload_path)),
+      agent ? MAX_AGENT_PAYLOAD_BYTES : MAX_SKILL_SOURCE_BYTES,
+      skillPath
+    );
+    const files = /* @__PURE__ */ new Map();
+    for (const [path, bytes] of listing.captured)
+      files.set(path, { bytes });
+    if (agent && files.size === 0)
+      continue;
+    const errors = lintSkillPackage(appName, files).findings.filter((finding) => finding.level === "error");
+    if (errors.length > 0) {
+      throw new ToolError(
+        "SKILL_LINT_FAILED",
+        `${sub.key}: ${errors.map((finding) => finding.note).join("; ")}`,
+        EXIT_OPERATION,
+        false,
+        { sub_package: sub.key, errors }
+      );
+    }
+  }
+}
 async function skillLintCheck(packageName, source) {
   const check = { name: "skill_lint", path: source };
   let files;
@@ -6944,6 +5494,7 @@ async function readExtToolsManifestFile(path) {
   const manifest = value;
   manifest.requires ??= [];
   manifest.conflicts ??= [];
+  manifest.provides ??= [];
   return { text: text2, manifest, errors };
 }
 async function readExtToolsPayloadTree(root) {
@@ -6994,11 +5545,11 @@ async function readExtToolsPayloadTree(root) {
   await walk(realRoot, "");
   return { tree, errors };
 }
-async function extToolsChecks(app, pikg, metaDir, catalogDir) {
+async function extToolsChecks(app, pikg2, metaDir, catalogDir) {
   const checks = [];
   const platforms = /* @__PURE__ */ new Map();
   const stray = [];
-  for (const [key, subpackage] of Object.entries(pikg.sub_pkgs)) {
+  for (const [key, subpackage] of Object.entries(pikg2.sub_pkgs)) {
     const platform = extToolsPlatformOfKey(key);
     if (!platform || subpackage.source.type !== "path") {
       stray.push(key);
@@ -7144,7 +5695,22 @@ async function buildCommand$1(ctx, input, docker, now) {
     )) {
       const payloadPath = join(temporary, `${key}.tar.gz`);
       let dockerInfo;
-      if (subpackage.source.type === "path") {
+      if (subpackage.format === "dir" && subpackage.source.type === "path") {
+        const sourcePath = await getHost().realPath(resolve$1(metaDir, subpackage.source.path));
+        if (!(await getHost().stat(sourcePath)).isDirectory) {
+          throw new UsageError("INVALID_SOURCE", `${key} source of a dir sub package must be a directory`);
+        }
+        const files = [`${key}${DIR_SNAPSHOT_SUFFIX}`, `${key}${DIR_CHUNKS_SUFFIX}`];
+        const snapshot = await createDirSnapshot(sourcePath, key, join(temporary, files[0]), join(temporary, files[1]));
+        prepared.push({
+          key,
+          input: subpackage,
+          payloadPath: join(temporary, files[0]),
+          digest: { size: snapshot.totalSize, digest: snapshot.root },
+          dir: { root: snapshot.root, totalSize: snapshot.totalSize, files }
+        });
+        continue;
+      } else if (subpackage.source.type === "path") {
         const sourcePath = await getHost().realPath(resolve$1(metaDir, subpackage.source.path));
         const info = await getHost().stat(sourcePath);
         if (info.isDirectory) {
@@ -7206,13 +5772,12 @@ async function buildCommand$1(ctx, input, docker, now) {
         throw new UsageError("PACKAGE_NAME_COLLISION", `subpackage names collide at ${packageName}`);
       }
       packageNames.add(packageName);
-      const payloadHash = item.digest.digest.slice("sha256:".length);
       const packageMeta2 = createPackageMeta(
         packageName,
         appMeta.version,
         appMeta.author,
         appMeta.owner,
-        { size: item.digest.size, sha256: payloadHash, crc32: 0 },
+        item.dir ? { size: item.dir.totalSize, content: item.dir.root } : { size: item.digest.size, sha256: item.digest.digest.slice("sha256:".length) },
         timestamp
       );
       packageObjects[packageMeta2.objectId] = packageMeta2.value;
@@ -7224,8 +5789,8 @@ async function buildCommand$1(ctx, input, docker, now) {
       }
       contentIndex[item.digest.digest] = {
         sub_pkg_name: item.key,
-        path: `${item.key}.tar.gz`,
-        format: "tar.gz",
+        path: item.dir ? `objects/${item.dir.root}.json` : `${item.key}.tar.gz`,
+        format: item.dir ? "dir" : "tar.gz",
         size: item.digest.size,
         digest: item.digest.digest
       };
@@ -7242,6 +5807,7 @@ async function buildCommand$1(ctx, input, docker, now) {
       };
       generatedSubpackages[item.key] = {
         source_kind: item.input.source.type,
+        ...item.dir ? { format: "dir" } : {},
         size: item.digest.size,
         digest: item.digest.digest,
         pkg_objid: packageMeta2.objectId
@@ -7280,11 +5846,12 @@ async function buildCommand$1(ctx, input, docker, now) {
     await writeJson(join(temporary, APPDOC_ENTRY), appDoc);
     await writeJson(join(temporary, PACKAGE_META_ENTRY), packageMeta);
     const validated = await validateSnapshot(temporary, appDoc, packageMeta);
+    await lintPackagedSkills(appMeta.name, temporary, validated);
     const generatedFiles = {};
     for (const name of [
       APPDOC_ENTRY,
       PACKAGE_META_ENTRY,
-      ...prepared.map((item) => `${item.key}.tar.gz`)
+      ...prepared.flatMap((item) => item.dir ? item.dir.files : [`${item.key}.tar.gz`])
     ]) {
       const digest = await digestFile(join(temporary, name));
       generatedFiles[name] = { size: digest.size, digest: `sha256:${digest.sha256}` };
@@ -7314,6 +5881,7 @@ async function buildCommand$1(ctx, input, docker, now) {
       subpackages: validated.subpackages.map((item) => ({
         key: item.key,
         source_kind: pikgMeta.sub_pkgs[item.key].source.type,
+        format: item.format,
         size: item.payload_size,
         digest: item.payload_digest,
         pkg_objid: item.pkg_objid
@@ -7336,6 +5904,7 @@ async function packCommand(ctx, input) {
     await readJson(join(distDir, PACKAGE_META_ENTRY), PACKAGE_META_ENTRY)
   );
   const validated = await validateSnapshot(distDir, appDoc, packageMeta);
+  await lintPackagedSkills(String(appDoc.name ?? ""), distDir, validated);
   if (validated.appDocObjectId !== manifest.app_doc_object_id) {
     throw new ToolError(
       "INVALID_PACKAGE",
@@ -7367,6 +5936,69 @@ async function packCommand(ctx, input) {
     await removeFileIfExists(temporary);
     throw error;
   }
+}
+async function signCommand(ctx, input) {
+  const path = resolveFromCwd$1(ctx, expectInputString(input, "pikg_path"));
+  const outInput = optionalInputString(input, "out");
+  const destination = outInput ? resolveFromCwd$1(ctx, outInput) : path;
+  const signer = await signingKey(ctx, input);
+  const before = await inspectPikg(path);
+  const jwt = await signAppDoc(before.app_doc, signer.privateKeyPem, signer.did);
+  const temporary = join(dirname(destination), `.${basename(destination)}.sign-${crypto.randomUUID()}`);
+  try {
+    await writeSignedPikg(path, temporary, jwt);
+    const after = await inspectPikg(temporary);
+    if (after.app.app_doc_object_id !== before.app.app_doc_object_id || after.signature?.signer_did !== signer.did) {
+      throw new ToolError("INVALID_PACKAGE", "the signed package does not read back as signed", EXIT_OPERATION);
+    }
+    await replaceFile(temporary, destination);
+    return {
+      pikg_path: destination,
+      size: after.size,
+      pikg_digest: after.pikg_digest,
+      previous_pikg_digest: before.pikg_digest,
+      app_doc_object_id: after.app.app_doc_object_id,
+      app_doc_form: after.app_doc_form,
+      signature: after.signature,
+      signer_source: signer.source
+    };
+  } catch (error) {
+    await removeFileIfExists(temporary);
+    throw error;
+  }
+}
+async function signingKey(ctx, input) {
+  const keyPath = optionalInputString(input, "key");
+  const did = optionalInputString(input, "did");
+  if (keyPath) {
+    const signerDid = did ?? (ctx.config.identity?.startsWith("did:") ? ctx.config.identity : void 0);
+    if (!signerDid)
+      throw new UsageError("MISSING_REQUIRED_INPUT", "--key needs --did <signer DID>");
+    const privateKeyPem = (await getHost().readTextFile(resolveFromCwd$1(ctx, keyPath))).trim();
+    return { did: signerDid, privateKeyPem, source: "key-file" };
+  }
+  if (did)
+    throw new UsageError("ARGUMENT_CONFLICT", "--did goes with --key; select an identity with --identity");
+  if (ctx.config.identity) {
+    const material = await resolveIdentityMaterial(ctx.config.identity, ctx.config);
+    return { did: material.did, privateKeyPem: material.privateKeyPem, source: material.source };
+  }
+  const scan = await scanIdentityCandidates(ctx.config);
+  if (scan.candidates.length === 1) {
+    const material = scan.candidates[0].material;
+    return { did: material.did, privateKeyPem: material.privateKeyPem, source: material.source };
+  }
+  if (scan.candidates.length > 1) {
+    throw new UsageError(
+      "IDENTITY_AMBIGUOUS",
+      `several identities can sign (${scan.candidates.map((candidate) => candidate.material.did).join(", ")}): select one with --identity`
+    );
+  }
+  throw new ToolError(
+    "IDENTITY_NOT_FOUND",
+    "no identity with a private key is available to sign with: give one with --identity, or a key with --key and --did (a key that only lives in a wallet app cannot sign here)",
+    EXIT_AUTH
+  );
 }
 async function cleanCommand(ctx, input) {
   const metaInput = optionalInputString(input, "meta_dir") ?? "./dapp_meta";
@@ -7512,7 +6144,14 @@ function parsePikgMeta(value, app) {
   for (const [key, raw] of Object.entries(rawSubpackages)) {
     validateSubpackageName(key);
     const subpackage = developmentObject(raw, `pikg.json.sub_pkgs.${key}`);
-    rejectUnknown(subpackage, ["selector", "required", "source"], `pikg.json.sub_pkgs.${key}`);
+    rejectUnknown(subpackage, ["selector", "required", "format", "source"], `pikg.json.sub_pkgs.${key}`);
+    if (subpackage.format !== void 0 && subpackage.format !== "tar.gz" && subpackage.format !== "dir") {
+      throw new UsageError("SCHEMA_VALIDATION_FAILED", `pikg.json.sub_pkgs.${key}.format must be tar.gz or dir`);
+    }
+    const dir = subpackage.format === "dir";
+    if (dir && app && app.categories[0] !== PATH_KINDS["aiws-controls"].category) {
+      throw new UsageError("DIR_FORMAT_NOT_ALLOWED", `${key}: a dir sub package is only accepted in an aiws package`);
+    }
     const selector = developmentValidation(
       () => canonicalSelector(subpackage.selector, `pikg.json.sub_pkgs.${key}.selector`)
     );
@@ -7526,10 +6165,13 @@ function parsePikgMeta(value, app) {
       subpackages[key] = {
         ...selector ? { selector } : {},
         required: subpackage.required === void 0 ? true : subpackage.required,
+        ...dir ? { format: "dir" } : {},
         source: { type: "path", path: developmentString(source.path, `${key}.source.path`) }
       };
     } else if (source.type === "docker-image") {
       rejectUnknown(source, ["type", "image"], `pikg.json.sub_pkgs.${key}.source`);
+      if (dir)
+        throw new UsageError("INVALID_SOURCE", `${key}: a dir sub package comes from a directory`);
       subpackages[key] = {
         ...selector ? { selector } : {},
         required: subpackage.required === void 0 ? true : subpackage.required,
@@ -8183,6 +6825,7 @@ const INSTALL_POLICIES = [
   "local-developer",
   "system-internal"
 ];
+const INSPECTION_CORE_KEYS = ["schema_version", "plan", "resolution_status", "status"];
 function createAppModule(dependencies = {}) {
   const commands = [
     fetchCommand(dependencies),
@@ -8196,7 +6839,11 @@ function createAppModule(dependencies = {}) {
     lifecycleCommand("stop", "Stop an installed App"),
     restartCommand(),
     statusCommand$1(),
-    publishCommand()
+    rollbackCommand(dependencies),
+    reconfigureCommand(dependencies),
+    publishCommand(dependencies),
+    publishedCommand(),
+    unpublishCommand()
   ];
   return {
     name: "app",
@@ -8328,12 +6975,15 @@ function installCommand$1(dependencies) {
         description: "Return immediately after task creation",
         type: "boolean"
       },
+      grantNewPermissionsOption(),
       policyOption()
     ]),
     inputSchema: sourceInputSchema({
       plan: { type: "string", minLength: 1 },
       dry_run: { type: "boolean" },
       no_wait: { type: "boolean" },
+      grant_new_permissions: { type: "boolean" },
+      install_params: { type: "object", additionalProperties: true },
       policy: { type: "string", enum: [...INSTALL_POLICIES] }
     }),
     outputSchema: OBJECT_OUTPUT$e,
@@ -8343,7 +6993,9 @@ function installCommand$1(dependencies) {
     requiresSession: true,
     examples: [
       "buckyos app install did:bns:app1.alice --plan ./app1.install-plan.json",
-      "buckyos --yes app install https://example.com/app1-1.2.0.pikg"
+      "buckyos --yes app install https://example.com/app1-1.2.0.pikg",
+      "buckyos app install ./controls-1.0.0.pikg",
+      "buckyos app install ./app1-1.3.0.pikg --grant-new-permissions"
     ],
     handler: async (ctx, input) => await installApp(ctx, input, dependencies)
   };
@@ -8368,6 +7020,7 @@ function upgradeCommand(dependencies) {
         description: "Return immediately after task creation",
         type: "boolean"
       },
+      grantNewPermissionsOption(),
       policyOption()
     ],
     inputSchema: {
@@ -8376,6 +7029,8 @@ function upgradeCommand(dependencies) {
         app_name: { type: "string", minLength: 1 },
         dry_run: { type: "boolean" },
         no_wait: { type: "boolean" },
+        grant_new_permissions: { type: "boolean" },
+        install_params: { type: "object", additionalProperties: true },
         policy: { type: "string", enum: [...INSTALL_POLICIES] }
       },
       additionalProperties: false
@@ -8546,38 +7201,88 @@ function statusCommand$1() {
     }
   };
 }
-function publishCommand() {
+function publishCommand(dependencies) {
   return {
     verb: "publish",
-    summary: "Package a directory on the control-panel node into the Zone Repo as an App candidate",
-    description: "Calls control-panel app.publish: packages <local_dir> (a path on the control-panel node; nothing is uploaded) with the AppDoc template, stores PackageMeta and the AppDoc in the Zone Repo/NamedStore, and stages a self-checked PIKG there. The AppDoc is not Owner-signed and no BNS/App DID record is updated, so this is not an authoritative App release.",
-    positionals: [
-      { name: "local_dir", description: "Absolute source directory on the control-panel node" }
-    ],
+    summary: "Put a .pikg of yours on this Zone's shelf (its Repo)",
+    description: "Uploads the package to staging and calls control-panel apps.shelf.publish: the Repo stores it as your own (local) content, with you as the publisher. Any package type. Needs a Zone administrator. It does not make the package reachable from other Zones and does not publish a DID.",
+    positionals: [{ name: "pikg", description: "Local .pikg file" }],
+    inputSchema: {
+      type: "object",
+      properties: { pikg: { type: "string", minLength: 1 } },
+      required: ["pikg"],
+      additionalProperties: false
+    },
+    outputSchema: OBJECT_OUTPUT$e,
+    resultSchemaVersion: 2,
+    access: { mode: "fixed", level: "write" },
+    asyncMode: "sync",
+    requiresSession: true,
+    examples: ["buckyos app publish ./demo-web-1.0.0.pikg"],
+    handler: async (ctx, input) => {
+      const source = await prepareSource(
+        ctx,
+        { pikg: expectString(input, "pikg") },
+        "inspect",
+        dependencies
+      );
+      if (source.kind === "catalog")
+        throw new UsageError("INVALID_PIKG_SOURCE", "not a local PIKG");
+      try {
+        const result = expectObject$1(
+          await callControl(ctx, "apps.shelf.publish", { staging_handle: source.staging.handle }),
+          "apps.shelf.publish response"
+        );
+        const { ok: _ok, ...published } = result;
+        return published;
+      } finally {
+        await releaseStaging(ctx, source);
+      }
+    }
+  };
+}
+function publishedCommand() {
+  return {
+    verb: "published",
+    summary: "List the packages on this Zone's shelf",
     options: [
       {
-        name: "app-doc",
-        property: "app_doc",
-        description: "AppDoc template JSON file (pkg_list entries without pkg_objid)",
-        type: "string",
-        required: true
-      },
-      {
-        name: "app-type",
-        property: "app_type",
-        description: "App type; defaults to the template app_type",
-        type: "string",
-        enum: ["dapp", "web", "agent", "ext_tools"]
+        name: "all",
+        description: "Every publisher's packages, not only yours",
+        type: "boolean"
       }
     ],
     inputSchema: {
       type: "object",
-      properties: {
-        local_dir: { type: "string", minLength: 1 },
-        app_doc: { type: "string", minLength: 1 },
-        app_type: { type: "string", enum: ["dapp", "web", "agent", "ext_tools"] }
-      },
-      required: ["local_dir", "app_doc"],
+      properties: { all: { type: "boolean" } },
+      additionalProperties: false
+    },
+    outputSchema: OBJECT_OUTPUT$e,
+    resultSchemaVersion: 1,
+    access: { mode: "fixed", level: "read" },
+    asyncMode: "sync",
+    requiresSession: true,
+    examples: ["buckyos app published", "buckyos app published --all"],
+    handler: async (ctx, input) => expectObject$1(
+      await callControl(ctx, "apps.shelf.list", { mine: input.all !== true }),
+      "apps.shelf.list response"
+    )
+  };
+}
+function unpublishCommand() {
+  return {
+    verb: "unpublish",
+    summary: "Take a package off this Zone's shelf (installed copies are not affected)",
+    positionals: [
+      {
+        name: "package",
+        description: "Content id from `app published`, or <app_id>@<version>"
+      }
+    ],
+    inputSchema: {
+      type: "object",
+      properties: { package: { type: "string", minLength: 1 } },
+      required: ["package"],
       additionalProperties: false
     },
     outputSchema: OBJECT_OUTPUT$e,
@@ -8586,49 +7291,144 @@ function publishCommand() {
     asyncMode: "sync",
     requiresSession: true,
     examples: [
-      "buckyos app publish /srv/build/demo-web --app-doc ./demo-web.appdoc.json",
-      "buckyos app publish /srv/build/demo-agent --app-doc ./demo-agent.appdoc.json --app-type agent",
-      "buckyos app publish /srv/build/ext-media --app-doc ./dapp_dist/APPDOC.json"
+      "buckyos app unpublish demo-web.alice.bns.did@1.0.0",
+      "buckyos app unpublish cyfile:1220…"
     ],
     handler: async (ctx, input) => {
-      const localDir = expectString(input, "local_dir");
-      if (!isAbsolute(localDir)) {
-        throw new UsageError(
-          "INVALID_ARGUMENT",
-          "local_dir must be an absolute path on the control-panel node"
-        );
-      }
-      let appDoc;
-      try {
-        appDoc = JSON.parse(
-          await getHost().readTextFile(resolveFromCwd(ctx, expectString(input, "app_doc")))
-        );
-      } catch (error) {
-        throw new UsageError(
-          "INVALID_APP_DOC",
-          `failed to read AppDoc template: ${errorMessage(error)}`
-        );
-      }
-      if (!isObject(appDoc)) {
-        throw new UsageError("INVALID_APP_DOC", "AppDoc template must be a JSON object");
-      }
-      const result = expectObject$1(
-        await callControl(ctx, "app.publish", {
-          local_dir: localDir,
-          app_doc: appDoc,
-          ...typeof input.app_type === "string" ? { app_type: input.app_type } : {}
-        }),
-        "app.publish response"
+      const target = expectString(input, "package");
+      const at = target.lastIndexOf("@");
+      const params = target.includes(":") || at <= 0 ? { content_id: target } : { app_id: target.slice(0, at), version: target.slice(at + 1) };
+      await confirmChange(ctx, "unpublish", params);
+      return expectObject$1(
+        await callControl(ctx, "apps.shelf.unpublish", params),
+        "apps.shelf.unpublish response"
       );
-      const { ok: _ok, ...published } = result;
-      return {
-        ...published,
-        publish_status: expectString(result, "publish_status"),
-        app_doc_signature: "not-signed",
-        app_did_publication: "not-published"
-      };
     }
   };
+}
+function rollbackCommand(dependencies) {
+  return {
+    verb: "rollback",
+    summary: "Go back to the version the last upgrade replaced (data is not rolled back)",
+    positionals: [{ name: "app_name", description: "Installed App name, DID or AppInstanceId" }],
+    options: [
+      {
+        name: "dry-run",
+        property: "dry_run",
+        description: "Only show the rollback plan",
+        type: "boolean"
+      },
+      {
+        name: "no-wait",
+        property: "no_wait",
+        description: "Return immediately after task creation",
+        type: "boolean"
+      }
+    ],
+    inputSchema: {
+      type: "object",
+      properties: {
+        app_name: { type: "string", minLength: 1 },
+        dry_run: { type: "boolean" },
+        no_wait: { type: "boolean" }
+      },
+      required: ["app_name"],
+      additionalProperties: false
+    },
+    outputSchema: OBJECT_OUTPUT$e,
+    resultSchemaVersion: 1,
+    access: { mode: "fixed", level: "write" },
+    asyncMode: "either",
+    requiresSession: true,
+    examples: ["buckyos app rollback demo-web"],
+    handler: async (ctx, input) => await planThenSubmit(ctx, input, "apps.rollback", "rollback", {}, dependencies)
+  };
+}
+function reconfigureCommand(dependencies) {
+  return {
+    verb: "reconfigure",
+    summary: "Change the parameters an installed App was installed with (same version)",
+    description: "Calls apps.reconfigure: the installed AppDoc with new install_params becomes a new spec generation, inspected and confirmed like an upgrade. Give the complete install_params (start from `app get` / `app fetch`), e.g. with --input.",
+    positionals: [{ name: "app_name", description: "Installed App name, DID or AppInstanceId" }],
+    options: [
+      {
+        name: "dry-run",
+        property: "dry_run",
+        description: "Only show the new plan",
+        type: "boolean"
+      },
+      {
+        name: "no-wait",
+        property: "no_wait",
+        description: "Return immediately after task creation",
+        type: "boolean"
+      }
+    ],
+    inputSchema: {
+      type: "object",
+      properties: {
+        app_name: { type: "string", minLength: 1 },
+        install_params: { type: "object", additionalProperties: true },
+        dry_run: { type: "boolean" },
+        no_wait: { type: "boolean" }
+      },
+      required: ["app_name", "install_params"],
+      additionalProperties: false
+    },
+    outputSchema: OBJECT_OUTPUT$e,
+    resultSchemaVersion: 1,
+    access: { mode: "fixed", level: "write" },
+    asyncMode: "either",
+    requiresSession: true,
+    examples: [
+      `buckyos app reconfigure demo-web --input '{"install_params":{"auto_start":false}}'`
+    ],
+    handler: async (ctx, input) => await planThenSubmit(
+      ctx,
+      input,
+      "apps.reconfigure",
+      "reconfigure",
+      { install_params: expectObject$1(input.install_params, "install_params") },
+      dependencies
+    )
+  };
+}
+async function planThenSubmit(ctx, input, method, action, extra, dependencies) {
+  rejectDryRunNoWait(input);
+  const selector = normalizeAppSelector(expectString(input, "app_name"));
+  const planned = expectObject$1(
+    await callControl(ctx, method, { selector, ...extra }),
+    `${method} response`
+  );
+  const inspection = expectInspection(planned);
+  const summary2 = {
+    ...confirmationSummary(inspection),
+    ...isObject(planned.rollback) ? { rollback: planned.rollback } : {}
+  };
+  if (input.dry_run === true)
+    return { action: "dry_run", preflight: summary2 };
+  assertNotBlocked(inspection);
+  await confirmChange(ctx, action, summary2);
+  const submitted = expectObject$1(
+    await callControl(ctx, method, {
+      selector,
+      ...extra,
+      plan: inspection.plan,
+      approved_plan_fingerprint: expectString(inspection.plan, "plan_fingerprint"),
+      idempotency_key: idempotencyKey(ctx)
+    }),
+    `${method} response`
+  );
+  if (submitted.task_id === null || submitted.action === "satisfied")
+    return submitted;
+  const taskId = expectString(submitted, "task_id");
+  if (input.no_wait === true)
+    return submitted;
+  const status = await waitForTask(ctx, taskId, {
+    observe: observeInstallTask,
+    sleep: dependencies.sleep
+  });
+  return { ...submitted, status };
 }
 async function fetchApp(ctx, input, dependencies) {
   const source = await prepareSource(ctx, input, "inspect", dependencies);
@@ -8664,23 +7464,31 @@ async function installApp(ctx, input, dependencies) {
   try {
     let inspection = submittedPlan ? await recomputePlan(ctx, source, input, submittedPlan) : await inspectSource(ctx, source, input);
     verifyPikgBinding(source, submittedPlan ?? inspection.plan);
-    if (inspection.plan.app_doc?.app_type === "ext_tools") {
+    const kind = landingKind(inspection);
+    if (kind === "ext_tools") {
       throw new ToolError(
         "EXT_TOOLS_NOT_AN_APP",
-        "an extension tool package is not installed as an App: publish it to the Repo with `buckyos app publish`, then enable it for the Zone on the management page"
+        "an extension tool package is not installed as an App: import it with `buckyos ext-tools import <pikg>`, then enable it"
       );
     }
+    if (kind === "agent_skills") {
+      throw new ToolError(
+        "SKILLS_NOT_AN_APP",
+        "a skill package is installed on one Agent: use `buckyos skill install <pikg> --agent <agent_id>`"
+      );
+    }
+    const library = kind === "agent_template" || kind === "aiws";
     const app = expectObject$1(inspection.plan.app, "inspection.plan.app");
     const appDid = expectString(app, "did");
     const plannedOwner = submittedPlan ? expectString(submittedPlan, "owner_user_id") : void 0;
-    const installed = await findInstalled(ctx, appDid, plannedOwner);
+    const installed = library ? void 0 : await findInstalled(ctx, appDid, plannedOwner);
     if (submittedPlan && installed) {
       throw new ToolError(
         "PLAN_NOT_APPLICABLE",
         "a fresh-install plan cannot be applied over an installed App"
       );
     }
-    if (!submittedPlan && !installed) {
+    if (!submittedPlan && !installed && !library) {
       throw new ToolError(
         "PLAN_REQUIRED",
         `App is not installed; run app fetch ${source.display} --plan <path> first`
@@ -8688,10 +7496,13 @@ async function installApp(ctx, input, dependencies) {
     }
     if (submittedPlan) {
       assertPlanMatchesInspection(submittedPlan, inspection);
-    } else {
+    } else if (installed) {
       const scope = installedScope(installed);
       inspection = await inspectSource(ctx, source, input, { ...scope, action: "upgrade" });
       verifyPikgBinding(source, inspection.plan);
+      if (input.grant_new_permissions === true) {
+        inspection = await grantNewPermissions(ctx, source, input, inspection);
+      }
     }
     if (input.dry_run === true) {
       return {
@@ -8704,6 +7515,7 @@ async function installApp(ctx, input, dependencies) {
     if (planUse(inspection.plan) === "SATISFIED") {
       return satisfiedResult(inspection);
     }
+    assertNotBlocked(inspection);
     await confirmChange(ctx, "install", confirmationSummary(inspection));
     const params = {
       ...sourceRpcParams(source),
@@ -8772,10 +7584,14 @@ async function upgradeApps(ctx, input, dependencies) {
       display: appDid,
       serviceSource: { kind: "identifier", identifier: appDid }
     };
-    const inspection = await inspectSource(ctx, source, input, {
+    let inspection = await inspectSource(ctx, source, input, {
       ...installedScope(details),
       action: "upgrade"
     });
+    if (input.grant_new_permissions === true) {
+      inspection = await grantNewPermissions(ctx, source, input, inspection);
+    }
+    assertNotBlocked(inspection);
     submitted = expectObject$1(
       await callControl(ctx, "apps.submit", {
         ...sourceRpcParams(source),
@@ -8935,15 +7751,15 @@ async function prepareSource(ctx, input, purpose, dependencies) {
 }
 async function classifySource(ctx, input) {
   const positional = optionalString$1(input.source);
-  const pikg = optionalString$1(input.pikg);
-  if (positional && pikg) {
+  const pikg2 = optionalString$1(input.pikg);
+  if (positional && pikg2) {
     throw new UsageError("ARGUMENT_CONFLICT", "<source> and --pikg are mutually exclusive");
   }
-  const raw = pikg ?? positional;
+  const raw = pikg2 ?? positional;
   if (!raw)
     throw new UsageError("MISSING_ARGUMENT", "source or --pikg is required");
-  const forced = pikg ? "pikg" : optionalString$1(input.from);
-  if (pikg && forced && forced !== "pikg") {
+  const forced = pikg2 ? "pikg" : optionalString$1(input.from);
+  if (pikg2 && forced && forced !== "pikg") {
     throw new UsageError("ARGUMENT_CONFLICT", "--pikg conflicts with --from");
   }
   if (forced === "url")
@@ -8963,7 +7779,11 @@ async function classifySource(ctx, input) {
     return { kind: "url", url: parsePikgUrl(raw) };
   if (isDidSource(raw)) {
     const identifier2 = normalizeCatalogIdentifier(raw);
-    return { kind: "catalog", display: identifier2, serviceSource: { kind: "identifier", identifier: identifier2 } };
+    return {
+      kind: "catalog",
+      display: identifier2,
+      serviceSource: { kind: "identifier", identifier: identifier2 }
+    };
   }
   const candidatePath = resolveFromCwd(ctx, raw);
   const stat2 = await tryLstat(candidatePath);
@@ -9093,7 +7913,12 @@ async function defaultDownload(url, signal) {
   return response.body;
 }
 async function stagePikg(ctx, snapshot, purpose) {
-  const identity = { pikg_digest: snapshot.digest, size: snapshot.size, purpose };
+  const identity = {
+    pikg_digest: snapshot.digest,
+    size: snapshot.size,
+    purpose,
+    source: { kind: "cli" }
+  };
   if (snapshot.localFileId) {
     try {
       const value2 = expectObject$1(
@@ -9369,8 +8194,72 @@ function installedScope(details) {
   };
 }
 function installOptions(input) {
-  const policy2 = optionalString$1(input.policy) ?? "normal";
-  return { policy: policy2.replaceAll("-", "_").toUpperCase() };
+  const policy2 = optionalString$1(input.policy);
+  return policy2 ? { policy: policy2.replaceAll("-", "_").toUpperCase() } : {};
+}
+function landingKind(inspection) {
+  const landing = isObject(inspection.summary.landing) ? inspection.summary.landing : void 0;
+  if (landing && typeof landing.kind === "string")
+    return landing.kind;
+  const appType = inspection.plan.app_doc?.app_type;
+  switch (appType) {
+    case "agent":
+      return "agent_template";
+    case "aiws":
+    case "ext_tools":
+    case "agent_skills":
+      return appType;
+    default:
+      return "app";
+  }
+}
+function assertNotBlocked(inspection) {
+  const blockers = Array.isArray(inspection.summary.blockers) ? inspection.summary.blockers.filter((value) => typeof value === "string") : [];
+  if (blockers.length === 0)
+    return;
+  const landing = isObject(inspection.summary.landing) ? inspection.summary.landing : {};
+  const rejection = isObject(landing.version_rejection) ? landing.version_rejection : void 0;
+  if (blockers.includes("admin_required")) {
+    throw new ToolError(
+      "ADMIN_REQUIRED",
+      "only a Zone administrator installs packages",
+      EXIT_PERMISSION
+    );
+  }
+  if (rejection) {
+    throw new ToolError(
+      "VERSION_REJECTED",
+      rejection.code === "same_version_different_content" ? `version ${String(rejection.version)} is already installed with different content; publish a new version (or --policy local-developer to overwrite while developing)` : rejection.code === "downgrade" ? `version ${String(rejection.offered)} is lower than the installed ${String(rejection.installed)}; only \`app rollback\` goes back` : `invalid version: ${JSON.stringify(rejection)}`,
+      EXIT_OPERATION,
+      false,
+      { version_rejection: rejection }
+    );
+  }
+  throw new ToolError(
+    "INSTALL_BLOCKED",
+    `cannot install: ${blockers.join(", ")}`,
+    EXIT_OPERATION,
+    false,
+    {
+      blockers,
+      size: inspection.summary.size,
+      package_check: inspection.summary.package_check
+    }
+  );
+}
+async function grantNewPermissions(ctx, source, input, inspection) {
+  const added = Array.isArray(inspection.status.new_permissions) ? inspection.status.new_permissions.filter(isObject) : [];
+  if (added.length === 0)
+    return inspection;
+  const params = expectObject$1(inspection.plan.install_params, "plan.install_params");
+  const current = Array.isArray(params.permissions) ? params.permissions.filter(isObject) : [];
+  const permissions = [
+    ...current,
+    ...added.filter((item) => !current.some((existing) => existing.scope_path === item.scope_path))
+  ];
+  return await recomputePlan(ctx, source, input, inspection.plan, {
+    install_params: { ...params, permissions }
+  });
 }
 function sourceSummary(source) {
   if (source.kind === "catalog")
@@ -9384,16 +8273,34 @@ function sourceSummary(source) {
 }
 function confirmationSummary(inspection) {
   const plan = inspection.plan;
+  const summary2 = inspection.summary;
+  const trust = isObject(summary2.trust) ? summary2.trust : {};
+  const signer = isObject(trust.signer) ? trust.signer : void 0;
+  const highRisk = isObject(summary2.high_risk_params) ? summary2.high_risk_params : {};
+  const landing = isObject(summary2.landing) ? summary2.landing : {};
   return {
     plan_fingerprint: plan.plan_fingerprint,
     plan_use: plan.plan_use,
     app: plan.app,
+    landing: landing.kind ?? null,
+    installed: landing.installed ?? null,
+    version_decision: landing.version_decision ?? null,
+    security_level: trust.security_level ?? null,
+    signer: signer?.signer_did ?? null,
+    risk_level: trust.risk_level ?? null,
+    risk_items: trust.risk_items ?? [],
+    high_risk_params: Object.keys(highRisk).length > 0 ? highRisk : null,
+    standards: summary2.standards ?? [],
+    upgrade_from: inspection.status.upgrade_from ?? null,
+    new_permissions: inspection.status.new_permissions ?? [],
     app_instance_id: plan.app_instance_id,
     owner_user_id: plan.owner_user_id,
     target: plan.target,
     selected_packages: plan.selected_packages,
     install_params: plan.install_params,
     readiness: inspection.status.readiness,
+    blockers: summary2.blockers ?? [],
+    package_check: summary2.package_check ?? null,
     warnings: inspection.status.warnings ?? []
   };
 }
@@ -9578,7 +8485,10 @@ function expectInspection(value) {
     schema_version: schemaVersion,
     plan: expectObject$1(object2.plan, "inspection.plan"),
     resolution_status: expectObject$1(object2.resolution_status, "inspection.resolution_status"),
-    status: expectObject$1(object2.status, "inspection.status")
+    status: expectObject$1(object2.status, "inspection.status"),
+    summary: Object.fromEntries(
+      Object.entries(object2).filter(([key]) => !INSPECTION_CORE_KEYS.includes(key))
+    )
   };
   assertPortablePlan(inspection.plan);
   if (inspection.status.plan_fingerprint !== inspection.plan.plan_fingerprint) {
@@ -9773,9 +8683,17 @@ function ownerOption() {
 function policyOption() {
   return {
     name: "policy",
-    description: "Installer trust policy",
+    description: "Debugging override of the install policy (by default it follows the package's security level); local-developer also lets the same version overwrite different content",
     type: "string",
     enum: [...INSTALL_POLICIES]
+  };
+}
+function grantNewPermissionsOption() {
+  return {
+    name: "grant-new-permissions",
+    property: "grant_new_permissions",
+    description: "On an upgrade, also grant the permissions the new version declares (listed as new_permissions)",
+    type: "boolean"
   };
 }
 function rpcOptions(ctx) {
@@ -11097,6 +10015,7 @@ const SKILL_SCOPES = ["ui", "work"];
 const IMPORT_SCOPES = ["work", "ui", "plan"];
 const SOURCE_KINDS = ["pikg", "dir", "url", "did"];
 const MAX_SKILL_PAYLOAD_BYTES = 64 * 1024 * 1024;
+const SELF_IMPROVE_DUTIES = ["memory", "manuals", "tools"];
 const MAX_IMPORT_TEXT_BYTES = 512 * 1024;
 const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const AGENT_OPTION$1 = {
@@ -11183,14 +10102,14 @@ function createSkillModule(dependencies = {}) {
       command$1({
         verb: "install",
         summary: "Install skills into an Agent: plan, confirm, install",
-        description: "The source is a skill PIKG (local file or HTTP(S) URL; verified offline, app_type agent_skills), a directory laid out like its agent_skills sub package (cmd_skills/, plan_skills/, goal_skills/; the package is named after the directory), or --draft <slug> for a draft in the AgentRoot. A skill is text only: a package with tools/ (commands, install scripts) or a file that is not UTF-8 text is refused; commands come from the standard layer or from extension packages (buckyos ext-tools) and a manual only names them in `commands`. The Agent plans the installation first (nothing is written): the plan and its risk findings are shown and must be confirmed; --yes accepts every risk level. Installing is checking and copying: nothing runs. Only the owner installs. Sessions created before keep their frozen manuals.",
+        description: "The source is a skill PIKG (local file or HTTP(S) URL, app_type agent_skills, at most 64 MiB), a directory laid out like its agent_skills sub package (cmd_skills/, plan_skills/, goal_skills/; the package is named after the directory), or --draft <slug> for a draft in the AgentRoot. A PIKG is checked here, put into the Zone through the Control Panel (apps.staging.finalize) and read by the Agent itself, which checks it again and assesses its security and risk level; its identity is its AppId, the same version with other content and a lower version are refused, and a newer version removes the skills it no longer has. Installing a PIKG needs a Zone administrator who owns the Agent; a directory or a draft needs the owner. A skill is text only: a package with tools/ (commands, install scripts) or a file that is not UTF-8 text is refused; commands come from the standard layer or from extension packages (buckyos ext-tools) and a manual only names them in `commands`. The Agent plans the installation first (nothing is written): the plan, its levels and risk findings are shown and must be confirmed; --yes accepts every risk level. Installing is checking and copying: nothing runs. Sessions created before keep their frozen manuals.",
         positionals: [{ name: "source", description: "Skill .pikg file, skill directory, or HTTP(S) URL", required: false }],
         options: [
           AGENT_OPTION$1,
           { name: "from", description: "Force source type", type: "string", enum: SOURCE_KINDS },
           { name: "draft", description: "Install this draft of the AgentRoot (skills_drafts/<slug>) instead of a source", type: "string" },
           { ...RUNTIME_OPTION, description: "Runtime the commands the manuals name are checked against in the plan (default: the private runtime)" },
-          { name: "replace", description: "Replace skills of the same names from another package", type: "boolean" }
+          { name: "replace", description: "Replace skills of the same names from another package (another AppId)", type: "boolean" }
         ],
         level: "write",
         properties: {
@@ -11222,9 +10141,26 @@ function createSkillModule(dependencies = {}) {
           const agentId = agentIdFrom(input);
           const name = requiredInputString(input, "name");
           const kind = await kindOf(ctx, agentId, name, input);
-          await confirm$1(ctx, "skill remove", `Remove ${kind} skill ${name} from ${agentId}?`);
+          await confirm$2(ctx, "skill remove", `Remove ${kind} skill ${name} from ${agentId}?`);
           const removed = await callService(ctx, agentId, "skills.remove", { kind, name });
           return { agent_id: agentId, removed: expectObject(removed, "skills.remove") };
+        }
+      }),
+      command$1({
+        verb: "uninstall",
+        summary: "Remove every skill a package installed into an Agent",
+        description: "The package is named by its AppId (install.pikg.app_id in skill list --json); a directory or draft install by its package name. A skill of the Agent package one of them had replaced comes back.",
+        positionals: [{ name: "app_id", description: "AppId of the skill package" }],
+        level: "destructive",
+        properties: { app_id: NAME_PROPERTY },
+        required: ["app_id"],
+        examples: ["buckyos --yes skill uninstall hello-skills.devtest.bns.did --agent jarvis.example.zone"],
+        handler: async (ctx, input) => {
+          const agentId = agentIdFrom(input);
+          const appId = requiredInputString(input, "app_id");
+          await confirm$2(ctx, "skill uninstall", `Remove every skill of ${appId} from ${agentId}?`);
+          const removed = expectObject(await callService(ctx, agentId, "skills.remove", { app_id: appId }), "skills.remove");
+          return { agent_id: agentId, ...removed };
         }
       }),
       command$1({
@@ -11281,6 +10217,32 @@ function createSkillModule(dependencies = {}) {
         required: ["name"],
         examples: ["buckyos skill ui-remove share --agent jarvis.example.zone"],
         handler: async (ctx, input) => await uiChange(ctx, input, false)
+      }),
+      command$1({
+        verb: "ui-reset",
+        summary: "Put the conversations of the Agent back on the skills its template names",
+        description: "Takes effect in conversations created afterwards; the template is agent.toml [session.ui] default_cmd_skills.",
+        level: "write",
+        properties: {},
+        examples: ["buckyos skill ui-reset --agent jarvis.example.zone"],
+        handler: async (ctx, input) => {
+          const agentId = agentIdFrom(input);
+          const ui = expectObject(await callService(ctx, agentId, "skills.ui_set", { names: null }), "skills.ui_set");
+          return { agent_id: agentId, ...ui };
+        }
+      }),
+      command$1({
+        verb: "self-improve",
+        summary: "Show or switch the duties of the Agent's self improvement Goal",
+        description: `Without arguments, shows each duty (${SELF_IMPROVE_DUTIES.join(", ")}) and whether it is on. With <duty> on|off, switches it: memory consolidates Memory, manuals revises the Agent's own manuals and drafts new ones, tools lets it make tools.`,
+        positionals: [
+          { name: "duty", description: `One of ${SELF_IMPROVE_DUTIES.join(", ")}`, required: false },
+          { name: "switch", description: "on or off", required: false }
+        ],
+        level: "write",
+        properties: { duty: { type: "string", enum: SELF_IMPROVE_DUTIES }, switch: { type: "string", enum: ["on", "off"] } },
+        examples: ["buckyos skill self-improve --agent jarvis.example.zone", "buckyos skill self-improve tools off --agent jarvis.example.zone"],
+        handler: async (ctx, input) => await selfImprove(ctx, input)
       }),
       command$1({
         verb: "import",
@@ -11356,7 +10318,7 @@ function createSkillModule(dependencies = {}) {
         handler: async (ctx, input) => {
           const agentId = agentIdFrom(input);
           const slug = requiredInputString(input, "slug");
-          await confirm$1(ctx, "skill draft-discard", `Discard skill draft ${slug} of ${agentId}?`);
+          await confirm$2(ctx, "skill draft-discard", `Discard skill draft ${slug} of ${agentId}?`);
           await callService(ctx, agentId, "skills.draft_discard", { slug });
           return { agent_id: agentId, discarded: slug };
         }
@@ -11432,6 +10394,28 @@ async function uiChange(ctx, input, add) {
   const ui = expectObject(await callService(ctx, agentId, "skills.ui_set", { names }), "skills.ui_set");
   return { agent_id: agentId, changed: true, ...ui };
 }
+async function selfImprove(ctx, input) {
+  const agentId = agentIdFrom(input);
+  const duty = inputString(input, "duty");
+  const turn = inputString(input, "switch");
+  if (duty && !turn)
+    throw new UsageError("MISSING_ARGUMENT", `say on or off: buckyos skill self-improve ${duty} on|off`);
+  if (turn && !duty)
+    throw new UsageError("MISSING_ARGUMENT", "name the duty to switch");
+  if (duty && turn) {
+    const state2 = expectObject(
+      await callService(ctx, agentId, "skills.self_improve_set", { duty, enabled: turn === "on" }),
+      "skills.self_improve_set"
+    );
+    return { agent_id: agentId, changed: duty, duties: dutiesOf(state2) };
+  }
+  const state = expectObject(await callService(ctx, agentId, "skills.state", {}), "skills.state");
+  return { agent_id: agentId, duties: dutiesOf(state) };
+}
+function dutiesOf(state) {
+  const set = state.self_improve && typeof state.self_improve === "object" ? state.self_improve : {};
+  return Object.fromEntries(SELF_IMPROVE_DUTIES.map((duty) => [duty, set[duty] !== false]));
+}
 async function installCommand(ctx, input, dependencies) {
   const agentId = agentIdFrom(input);
   const source = await skillSource(ctx, input, dependencies);
@@ -11444,6 +10428,10 @@ async function installCommand(ctx, input, dependencies) {
   const planDigest = plan.plan_digest;
   if (typeof planDigest !== "string" || !planDigest)
     invalidResponse("skills.install_plan");
+  const blockers = Array.isArray(plan.blockers) ? plan.blockers : [];
+  if (blockers.length) {
+    throw new ToolError("SKILL_PACKAGE_REFUSED", blockers.map((blocker) => String(blocker.note)).join("; "), 2, false, { plan });
+  }
   if (!ctx.confirmed) {
     if (ctx.config.nonInteractive || !ctx.io.inputIsTerminal) {
       throw new ToolError(
@@ -11455,7 +10443,7 @@ async function installCommand(ctx, input, dependencies) {
       );
     }
     await ctx.io.stderr(planText(plan));
-    await confirm$1(ctx, "skill install", `Install into ${agentId} (risk: ${riskLevel(plan)})?`);
+    await confirm$2(ctx, "skill install", `Install into ${agentId} (risk: ${riskLevel(plan)})?`);
   }
   const report = expectObject(
     await callService(ctx, agentId, "skills.install", {
@@ -11468,17 +10456,33 @@ async function installCommand(ctx, input, dependencies) {
   return { agent_id: agentId, source: source.summary, ...source.extra, plan, ...report };
 }
 function riskLevel(plan) {
+  const trust = plan.pikg && typeof plan.pikg === "object" ? plan.pikg.trust : void 0;
+  if (typeof trust?.risk_level === "string")
+    return trust.risk_level;
   const risk = plan.risk && typeof plan.risk === "object" ? plan.risk : {};
   return typeof risk.level === "string" ? risk.level : "unknown";
 }
 function planText(plan) {
   const lines = [`Install plan: ${plan.package}${plan.version ? ` ${plan.version}` : ""} (${plan.digest})`];
+  const pikg2 = plan.pikg && typeof plan.pikg === "object" ? plan.pikg : void 0;
+  if (pikg2) {
+    const trust = pikg2.trust && typeof pikg2.trust === "object" ? pikg2.trust : {};
+    const signer = trust.signer && typeof trust.signer === "object" ? trust.signer.signer_did : void 0;
+    lines.push(`  AppId ${pikg2.app_id}; security: ${trust.security_level}${signer ? ` (signed by ${signer})` : ""}; risk: ${trust.risk_level}`);
+    const landing = plan.landing && typeof plan.landing === "object" ? plan.landing : {};
+    const installed = landing.installed && typeof landing.installed === "object" ? landing.installed : void 0;
+    if (installed)
+      lines.push(`  Installed: ${installed.version} -> ${plan.version} (${landing.version_decision})`);
+  }
   for (const item of Array.isArray(plan.skills) ? plan.skills : []) {
     const skill = item;
     const scope = typeof skill.scope === "string" ? ` [${skill.scope}]` : "";
     const replaces = skill.replaces ? `; replaces the ${skill.replaces} skill` : "";
     const commands = Array.isArray(skill.commands) && skill.commands.length ? `; commands: ${skill.commands.join(", ")}` : "";
     lines.push(`  ${skill.kind} ${skill.name}${scope}: ${skill.description ?? ""}${commands}${replaces}`);
+  }
+  for (const removed of Array.isArray(plan.removes) ? plan.removes : []) {
+    lines.push(`  removes ${removed}: the new version no longer has it`);
   }
   if (plan.checked_runtime_id)
     lines.push(`Commands checked on runtime: ${plan.checked_runtime_id}`);
@@ -11537,18 +10541,18 @@ async function skillSource(ctx, input, dependencies) {
     );
   }
   if (classified.kind === "pikg")
-    return await pikgSource(classified.path, { kind: "pikg", path: classified.path });
+    return await pikgSource(ctx, classified.path, { kind: "pikg", path: classified.path }, dependencies);
   await host2.mkdir(ctx.configStore.root, { recursive: true, mode: 448 });
   const temporary = await host2.makeTempDir({ dir: ctx.configStore.root, prefix: ".skill-pikg-" });
   try {
     const snapshot = await downloadPikg(classified.url, host2.path.join(temporary, "source.pikg"), dependencies.download, ctx.signal);
-    return await pikgSource(snapshot.path, { kind: "url", url: snapshot.display });
+    return await pikgSource(ctx, snapshot.path, { kind: "url", url: snapshot.display }, dependencies);
   } finally {
     await host2.remove(temporary, { recursive: true }).catch(() => {
     });
   }
 }
-async function pikgSource(path, summary2) {
+async function pikgSource(ctx, path, summary2, dependencies) {
   const inspection = await inspectPikg(path);
   if (inspection.app.app_type !== SKILLS_SUB_PKG) {
     throw new UsageError(
@@ -11556,32 +10560,30 @@ async function pikgSource(path, summary2) {
       `PIKG app_type is ${inspection.app.app_type}; a skill package has app_type ${SKILLS_SUB_PKG} (buckyos pikg init --kind agent-skills)`
     );
   }
-  const payload = inspection.subpackages.find((item) => item.key === SKILLS_SUB_PKG)?.payload;
-  const archive = await openZip(path);
-  const bytes = await readZipEntry(archive, archive.byName.get(payload.path), MAX_SKILL_PAYLOAD_BYTES);
-  if (`sha256:${sha256Bytes(bytes)}` !== payload.digest) {
-    throw new ToolError("INVALID_PACKAGE", "PIKG changed after it was verified");
+  if ((await getHost().stat(path)).size > MAX_SKILL_PAYLOAD_BYTES) {
+    throw new UsageError("SKILL_PACKAGE_TOO_LARGE", `a skill package is at most ${MAX_SKILL_PAYLOAD_BYTES} bytes`);
   }
-  const files = /* @__PURE__ */ new Map();
-  const ignored = [];
-  for (const entry of await readTarGz(bytes, MAX_SKILL_PAYLOAD_BYTES)) {
-    if (SKILL_DIRS.includes(entry.path.split("/")[0]))
-      files.set(entry.path, { bytes: entry.bytes });
-    else
-      ignored.push(entry.path);
+  const staged = await (dependencies.stage ?? stageSkillPikg)(ctx, path);
+  if (staged.pikg_digest.replace(/^sha256:/, "") !== inspection.pikg_digest.replace(/^sha256:/, "")) {
+    throw new ToolError("PIKG_DIGEST_MISMATCH", "the staged PIKG is not the file that was checked");
   }
+  const pikg2 = { content_obj_id: staged.content_obj_id, pikg_digest: staged.pikg_digest };
   return {
     summary: summary2,
-    params: {
-      package: {
-        package: inspection.app.name,
-        version: inspection.app.version,
-        pikg_digest: inspection.pikg_digest,
-        files: packageFiles(files)
-      }
-    },
-    extra: { pikg_digest: inspection.pikg_digest, ...ignored.length ? { ignored_files: ignored } : {} }
+    params: { pikg: pikg2, source: { kind: "cli" } },
+    extra: { pikg_digest: inspection.pikg_digest, content_obj_id: staged.content_obj_id }
   };
+}
+async function stageSkillPikg(ctx, path) {
+  const staging = await stageLocalPikg(ctx, path);
+  if (!staging.content_obj_id) {
+    throw new ToolError(
+      "INVALID_SERVICE_RESPONSE",
+      "apps.staging.finalize returned no content_obj_id: the Control Panel cannot hand the package to the Agent",
+      EXIT_INTERNAL
+    );
+  }
+  return { content_obj_id: staging.content_obj_id, pikg_digest: staging.pikg_digest };
 }
 async function directorySource(path) {
   const host2 = getHost();
@@ -11596,9 +10598,9 @@ async function directorySource(path) {
     throw new UsageError("INVALID_SKILL_SOURCE", `${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
   const name = host2.path.basename(root);
-  const invalid2 = lintSkillPackage(name, read2.files).findings.find((finding) => finding.level === "error");
-  if (invalid2)
-    throw new UsageError("INVALID_SKILL_PACKAGE", invalid2.note);
+  const invalid = lintSkillPackage(name, read2.files).findings.find((finding) => finding.level === "error");
+  if (invalid)
+    throw new UsageError("INVALID_SKILL_PACKAGE", invalid.note);
   return {
     summary: { kind: "dir", path: root },
     params: { package: { package: name, version: "", files: packageFiles(read2.files) } },
@@ -11683,7 +10685,7 @@ async function fetchText(url, signal) {
   }
   return await response.text();
 }
-async function confirm$1(ctx, verb, question) {
+async function confirm$2(ctx, verb, question) {
   if (ctx.confirmed)
     return;
   if (ctx.config.nonInteractive || !ctx.io.inputIsTerminal) {
@@ -11745,7 +10747,7 @@ function base64(bytes) {
 }
 const CONTROL_PANEL$1 = "control-panel";
 const OBJECT_OUTPUT$8 = { type: "object", additionalProperties: true };
-const ID$1 = { type: "string", minLength: 1 };
+const ID$2 = { type: "string", minLength: 1 };
 const DEVICE_PREFIX = "exec-";
 const AGENT_RUNTIME_ACTIONS = ["list", "enable", "disable", "default"];
 const AGENT_OPTION = {
@@ -11878,7 +10880,7 @@ function unreachable(error) {
 function message(error) {
   return normalizeError(error).message;
 }
-async function confirm(ctx, verb, shown, question, details) {
+async function confirm$1(ctx, verb, shown, question, details) {
   if (ctx.confirmed)
     return;
   if (ctx.config.nonInteractive || !ctx.io.inputIsTerminal) {
@@ -11951,7 +10953,7 @@ function createRuntimeModule() {
         positionals: [{ name: "runtime_id", description: "Runtime id as `runtime list` prints it" }],
         options: [AGENT_OPTION, { name: "disabled", description: "Assign it switched off", type: "boolean" }],
         level: "write",
-        properties: { runtime_id: ID$1, agent_id: ID$1, disabled: { type: "boolean" } },
+        properties: { runtime_id: ID$2, agent_id: ID$2, disabled: { type: "boolean" } },
         required: ["runtime_id", "agent_id"],
         examples: [
           "buckyos runtime assign host --agent jarvis.example.zone",
@@ -11966,7 +10968,7 @@ function createRuntimeModule() {
         positionals: [{ name: "runtime_id", description: "Runtime id" }],
         options: [AGENT_OPTION],
         level: "destructive",
-        properties: { runtime_id: ID$1, agent_id: ID$1 },
+        properties: { runtime_id: ID$2, agent_id: ID$2 },
         required: ["runtime_id", "agent_id"],
         examples: ["buckyos runtime unassign host --agent jarvis.example.zone"],
         handler: async (ctx, input) => await unassign(ctx, input)
@@ -11977,7 +10979,7 @@ function createRuntimeModule() {
         description: "Devices only (exec-<executor_id>, or the executor id). Refused while sessions of the Agent using it run there (SESSIONS_IN_PROGRESS); otherwise shows the Agents the device is assigned to and asks; --yes skips the question.",
         positionals: [{ name: "runtime_id", description: "Device runtime id (exec-<executor_id>) or executor id" }],
         level: "destructive",
-        properties: { runtime_id: ID$1 },
+        properties: { runtime_id: ID$2 },
         required: ["runtime_id"],
         examples: ["buckyos runtime revoke exec-laptop", "buckyos --yes runtime revoke laptop"],
         handler: async (ctx, input) => await revoke(ctx, input)
@@ -11997,7 +10999,7 @@ function agentRuntimeCommand() {
     options: [AGENT_OPTION],
     inputSchema: {
       type: "object",
-      properties: { action: { type: "string", enum: AGENT_RUNTIME_ACTIONS }, runtime_id: ID$1, agent_id: ID$1 },
+      properties: { action: { type: "string", enum: AGENT_RUNTIME_ACTIONS }, runtime_id: ID$2, agent_id: ID$2 },
       required: ["action", "agent_id"],
       additionalProperties: false
     },
@@ -12181,7 +11183,7 @@ async function revoke(ctx, input) {
     throw inProgress("runtime revoke", `${lines.join("\n")}
 `, { assigned_to: assigned, impacts });
   }
-  await confirm(ctx, "runtime revoke", `${lines.join("\n")}
+  await confirm$1(ctx, "runtime revoke", `${lines.join("\n")}
 `, `Revoke ${device.runtime_id} and take it away from its Agents?`, {
     assigned_to: assigned,
     impacts
@@ -12202,6 +11204,13 @@ const AGENT_INPUT = {
   additionalProperties: false
 };
 const PROFILE_FIELDS = ["display_name", "bio"];
+const ID$1 = { type: "string", minLength: 1 };
+const TEMPLATE_OPTION = {
+  name: "template",
+  property: "template_id",
+  description: "Another template to move the Agent to (`installed:<app_id>` or `bundled:<app_id>`, as `agent templates` lists it)",
+  type: "string"
+};
 function createAgentModule() {
   return {
     name: "agent",
@@ -12325,10 +11334,243 @@ function createAgentModule() {
           };
         }
       },
+      {
+        verb: "set",
+        summary: "Change how an Agent is set up: permission mode, template updates, role supplement",
+        description: "Only the given fields change. --permission-mode rebuilds the Agent's App (it is part of the App); a pinned Agent whose template has a newer version is refused (TEMPLATE_UPDATE_REQUIRED): run `agent template-update` first. --template-updates follow rebuilds the Agent from the current template version at once when it is behind. --role replaces the owner's supplement to the role (empty clears it); new sessions take it.",
+        positionals: [AGENT_POSITIONAL],
+        options: [
+          {
+            name: "permission-mode",
+            property: "permission_mode",
+            description: "read_write or read_only",
+            type: "string",
+            enum: ["read_write", "read_only"]
+          },
+          {
+            name: "template-updates",
+            property: "template_updates",
+            description: "follow: the Agent follows its template; pin: it stays on its version until updated by hand",
+            type: "string",
+            enum: ["follow", "pin"]
+          },
+          {
+            name: "role",
+            property: "role_supplement",
+            description: "Supplement to the role; empty clears it",
+            type: "string"
+          }
+        ],
+        inputSchema: {
+          type: "object",
+          properties: {
+            agent_id: ID$1,
+            permission_mode: { type: "string", enum: ["read_write", "read_only"] },
+            template_updates: { type: "string", enum: ["follow", "pin"] },
+            role_supplement: { type: "string" }
+          },
+          required: ["agent_id"],
+          additionalProperties: false
+        },
+        outputSchema: OBJECT_OUTPUT$7,
+        resultSchemaVersion: 1,
+        access: { mode: "fixed", level: "write" },
+        asyncMode: "sync",
+        requiresSession: true,
+        examples: [
+          "buckyos agent set jarvis.example.zone --permission-mode read_only",
+          "buckyos agent set jarvis.example.zone --template-updates pin",
+          "buckyos agent set jarvis.example.zone --role 'Answer in Japanese by default.'"
+        ],
+        handler: async (ctx, input) => {
+          const agentId = requiredInputString(input, "agent_id");
+          const params = { agent_id: agentId };
+          if (typeof input.permission_mode === "string") {
+            params.permission_mode = input.permission_mode;
+          }
+          if (typeof input.template_updates === "string") {
+            params.template_auto_update = input.template_updates === "follow";
+          }
+          if (typeof input.role_supplement === "string") {
+            params.role_supplement = input.role_supplement;
+          }
+          if (Object.keys(params).length === 1) {
+            throw new UsageError(
+              "INVALID_ARGUMENT",
+              "give --permission-mode, --template-updates or --role"
+            );
+          }
+          return await callAgent(ctx, "agent.update", params);
+        }
+      },
+      {
+        verb: "templates",
+        summary: "List the Agent templates: built-in ones and the ones installed into your library",
+        description: "Each template with its source, version and the Agents built from it (`used_by`: their version, whether they follow the template, whether an update is waiting). Templates are installed from a PIKG (`buckyos app install <pikg>`, or the installer dialog).",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        outputSchema: {
+          type: "object",
+          properties: { templates: { type: "array", items: OBJECT_OUTPUT$7 } },
+          required: ["templates"],
+          additionalProperties: false
+        },
+        resultSchemaVersion: 1,
+        access: { mode: "fixed", level: "read" },
+        asyncMode: "sync",
+        requiresSession: true,
+        examples: ["buckyos agent templates"],
+        handler: async (ctx) => {
+          const response = await callAgent(ctx, "agent.list_templates", {});
+          if (!Array.isArray(response.templates)) {
+            throw new ToolError(
+              "INVALID_SERVICE_RESPONSE",
+              "agent.list_templates templates must be an array",
+              EXIT_INTERNAL
+            );
+          }
+          return { templates: response.templates };
+        }
+      },
+      templateDeleteCommand(),
+      templateUpdateCommand(),
       agentRuntimeCommand()
     ]
   };
 }
+function templateDeleteCommand() {
+  return {
+    verb: "template-delete",
+    summary: "Delete an installed Agent template from a library",
+    description: "Refused while an Agent is built from it (TEMPLATE_IN_USE names them); built-in templates cannot be deleted. Administrators only (a Control Panel sudo session, or this command line); --owner names another user's library. Asks first; --yes skips the question.",
+    positionals: [{
+      name: "template_id",
+      description: "Template id as `agent templates` lists it (installed:<app_id>)"
+    }],
+    options: [{
+      name: "owner",
+      property: "owner_user_id",
+      description: "Whose library (default: yours)",
+      type: "string"
+    }],
+    inputSchema: {
+      type: "object",
+      properties: { template_id: ID$1, owner_user_id: ID$1 },
+      required: ["template_id"],
+      additionalProperties: false
+    },
+    outputSchema: OBJECT_OUTPUT$7,
+    resultSchemaVersion: 1,
+    access: { mode: "fixed", level: "destructive" },
+    asyncMode: "sync",
+    requiresSession: true,
+    examples: ["buckyos --yes agent template-delete installed:helper.alice.bns.did"],
+    handler: async (ctx, input) => {
+      const templateId = requiredInputString(input, "template_id");
+      const owner = inputString(input, "owner_user_id");
+      await confirm(ctx, "agent template-delete", `Delete the Agent template ${templateId}?`);
+      return await callAgent(ctx, "agent.template.delete", {
+        template_id: templateId,
+        ...owner ? { owner_user_id: owner } : {}
+      });
+    }
+  };
+}
+function templateUpdateCommand() {
+  return {
+    verb: "template-update",
+    summary: "Move an Agent to its template's current version, or to another template",
+    description: "Shows the change summary of the Agent's files first: added, updated, kept because the Agent changed them, removed (agent.toml is merged by key: the Agent's own values stay). Pinned Agents are updated this way; Agents following their template get updates by themselves. Asks before the update; --yes skips the question. The Agent restarts with the new template.",
+    positionals: [AGENT_POSITIONAL],
+    options: [TEMPLATE_OPTION, {
+      name: "plan-only",
+      property: "plan_only",
+      description: "Only show the summary",
+      type: "boolean"
+    }],
+    inputSchema: {
+      type: "object",
+      properties: { agent_id: ID$1, template_id: ID$1, plan_only: { type: "boolean" } },
+      required: ["agent_id"],
+      additionalProperties: false
+    },
+    outputSchema: OBJECT_OUTPUT$7,
+    resultSchemaVersion: 1,
+    access: { mode: "fixed", level: "write" },
+    asyncMode: "sync",
+    requiresSession: true,
+    examples: [
+      "buckyos agent template-update jarvis.example.zone --plan-only",
+      "buckyos --yes agent template-update jarvis.example.zone",
+      "buckyos agent template-update jarvis.example.zone --template installed:helper.alice.bns.did"
+    ],
+    handler: async (ctx, input) => {
+      const agentId = requiredInputString(input, "agent_id");
+      const templateId = inputString(input, "template_id");
+      const params = {
+        agent_id: agentId,
+        ...templateId ? { template_id: templateId } : {}
+      };
+      const plan = await callAgent(ctx, "agent.template.update_plan", params);
+      if (input.plan_only === true || plan.satisfied === true)
+        return { plan };
+      await ctx.io.stderr(`${JSON.stringify(planSummary(plan), null, 2)}
+`);
+      await confirm(ctx, "agent template-update", `Update ${agentId} to ${describe$1(plan.to)}?`);
+      const result = await callAgent(ctx, "agent.template.update", {
+        ...params,
+        plan_digest: plan.plan_digest
+      });
+      return { plan, result };
+    }
+  };
+}
+function describe$1(side) {
+  const value = side ?? {};
+  return `${value.template_id ?? "?"} ${value.version ?? ""}`.trim();
+}
+function planSummary(plan) {
+  const changes = plan.changes ?? {};
+  const paths = (group) => Array.isArray(changes[group]) ? changes[group].map((item) => {
+    const keys = Array.isArray(item.kept_keys) && item.kept_keys.length > 0 ? ` (kept: ${item.kept_keys.join(", ")})` : "";
+    return `${item.path}${keys}`;
+  }) : [];
+  return {
+    from: describe$1(plan.from),
+    to: describe$1(plan.to),
+    ...changes.available === false ? { changes: `not available here (${changes.reason})` } : {
+      added: paths("added"),
+      updated: paths("updated"),
+      kept: paths("kept"),
+      removed: paths("removed")
+    }
+  };
+}
+async function confirm(ctx, verb, question) {
+  if (ctx.confirmed)
+    return;
+  if (ctx.config.nonInteractive || !ctx.io.inputIsTerminal) {
+    throw new ToolError(
+      "CONFIRMATION_REQUIRED",
+      `${verb} requires --yes in non-interactive execution`,
+      EXIT_PERMISSION
+    );
+  }
+  const answer = (await ctx.io.prompt(`${question} [y/N] `))?.trim().toLowerCase();
+  if (answer !== "y" && answer !== "yes") {
+    throw new ToolError("CONFIRMATION_DECLINED", `${verb} was declined`, EXIT_PERMISSION);
+  }
+}
+const AGENT_ERRORS = [
+  ["template_not_found", "RESOURCE_NOT_FOUND"],
+  ["template_in_use", "TEMPLATE_IN_USE"],
+  ["template_bundled", "TEMPLATE_BUNDLED"],
+  ["template_update_required", "TEMPLATE_UPDATE_REQUIRED"],
+  ["plan_changed", "PLAN_CHANGED"],
+  ["agent_busy", "AGENT_BUSY"],
+  ["[install:admin_required]", "PERMISSION_DENIED"],
+  ["[install:session_not_allowed]", "PERMISSION_DENIED"],
+  ["[install:sudo_required]", "SUDO_REQUIRED"]
+];
 async function callAgent(ctx, method, params) {
   try {
     return expectObject$4(await callService(ctx, CONTROL_PANEL, method, params), method);
@@ -12336,6 +11578,16 @@ async function callAgent(ctx, method, params) {
     const message2 = error instanceof Error ? error.message : String(error);
     if (message2.includes("agent_not_found")) {
       throw new ToolError("RESOURCE_NOT_FOUND", `Agent not found or not yours: ${params.agent_id}`);
+    }
+    for (const [reason, code] of AGENT_ERRORS) {
+      const at = message2.indexOf(reason.startsWith("[") ? reason : `${reason}:`);
+      if (at >= 0) {
+        throw new ToolError(
+          code,
+          message2.slice(at),
+          code === "PERMISSION_DENIED" || code === "SUDO_REQUIRED" ? EXIT_PERMISSION : void 0
+        );
+      }
     }
     throw error;
   }
@@ -14006,7 +13258,17 @@ function requestOf(input, enabled) {
   const id = typeof input.id === "string" ? input.id : "";
   if (!id)
     throw new UsageError("MISSING_ARGUMENT", "a package id is required");
-  return { id, enabled, ...typeof input.version === "string" ? { version: input.version } : {} };
+  if (input.rollback === true && typeof input.version === "string") {
+    throw new UsageError("INVALID_ARGUMENT", "--rollback goes to the previous version; it takes no --version");
+  }
+  return {
+    id,
+    enabled,
+    ...typeof input.version === "string" ? { version: input.version } : {},
+    ...typeof input.app_id === "string" ? { app_id: input.app_id } : {},
+    ...input.rollback === true ? { rollback: true } : {},
+    ...input.replace === true ? { replace: true } : {}
+  };
 }
 function read(verb, summary2, method) {
   return {
@@ -14022,13 +13284,27 @@ function read(verb, summary2, method) {
   };
 }
 function desired(verb, summary2, enabled) {
-  const properties = { id: ID, ...enabled ? { version: { type: "string", minLength: 1 } } : {}, dry_run: { type: "boolean" } };
+  const properties = {
+    id: ID,
+    ...enabled ? {
+      version: { type: "string", minLength: 1 },
+      app_id: { type: "string", minLength: 1 },
+      rollback: { type: "boolean" },
+      replace: { type: "boolean" }
+    } : {},
+    dry_run: { type: "boolean" }
+  };
   return {
     verb,
     summary: summary2,
     positionals: [{ name: "id", description: "Package id, e.g. ext-core" }],
     options: [
-      ...enabled ? [{ name: "version", description: "A published version; the newest without it", type: "string" }] : [],
+      ...enabled ? [
+        { name: "version", description: "A version in the Repo or the seed; the newest of the package's publisher without it. Lower than the enabled one only with --rollback", type: "string" },
+        { name: "app-id", property: "app_id", description: "Whose package of that id (its AppId); needed when more than one publisher has one", type: "string" },
+        { name: "rollback", description: "Go back to the version the enabled one replaced: the only way to a lower version", type: "boolean" },
+        { name: "replace", description: "Let another publisher's package take the place of the enabled one of the same id", type: "boolean" }
+      ] : [],
       { name: "dry-run", property: "dry_run", description: "Only show what would change", type: "boolean" }
     ],
     inputSchema: { type: "object", properties, required: ["id"], additionalProperties: false },
@@ -14074,16 +13350,27 @@ function createExtToolsModule() {
     name: "ext-tools",
     summary: "Manage the extension tool packages every Agent of the Zone shares",
     commands: [
-      read("list", "The packages published in the Repo, and what each provides", "ext_tools.catalog"),
-      read("status", "Package by node: what is asked for, where each node got to, and the online items it downloaded or still waits for", "ext_tools.status"),
-      desired("enable", "Enable or upgrade a package, with the packages it requires", true),
+      read("list", "The packages that can be enabled, by publisher (AppId): the Repo's versions and the one this BuckyOS came with (seed), and what each provides", "ext_tools.catalog"),
+      read("status", "Package by node: what is asked for, where each node got to, the online items it downloaded or still waits for, and the upgrade there is (from the Repo or the seed)", "ext_tools.status"),
+      read("skills", "Command by command, the skills of your Agents that rely on it (each Agent's own skill list)", "ext_tools.skills"),
+      desired("enable", "Enable or upgrade a package, with the packages it requires (installed first); --rollback goes back one version", true),
       desired("disable", "Disable a package; refused while an enabled package requires it", false),
       download(),
       {
         verb: "import",
-        summary: "Put an already built .pikg (an official release asset) into the Repo unchanged",
+        summary: "Put an already built .pikg (an official release asset, or an integrator's package) into the Repo unchanged; enabling it is `enable`",
+        description: "Administrators only. The same version of the same package (AppId) with other content is refused; the same version with the same content is already there. A package whose id another publisher's package has needs --confirm-conflict. --dry-run shows the security and risk level, what is in the Repo, the conflicts and what enabling it would do, without importing.",
         positionals: [{ name: "pikg", description: "Local .pikg file" }],
-        inputSchema: { type: "object", properties: { pikg: { type: "string", minLength: 1 } }, required: ["pikg"], additionalProperties: false },
+        options: [
+          { name: "dry-run", property: "dry_run", description: "Only show what importing (and enabling) it would do", type: "boolean" },
+          { name: "confirm-conflict", property: "confirm_conflict", description: "Import although another publisher's package has the same id", type: "boolean" }
+        ],
+        inputSchema: {
+          type: "object",
+          properties: { pikg: { type: "string", minLength: 1 }, dry_run: { type: "boolean" }, confirm_conflict: { type: "boolean" } },
+          required: ["pikg"],
+          additionalProperties: false
+        },
         outputSchema: OBJECT_OUTPUT$2,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "write" },
@@ -14091,7 +13378,12 @@ function createExtToolsModule() {
         requiresSession: true,
         handler: async (ctx, input) => {
           const staging = await stageLocalPikg(ctx, String(input.pikg));
-          return await call$1(ctx, "ext_tools.import", { handle: staging.handle });
+          return await call$1(ctx, "ext_tools.import", {
+            staging_handle: staging.handle,
+            source: { kind: "cli" },
+            ...input.dry_run === true ? { dry_run: true } : {},
+            ...input.confirm_conflict === true ? { confirm_conflict: true } : {}
+          });
         }
       }
     ]
@@ -14421,6 +13713,7 @@ const TYPE_OPTIONS = [
   { name: "not-type", property: "not_type", description: "Leave these types out, comma-separated", type: "string" }
 ];
 const CURSOR_OPTION = { name: "cursor", property: "cursor", description: "Continue from the next_cursor of a previous page", type: "string" };
+const TEMPLATE_CATEGORIES = ["workspace", "canvas", "paper"];
 const READ_ACCESS = { mode: "fixed", level: "read" };
 const WRITE_ACCESS = { mode: "fixed", level: "write" };
 function given(input, names) {
@@ -16002,6 +15295,28 @@ function list(input, key) {
   return requiredInputString(input, key).split(",").map((s) => s.trim()).filter(Boolean);
 }
 const IDENT = /^did:[a-z0-9]+:[^/#\s]+#[a-z0-9][a-z0-9._-]{0,63}$/;
+async function jsonArgument(ctx, flag, text2) {
+  try {
+    return JSON.parse(text2.trim().startsWith("{") ? text2 : await getHost().readTextFile(getHost().path.resolve(ctx.cwd, text2)));
+  } catch (error) {
+    throw new UsageError("AIWS_USAGE", `--${flag} ${text2}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+async function migrationsFile(ctx, path, controls) {
+  const value = await jsonArgument(ctx, "migrations", path);
+  const shape = `--migrations ${path}: { "<author_did>#<name>": [{ from, to?, config?, bindings?, slots?, events? }] }`;
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new UsageError("AIWS_USAGE", shape);
+  for (const [ident, steps] of Object.entries(value)) {
+    const control = controls.find((c) => c.ident === ident);
+    if (!control)
+      throw new UsageError("AIWS_USAGE", `--migrations: ${ident} is not a control of this export`);
+    if (!Array.isArray(steps) || steps.some((m) => !m || typeof m !== "object" || Array.isArray(m) || typeof m.from !== "number" || Object.keys(m).some((k) => !["from", "to", "config", "bindings", "slots", "events"].includes(k)))) {
+      throw new UsageError("AIWS_USAGE", `${shape} (at ${ident})`);
+    }
+    control.migrations = steps.map((m) => ({ to: control.version, ...m }));
+  }
+}
 async function migrationFile(ctx, path) {
   const host2 = getHost();
   let value;
@@ -16211,8 +15526,8 @@ function packageOptions(nameDefault) {
     { name: "name", property: "name", description: `Package name (default: ${nameDefault})`, type: "string" },
     { name: "version", property: "version", description: "Package version (default 0.1.0)", type: "string" },
     { name: "owner", property: "owner", description: "Owner DID of the package (default did:bns:<you>)", type: "string" },
-    { name: "pikg", property: "pikg", description: "Also pack the bundle as an aiws PIKG", type: "boolean" },
-    { name: "install", property: "install", description: "Pack, then install into your AI Workspace library (dev mode)", type: "boolean" }
+    { name: "pikg", property: "pikg", description: "Also pack the bundle as an aiws PIKG (an administrator installs it: `library install`, or the system installer)", type: "boolean" },
+    { name: "install", property: "install", description: "Also save it straight into your AI Workspace library (an Agent: its owner's); no package file involved", type: "boolean" }
   ];
 }
 const fromBase64 = (text2) => Uint8Array.from(atob(text2), (c) => c.charCodeAt(0));
@@ -16227,13 +15542,15 @@ async function writeBundle(out, files) {
   }
   return root;
 }
-async function packBundle(ctx, input, out, defaultName, result) {
-  if (input.pikg !== true && input.install !== true)
-    return result;
+async function packBundle(ctx, input, out, defaultName, result, from) {
   const host2 = getHost();
   const name = inputString(input, "name") ?? defaultName;
   const owner = inputString(input, "owner") ?? `did:bns:${ctx.principal.id}`;
   const version = inputString(input, "version") ?? "0.1.0";
+  if (input.install === true)
+    result.install = await aiws(ctx, "ext.install", { from, package: { name, version } });
+  if (input.pikg !== true)
+    return result;
   const appJson = host2.path.join(out, "dapp_meta", "app.json");
   const existing = await host2.readTextFile(appJson).then((t) => JSON.parse(t)).catch(() => null);
   if (!existing) {
@@ -16248,25 +15565,22 @@ async function packBundle(ctx, input, out, defaultName, result) {
   }
   await pikgVerb(ctx, "build", { meta_dir: host2.path.join(out, "dapp_meta") });
   const packed = await pikgVerb(ctx, "pack", { dist_dir: host2.path.join(out, "dapp_dist") });
-  const pikgPath = String(packed.pikg_path);
-  result.pikg = pikgPath;
-  if (input.install !== true)
-    return result;
-  result.install = await aiws(ctx, "ext.install", { pikg: await uploadPackage(ctx, pikgPath), mode: "dev" });
+  result.pikg = String(packed.pikg_path);
   return result;
 }
 const controlSummary = (controls) => controls.map((c) => ({ ident: c.ident, kind: c.kind, version: c.version, digest: c.digest }));
 const extExportCommand = {
   verb: "ext-export",
-  summary: "Export Workspace controls as a bundle in a local folder; optionally pack it as an aiws PIKG and install it into your library",
-  description: "Writes <out>/aiws/ (aiws-manifest.json + controls/<dir>/). --pikg (or --install) also runs pikg init/build/pack in <out> (kind aiws-controls); --install binds the .pikg into your aiworkspace exports bucket and calls ext.install.",
+  summary: "Export Workspace controls as a bundle in a local folder; optionally save them into your library, or pack them as an aiws PIKG",
+  description: "Writes <out>/aiws/ (aiws-manifest.json + controls/<dir>/). --migrations puts each control's migrations from older versions into the manifest. --install also saves the controls straight into your library (ext.install from the Workspace; an Agent: its owner's); --pikg runs pikg init/build/pack in <out> (kind aiws-controls): a package file a Zone administrator installs (`library install`, or the system installer).",
   positionals: [{ name: "defs", description: "Definition (or instance) ids, comma-separated", required: true }],
   options: [
     WORKSPACE_OPTION,
     { name: "out", property: "out", description: "Local folder to write into (created)", type: "string", required: true },
+    { name: "migrations", property: "migrations", description: 'JSON file { "<author_did>#<name>": [{ from, to?, config?, bindings?, slots?, events? }] }: how instances of older versions move to this one, carried in the manifest (`ext.upgrade` applies them by default)', type: "string" },
     ...packageOptions("the first control’s")
   ],
-  inputSchema: workspaceInput({ defs: { type: "string", minLength: 1 }, out: { type: "string", minLength: 1 }, ...PACKAGE_INPUT }, ["defs", "out"]),
+  inputSchema: workspaceInput({ defs: { type: "string", minLength: 1 }, out: { type: "string", minLength: 1 }, migrations: { type: "string" }, ...PACKAGE_INPUT }, ["defs", "out"]),
   outputSchema: OBJECT_OUTPUT,
   resultSchemaVersion: 1,
   access: { mode: "fixed", level: "write" },
@@ -16276,14 +15590,20 @@ const extExportCommand = {
   handler: async (ctx, input) => {
     const out = getHost().path.resolve(ctx.cwd, requiredInputString(input, "out"));
     const bundle = await exportBundle(extRpc(ctx), requiredInputString(input, "workspace_id"), list(input, "defs"), assetFetcher(ctx));
+    const migrations = inputString(input, "migrations");
+    if (migrations) {
+      await migrationsFile(ctx, migrations, bundle.manifest.controls);
+      bundle.files.set(AIWS_MANIFEST_FILE, new TextEncoder().encode(`${JSON.stringify(bundle.manifest, null, 2)}
+`));
+    }
     const result = { ok: true, bundle: await writeBundle(out, bundle.files), controls: controlSummary(bundle.manifest.controls) };
-    return packBundle(ctx, input, out, bundle.manifest.controls[0]?.name.replace(/[._]/g, "-") ?? "controls", result);
+    return packBundle(ctx, input, out, bundle.manifest.controls[0]?.name.replace(/[._]/g, "-") ?? "controls", result, { workspace_id: requiredInputString(input, "workspace_id"), entity_ids: list(input, "defs") });
   }
 };
 const extUpgradeCommand = {
   verb: "ext-upgrade",
   summary: "Upgrade controls a Workspace imported from your library to the version your library holds now (one Commit; instances keep their overrides and content)",
-  description: 'Each definition is rebuilt from its package in your library (--pkg, or the package it was imported from), with what it builds on from the same package, dependencies first. A definition built locally since its import is refused (EXT_LOCAL_CHANGES; the error data lists the changed files) unless --force. A version that narrows what instances rely on needs --migration, a JSON file { "<author_did>#<name>": Migration } keyed by identity (config / bindings { rename, drop, fill }, slots { rename, move }, events { rename, drop }); --dry-run answers what it would write on each instance. Across Zones: `aiws library bundle <pkg_id> --out <file>` in the Zone of the library, then `aiws ext-import --bundle <file> --upgrade` in the Zone of the Workspace.',
+  description: 'Each definition is rebuilt from its package in your library (--pkg, or the package it was imported from), with what it builds on from the same package, dependencies first. A definition built locally since its import is refused (EXT_LOCAL_CHANGES; the error data lists the changed files) unless --force. A version that narrows what instances rely on takes the package’s own migration from the version the Workspace holds (its manifest’s `migrations`), or --migration, a JSON file { "<author_did>#<name>": Migration } keyed by identity (config / bindings { rename, drop, fill }, slots { rename, move }, events { rename, drop }); --dry-run answers what it would write on each instance. Across Zones: `aiws library bundle <pkg_id> --out <file>` in the Zone of the library, then `aiws ext-import --bundle <file> --upgrade` in the Zone of the Workspace.',
   positionals: [{ name: "defs", description: "Definition (buckyos.block-def) ids, comma-separated", required: true }],
   options: [
     WORKSPACE_OPTION,
@@ -16314,8 +15634,8 @@ const extUpgradeCommand = {
 };
 const libraryCommand = {
   verb: "library",
-  summary: "Your AI Workspace control library: `list` (each control with the identities it depends on, `deps`, and the package’s templates), `install <file.pikg>` (an aiws package, dev mode), `remove <pkg_id>`, `bundle <pkg_id> --out <file.json>` (the controls with their bytes, for `ext-import --bundle` in another Zone)",
-  description: "An Agent has no library of its own: it uses its owner's (`owner` in the `list` answer), as the Workspaces it creates are its owner's — what it installs the owner sees in AI Workspace, and the owner's packages and templates are there for it. A read-only Agent only lists.",
+  summary: "Your AI Workspace control library: `list` (each package with its version, origin, security and risk level, each control with the identities it depends on, `deps`, and the package’s templates with their category), `install <file.pikg>` (an aiws package; a Zone administrator only), `remove <pkg_id>`, `bundle <pkg_id> --out <file.json>` (the controls with their bytes, for `ext-import --bundle` in another Zone)",
+  description: "An Agent has no library of its own: it uses its owner's (`owner` in the `list` answer), as the Workspaces it creates are its owner's — the owner's packages and templates are there for it, and the packages the product preinstalls (origin `system`, e.g. `paper.buckyos.bns.did`) are in every user's library. Installing a package file is a Zone administrator's, from this command line or the system installer dialog (an Agent never installs one); versions follow the semantic version: the same version with other content and a lower version are refused (LIBRARY_PACKAGE_INVALID with data.version_rejection), a higher one is `upgraded`. A read-only Agent only lists.",
   positionals: [{ name: "action", description: "list | install | remove | bundle", required: true }, { name: "target", description: "install: local .pikg path; remove, bundle: package id", required: false }],
   options: [
     { name: "out", property: "out", description: "bundle: the JSON file to write", type: "string" },
@@ -16465,15 +15785,26 @@ async function exportTemplate(ctx, input) {
     throw new UsageError("AIWS_USAGE", `--id ${id}: [a-z0-9][a-z0-9-]{0,63}`);
   const description = inputString(input, "description");
   const param = inputString(input, "param");
+  const category = inputString(input, "category");
+  if (category && !TEMPLATE_CATEGORIES.includes(category))
+    throw new UsageError("AIWS_USAGE", `--category ${category}: ${TEMPLATE_CATEGORIES.join(" | ")}`);
+  const metaText = inputString(input, "meta");
+  const meta = metaText ? await jsonArgument(ctx, "meta", metaText) : void 0;
+  if (meta !== void 0 && (!meta || typeof meta !== "object" || Array.isArray(meta) || JSON.stringify(meta).length > 4096)) {
+    throw new UsageError("AIWS_USAGE", "--meta: a JSON object of at most 4096 bytes (inline or a file)");
+  }
   const template = {
     id,
     title: requiredInputString(input, "title"),
     ...description ? { description } : {},
     ...param ? { params: exportParams(param) } : {},
-    ...inputString(input, "reset") ? { reset: { tables: list(input, "reset") } } : {}
+    ...inputString(input, "reset") ? { reset: { tables: list(input, "reset") } } : {},
+    ...meta ? { meta } : {},
+    category: category ?? "workspace"
   };
   const out = getHost().path.resolve(ctx.cwd, requiredInputString(input, "out"));
-  const r = await aiws(ctx, "ext.export_template", { workspace_id: ws, surfaces: list(input, "surfaces"), ...inputString(input, "data") ? { data: list(input, "data") } : {}, template });
+  const spec = { surfaces: list(input, "surfaces"), ...inputString(input, "data") ? { data: list(input, "data") } : {}, template };
+  const r = await aiws(ctx, "ext.export_template", { workspace_id: ws, ...spec });
   const item = expectObject$4(r.template, "ext.export_template.template");
   const defs = (Array.isArray(r.controls) ? r.controls : []).map((c) => typeof c === "string" ? c : String(expectObject$4(c, "ext.export_template.controls[]").entity_id));
   const files = /* @__PURE__ */ new Map();
@@ -16497,15 +15828,15 @@ async function exportTemplate(ctx, input) {
   const result = {
     ok: true,
     bundle: await writeBundle(out, files),
-    template: { id: item.id, title: item.title, digest: item.digest, requires: item.requires },
+    template: { id: item.id, title: item.title, category: item.category, digest: item.digest, requires: item.requires },
     controls: controlSummary(manifest.controls)
   };
-  return packBundle(ctx, input, out, id, result);
+  return packBundle(ctx, input, out, id, result, { workspace_id: ws, templates: [spec] });
 }
 const templateCommand = {
   verb: "template",
-  summary: "Workspace templates (snapshots carried in control packages): `list` (the templates of your library), `create <pkg_id>#<template_id>` (a new Workspace from one: answers its workspace_id; with --workspace --parent its canvases in a Workspace you have), `export` (Surfaces of a Workspace as a template bundle; --pikg / --install pack it with the controls it needs and install it)",
-  description: "create: --title names the new Workspace; --param k=v[,k=v…] sets the template’s params (typed as the template declares them; `template list` shows them; a comma not followed by `<name>=` stays in the value). Installing a template never creates a Workspace; each create makes an independent one. create --workspace <ws> --parent <path or id> puts the template’s canvases with their Blocks, content and the controls they need into that Workspace under the parent (/surfaces or a canvas folder) in one Commit, --title naming the first canvas: ids are remapped from --seed (default: --idempotency-key, else a new one), so the same seed again makes nothing and answers the canvases already there (`created: false`). It answers root_id (the first canvas), roots, ids (the template’s entity ids → the new ones: find a Block the template names, e.g. `ids.lead`), created, path and, when the Workspace has a public origin, url (the canvas’s page). export: --workspace, --surfaces s1,s2, --id and --title are required; --data e1,e2 carries data entities along, --param name:type[:default][,…] (type string | number | boolean) declares what a creator fills into {{params.<name>}}, --reset t1,t2 names tables a new Workspace starts without rows. It writes <out>/aiws/ (aiws-manifest.json at manifest_version 3 with the template in workspace_templates, controls/<dir>/ of the controls it needs, templates/<id>/), then packs and installs it as `ext-export` does.",
+  summary: "Workspace templates (snapshots carried in control packages): `list` (the templates of your library), `create <pkg_id>#<template_id>` (a new Workspace from one: answers its workspace_id; with --workspace --parent its canvases in a Workspace you have), `export` (Surfaces of a Workspace as a template bundle with the controls it needs; --install saves it into your library, --pikg packs it)",
+  description: "create: --title names the new Workspace; --param k=v[,k=v…] sets the template’s params (typed as the template declares them; `template list` shows them; a comma not followed by `<name>=` stays in the value). Installing a template never creates a Workspace; each create makes an independent one. create --workspace <ws> --parent <path or id> puts the template’s canvases with their Blocks, content and the controls they need into that Workspace under the parent (/surfaces or a canvas folder) in one Commit, --title naming the first canvas: ids are remapped from --seed (default: --idempotency-key, else a new one), so the same seed again makes nothing and answers what that first time made, by the version it was made from (`created: false`). It answers root_id (the first canvas), roots, ids (the template’s entity ids → the new ones: find a Block the template names, e.g. `ids.lead`), created, version (of the package it was made from), trusted_html (false: the HTML controls it brought run only once a manager trusts them — the package’s risk level is not low and you do not manage them), path and, when the Workspace has a public origin, url (the canvas’s page). A template’s category decides the form: workspace → a new Workspace only, canvas and paper → --workspace only. export: --workspace, --surfaces s1,s2, --id and --title are required; --category (default workspace), --meta, --data e1,e2 carries data entities along, --param name:type[:default][,…] (type string | number | boolean) declares what a creator fills into {{params.<name>}}, --reset t1,t2 names tables a new Workspace starts without rows. It writes <out>/aiws/ (aiws-manifest.json at manifest_version 6 with the template in workspace_templates, controls/<dir>/ of the controls it needs, templates/<id>/); --install saves it straight into your library and --pikg packs it, as `ext-export` does.",
   positionals: [{ name: "action", description: "list | create | export", required: true }, { name: "target", description: "create: <pkg_id>#<template_id>", required: false }],
   options: [
     { name: "workspace", property: "workspace_id", description: "create: the Workspace to put the canvases in (default: a new one); export: Workspace id (ws_…)", type: "string" },
@@ -16518,6 +15849,8 @@ const templateCommand = {
     { name: "data", property: "data", description: "export: data entity ids to carry along, comma-separated", type: "string" },
     { name: "param", property: "param", description: "create: k=v[,k=v…]; export: name:type[:default][,…]", type: "string" },
     { name: "reset", property: "reset", description: "export: tables a new Workspace starts without rows, comma-separated", type: "string" },
+    { name: "category", property: "category", description: "export: workspace (default: a new Workspace, with its permission design) | canvas (added into a Workspace) | paper (a Topic's reading paper, a canvas)", type: "string", enum: [...TEMPLATE_CATEGORIES] },
+    { name: "meta", property: "meta", description: "export: the template's meta, a JSON object (≤ 4 KiB) inline or a file path; the service never reads it", type: "string" },
     { name: "out", property: "out", description: "export: local folder to write into (created)", type: "string" },
     ...packageOptions("the template id")
   ],
@@ -16536,6 +15869,8 @@ const templateCommand = {
       data: { type: "string" },
       param: { type: "string" },
       reset: { type: "string" },
+      category: { type: "string", enum: [...TEMPLATE_CATEGORIES] },
+      meta: { type: "string" },
       out: { type: "string" },
       ...PACKAGE_INPUT
     },
@@ -16551,7 +15886,8 @@ const templateCommand = {
     "buckyos aiws template list",
     'buckyos aiws template create team-pack.alice.bns.did#team-board --title "Ops board" --param team_name=Ops',
     'buckyos aiws template create paper.alice.bns.did#morning --workspace ws_abc --parent "/surfaces/AI 芯片/2026-11" --seed ai-chips-20261130-am --title "11 月 30 日早报" --param "topic=AI 芯片,date=2026-11-30"',
-    'buckyos aiws template export --workspace ws_abc --surfaces sf_board --id team-board --title "Team task board" --param team_name:string:Team --reset tasks --out ./team-pack --install'
+    'buckyos aiws template export --workspace ws_abc --surfaces sf_board --id team-board --title "Team task board" --param team_name:string:Team --reset tasks --out ./team-pack --install',
+    `buckyos aiws template export --workspace ws_abc --surfaces sf_issue --id weekly --title "Weekly issue" --category canvas --meta '{"kind":"reading"}' --out ./weekly-pack --pikg`
   ],
   handler: async (ctx, input) => {
     const action = requiredInputString(input, "action");

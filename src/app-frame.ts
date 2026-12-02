@@ -738,7 +738,7 @@ export class AppFrameClient {
   private readonly native: boolean
   private readonly channel: AppFrameTransport
   private readonly detach: () => void
-  private dialogs = new Map<string, { resolve: (result: SelectDialogResult) => void; reject: (error: Error) => void; allowLocal: boolean }>()
+  private dialogs = new Map<string, { resolve: (result: never) => void; reject: (error: Error) => void; read: (value: unknown) => unknown }>()
   private appOpens = new Map<string, (reply: AppOpenReply) => void>()
   private embedAbort?: AbortController
   /** This document, for `transfer.v1`: a reload of the same frame is another document with the same nonce. */
@@ -814,8 +814,8 @@ export class AppFrameClient {
       if (!pending) return
       this.dialogs.delete(m.replyTo!)
       if (p.ok !== true) return pending.reject(new SystemDialogError(dialogErrorCode(p.code)))
-      const result = readSelectDialogResult(p.result, { allowLocal: pending.allowLocal })
-      if (result) pending.resolve(result)
+      const result = pending.read(p.result)
+      if (result) pending.resolve(result as never)
       else pending.reject(new SystemDialogError('protocol'))
       return
     }
@@ -960,7 +960,7 @@ export class AppFrameClient {
       if (this.dialogs.size) return Promise.reject(new SystemDialogError('busy'))
       const id = crypto.randomUUID()
       return new Promise((resolve, reject) => {
-        this.dialogs.set(id, { resolve, reject, allowLocal: params.allowLocal === true })
+        this.dialogs.set(id, { resolve: resolve as (result: never) => void, reject, read: value => readSelectDialogResult(value, { allowLocal: params.allowLocal === true }) })
         this.channel.post(envelope('sysdlg.open', { path: SELECT_DIALOG_PATH, params }, { id }))
       })
     }
@@ -969,6 +969,30 @@ export class AppFrameClient {
     options.signal?.addEventListener('abort', () => abort.abort(), { once: true })
     if (options.signal?.aborted) abort.abort()
     return openSelectEmbed(this.options.systemOrigin, params, { ...options, signal: abort.signal })
+  }
+  /**
+   * Shows the system installer dialog (`sysdlg/app_installer`) for a `.pikg`: a Zone file (`zone_path`), or the system
+   * picker when there is none. The App never installs anything itself (PIKG §3.6): the dialog inspects the package,
+   * shows its security and risk levels and asks an administrator to confirm. Resolves with what was installed, or
+   * `{ action: 'closed' }`; in the shell the dialog is drawn over this App's window, in a standalone tab the
+   * installer page of the Zone's system entry is framed over this page.
+   */
+  openAppInstaller(params: AppInstallerParams = {}, options: { signal?: AbortSignal; theme?: 'light' | 'dark'; locale?: string } = {}): Promise<AppInstallerResult> {
+    const offered = this.init?.shellCapabilities.includes(APP_INSTALLER_DIALOG_PATH)
+    if (this.init && (offered || !this.native)) {
+      if (!offered) return Promise.reject(new SystemDialogError('unsupported'))
+      if (this.dialogs.size) return Promise.reject(new SystemDialogError('busy'))
+      const id = crypto.randomUUID()
+      return new Promise((resolve, reject) => {
+        this.dialogs.set(id, { resolve: resolve as (result: never) => void, reject, read: readAppInstallerResult })
+        this.channel.post(envelope('sysdlg.open', { path: APP_INSTALLER_DIALOG_PATH, params }, { id }))
+      })
+    }
+    if (!this.options.systemOrigin) return Promise.reject(new SystemDialogError('unsupported'))
+    const abort = this.embedAbort = new AbortController()
+    options.signal?.addEventListener('abort', () => abort.abort(), { once: true })
+    if (options.signal?.aborted) abort.abort()
+    return openAppInstallerEmbed(this.options.systemOrigin, params, { ...options, signal: abort.signal })
   }
   /** Whether the Shell takes offers from this document (`transfer.v1` on both sides, link connected). */
   get transferAvailable(): boolean { return !!this.transferLink }
@@ -1213,11 +1237,33 @@ export class PreviewEmbedHost {
  */
 const SYSDLG_EMBED = 'buckyos.sysdlg-embed'
 export const SELECT_EMBED_PATH = '/embed/sysdlg/select'
+export const APP_INSTALLER_EMBED_PATH = '/embed/sysdlg/app_installer'
+/** The system installer dialog; a shell that offers it lists this path among its capabilities. */
+export const APP_INSTALLER_DIALOG_PATH = 'sysdlg/app_installer' as const
+/** Where a package lands; the installer warns when the package is another kind than the one expected. */
+export type PikgLandingKind = 'app' | 'agent_template' | 'aiws' | 'ext_tools' | 'agent_skills'
+const PIKG_LANDING_KINDS: readonly PikgLandingKind[] = ['app', 'agent_template', 'aiws', 'ext_tools', 'agent_skills']
+/** What an App may ask the installer for: a Zone file (DFS path, `/home/alice/x.pikg`) or the picker, the kind it
+ * expects, and the Agent a skill package is meant for. Who installs and what is approved is the dialog's. */
+export interface AppInstallerParams { zone_path?: string; expect_kind?: PikgLandingKind; agent_id?: string }
+/** `detail`: an App's AppInstanceId, an Agent template's id, the Agent a skill package went onto, or the AI Workspace library package. */
+export type AppInstallerResult =
+  | { action: 'installed'; kind: PikgLandingKind; app_id: string; version: string; detail?: string }
+  | { action: 'closed' }
+/** Checks a result that crossed a window boundary; undefined when its shape is not valid. */
+export function readAppInstallerResult(value: unknown): AppInstallerResult | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const v = value as Record<string, unknown>
+  if (v.action === 'closed') return { action: 'closed' }
+  if (v.action !== 'installed' || !PIKG_LANDING_KINDS.includes(v.kind as PikgLandingKind) || typeof v.app_id !== 'string' || typeof v.version !== 'string') return undefined
+  if (v.detail !== undefined && typeof v.detail !== 'string') return undefined
+  return { action: 'installed', kind: v.kind as PikgLandingKind, app_id: v.app_id.slice(0, 512), version: v.version.slice(0, 128), ...(typeof v.detail === 'string' ? { detail: v.detail.slice(0, 512) } : {}) }
+}
 export interface SelectEmbedInit { nonce: string; params: unknown; theme: 'light' | 'dark'; locale: string }
 let selectEmbedOpen = false
 
-/** App side of `buckyos.sysdlg-embed`: the full-page layer that frames the picker. One at a time per page. */
-export function openSelectEmbed(systemOrigin: string, params: SelectDialogParams, options: { signal?: AbortSignal; theme?: 'light' | 'dark'; locale?: string } = {}): Promise<SelectDialogResult> {
+/** App side of `buckyos.sysdlg-embed`: the full-page layer that frames a system dialog page. One at a time per page. */
+function openSystemDialogEmbed<T>(systemOrigin: string, dialog: SystemDialogEmbedPage<T>, params: unknown, options: { signal?: AbortSignal; theme?: 'light' | 'dark'; locale?: string }): Promise<T> {
   if (options.signal?.aborted) return Promise.reject(new SystemDialogError('closed'))
   if (selectEmbedOpen) return Promise.reject(new SystemDialogError('busy'))
   selectEmbedOpen = true
@@ -1234,9 +1280,9 @@ export function openSelectEmbed(systemOrigin: string, params: SelectDialogParams
     const siblings = Array.from(body.children).filter((el): el is HTMLElement => el instanceof HTMLElement)
       .map(el => ({ el, inert: el.inert, hidden: el.getAttribute('aria-hidden') }))
     const root = document.createElement('div')
-    root.setAttribute('data-buckyos-sysdlg', 'select')
+    root.setAttribute('data-buckyos-sysdlg', dialog.kind)
     root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true')
-    root.setAttribute('aria-label', zh ? '文件选择器' : 'File picker')
+    root.setAttribute('aria-label', zh ? dialog.label.zh : dialog.label.en)
     root.style.cssText = 'position:fixed;inset:0;height:100vh;height:100dvh;z-index:2147483647;background:rgba(0,0,0,.32);display:flex;align-items:center;justify-content:center'
     let frame: HTMLIFrameElement | undefined
     let nonce = ''
@@ -1259,7 +1305,7 @@ export function openSelectEmbed(systemOrigin: string, params: SelectDialogParams
       focused?.focus({ preventScroll: true })
       return true
     }
-    const finish = (result: SelectDialogResult) => { if (cleanup()) resolve(result) }
+    const finish = (result: T) => { if (cleanup()) resolve(result) }
     const fail = (code: SystemDialogErrorCode) => { if (cleanup()) reject(new SystemDialogError(code)) }
     const abort = () => fail('closed')
     const showFailure = () => {
@@ -1269,7 +1315,7 @@ export function openSelectEmbed(systemOrigin: string, params: SelectDialogParams
       panel.style.cssText = `max-width:22rem;margin:1rem;padding:1.25rem;border-radius:16px;font:14px/1.6 system-ui,sans-serif;background:${theme === 'dark' ? '#1f2329' : '#fff'};color:${theme === 'dark' ? '#f2f3f5' : '#1f2329'};box-shadow:0 24px 64px rgba(0,0,0,.24)`
       const text = document.createElement('p')
       text.style.margin = '0 0 1rem'
-      text.textContent = zh ? '无法加载文件选择器' : 'Unable to load the file picker'
+      text.textContent = zh ? `无法加载${dialog.label.zh}` : `Unable to load the ${dialog.label.en.toLowerCase()}`
       const actions = document.createElement('div')
       actions.style.cssText = 'display:flex;gap:.5rem;justify-content:flex-end'
       const button = (label: string, action: () => void) => {
@@ -1285,11 +1331,11 @@ export function openSelectEmbed(systemOrigin: string, params: SelectDialogParams
     const load = () => {
       nonce = crypto.randomUUID()
       frame = document.createElement('iframe')
-      frame.title = zh ? '文件选择器' : 'File picker'
+      frame.title = zh ? dialog.label.zh : dialog.label.en
       frame.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;color-scheme:normal'
       frame.setAttribute('allowtransparency', 'true')
       frame.addEventListener('error', showFailure)
-      frame.src = `${origin}${SELECT_EMBED_PATH}#bse=${nonce}&po=${encodeURIComponent(window.location.origin)}`
+      frame.src = `${origin}${dialog.path}#bse=${nonce}&po=${encodeURIComponent(window.location.origin)}`
       root.append(frame)
       timer = setTimeout(showFailure, 10000)
     }
@@ -1304,7 +1350,7 @@ export function openSelectEmbed(systemOrigin: string, params: SelectDialogParams
       }
       if (type === 'embed.error') fail(dialogErrorCode(p.code))
       if (type === 'embed.result') {
-        const result = readSelectDialogResult(p.result, { allowLocal: params.allowLocal === true })
+        const result = dialog.read(p.result)
         if (result) finish(result)
         else fail('protocol')
       }
@@ -1319,6 +1365,33 @@ export function openSelectEmbed(systemOrigin: string, params: SelectDialogParams
     body.append(root)
     load()
   })
+}
+
+
+interface SystemDialogEmbedPage<T> {
+  kind: string
+  path: string
+  label: { en: string; zh: string }
+  read: (value: unknown) => T | undefined
+}
+
+/** App side of `buckyos.sysdlg-embed` for the file picker. One system dialog at a time per page. */
+export function openSelectEmbed(systemOrigin: string, params: SelectDialogParams, options: { signal?: AbortSignal; theme?: 'light' | 'dark'; locale?: string } = {}): Promise<SelectDialogResult> {
+  return openSystemDialogEmbed(systemOrigin, {
+    kind: 'select', path: SELECT_EMBED_PATH, label: { en: 'File picker', zh: '文件选择器' },
+    read: value => readSelectDialogResult(value, { allowLocal: params.allowLocal === true }),
+  }, params, options)
+}
+
+/**
+ * The system installer dialog (`sysdlg/app_installer`) for a `.pikg`, framed from the Zone's system entry over a
+ * standalone App page (`APP_INSTALLER_EMBED_PATH`). Same protocol as the picker; see `AppFrameClient.openAppInstaller`.
+ */
+export function openAppInstallerEmbed(systemOrigin: string, params: AppInstallerParams = {}, options: { signal?: AbortSignal; theme?: 'light' | 'dark'; locale?: string } = {}): Promise<AppInstallerResult> {
+  return openSystemDialogEmbed(systemOrigin, {
+    kind: 'app_installer', path: APP_INSTALLER_EMBED_PATH, label: { en: 'App installer', zh: '安装器' },
+    read: readAppInstallerResult,
+  }, params, options)
 }
 
 /** System side: the picker page at `SELECT_EMBED_PATH`. Works only for an embedding page whose origin `accept` admits. */

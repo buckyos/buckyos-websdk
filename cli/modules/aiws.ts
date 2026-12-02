@@ -86,6 +86,8 @@ const TYPE_OPTIONS: OptionDefinition[] = [
   { name: 'not-type', property: 'not_type', description: 'Leave these types out, comma-separated', type: 'string' },
 ]
 const CURSOR_OPTION: OptionDefinition = { name: 'cursor', property: 'cursor', description: 'Continue from the next_cursor of a previous page', type: 'string' }
+/** A template's `category` (manifest 6). */
+const TEMPLATE_CATEGORIES = ['workspace', 'canvas', 'paper']
 const READ_ACCESS = { mode: 'fixed', level: 'read' } as const
 const WRITE_ACCESS = { mode: 'fixed', level: 'write' } as const
 
@@ -1625,6 +1627,33 @@ const IDENT = /^did:[a-z0-9]+:[^/#\s]+#[a-z0-9][a-z0-9._-]{0,63}$/
 
 /** A `--migration` file: `{ "<author_did>#<name>": Migration }` (aiworkspace schemas/migration.schema.json: `config` /
  * `bindings` `{ rename, drop, fill }`, `slots` `{ rename, move }`, `events` `{ rename, drop }`), passed as it is. */
+/** A JSON value given inline (`{…}`) or as a file path. */
+async function jsonArgument(ctx: CommandContext, flag: string, text: string): Promise<unknown> {
+  try {
+    return JSON.parse(text.trim().startsWith('{') ? text : await getHost().readTextFile(getHost().path.resolve(ctx.cwd, text)))
+  } catch (error) {
+    throw new UsageError('AIWS_USAGE', `--${flag} ${text}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+/** `ext-export --migrations <file>`: `{ "<author_did>#<name>": [{ from, to, config?, bindings?, slots?, events? }] }`,
+ * written into each control's manifest entry (manifest 6, M13): how an older version's instances move to this one;
+ * `to` defaults to the control's version. */
+async function migrationsFile(ctx: CommandContext, path: string, controls: Record<string, unknown>[]): Promise<void> {
+  const value = await jsonArgument(ctx, 'migrations', path)
+  const shape = `--migrations ${path}: { "<author_did>#<name>": [{ from, to?, config?, bindings?, slots?, events? }] }`
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new UsageError('AIWS_USAGE', shape)
+  for (const [ident, steps] of Object.entries(value as Record<string, unknown>)) {
+    const control = controls.find((c) => c.ident === ident)
+    if (!control) throw new UsageError('AIWS_USAGE', `--migrations: ${ident} is not a control of this export`)
+    if (!Array.isArray(steps) || steps.some((m) => !m || typeof m !== 'object' || Array.isArray(m) || typeof (m as Record<string, unknown>).from !== 'number'
+      || Object.keys(m).some((k) => !['from', 'to', 'config', 'bindings', 'slots', 'events'].includes(k)))) {
+      throw new UsageError('AIWS_USAGE', `${shape} (at ${ident})`)
+    }
+    control.migrations = steps.map((m) => ({ to: control.version, ...(m as Record<string, unknown>) }))
+  }
+}
+
 async function migrationFile(ctx: CommandContext, path: string): Promise<Record<string, unknown>> {
   const host = getHost()
   let value: unknown
@@ -1824,8 +1853,8 @@ function packageOptions(nameDefault: string): OptionDefinition[] {
     { name: 'name', property: 'name', description: `Package name (default: ${nameDefault})`, type: 'string' },
     { name: 'version', property: 'version', description: 'Package version (default 0.1.0)', type: 'string' },
     { name: 'owner', property: 'owner', description: 'Owner DID of the package (default did:bns:<you>)', type: 'string' },
-    { name: 'pikg', property: 'pikg', description: 'Also pack the bundle as an aiws PIKG', type: 'boolean' },
-    { name: 'install', property: 'install', description: 'Pack, then install into your AI Workspace library (dev mode)', type: 'boolean' },
+    { name: 'pikg', property: 'pikg', description: 'Also pack the bundle as an aiws PIKG (an administrator installs it: `library install`, or the system installer)', type: 'boolean' },
+    { name: 'install', property: 'install', description: 'Also save it straight into your AI Workspace library (an Agent: its owner\'s); no package file involved', type: 'boolean' },
   ]
 }
 
@@ -1845,14 +1874,17 @@ async function writeBundle(out: string, files: Map<string, Uint8Array>): Promise
   return root
 }
 
-/** `--pikg` / `--install` of a bundle written into `<out>/aiws/`: pikg init (once) / build / pack in `<out>` (kind
- * aiws-controls); `--install` binds the `.pikg` into your aiworkspace exports bucket and calls `ext.install`. */
-async function packBundle(ctx: CommandContext, input: Record<string, unknown>, out: string, defaultName: string, result: Record<string, unknown>): Promise<Record<string, unknown>> {
-  if (input.pikg !== true && input.install !== true) return result
+/** `--install` / `--pikg` of a bundle written into `<out>/aiws/`. `--install` saves what was exported straight into your
+ * library (`ext.install { from }`: a Workspace's own controls and templates, no package install — anyone who may own a
+ * Workspace; an Agent: its owner's library). `--pikg` runs pikg init (once) / build / pack in `<out>` (kind aiws-controls):
+ * a package file, which an administrator installs (`library install`, or the system installer dialog). */
+async function packBundle(ctx: CommandContext, input: Record<string, unknown>, out: string, defaultName: string, result: Record<string, unknown>, from: Record<string, unknown>): Promise<Record<string, unknown>> {
   const host = getHost()
   const name = inputString(input, 'name') ?? defaultName
   const owner = inputString(input, 'owner') ?? `did:bns:${ctx.principal.id}`
   const version = inputString(input, 'version') ?? '0.1.0'
+  if (input.install === true) result.install = await aiws(ctx, 'ext.install', { from, package: { name, version } })
+  if (input.pikg !== true) return result
   const appJson = host.path.join(out, 'dapp_meta', 'app.json')
   const existing = await host.readTextFile(appJson).then((t) => JSON.parse(t) as Record<string, unknown>).catch(() => null)
   if (!existing) {
@@ -1866,10 +1898,7 @@ async function packBundle(ctx: CommandContext, input: Record<string, unknown>, o
   }
   await pikgVerb(ctx, 'build', { meta_dir: host.path.join(out, 'dapp_meta') })
   const packed = await pikgVerb(ctx, 'pack', { dist_dir: host.path.join(out, 'dapp_dist') })
-  const pikgPath = String(packed.pikg_path)
-  result.pikg = pikgPath
-  if (input.install !== true) return result
-  result.install = await aiws(ctx, 'ext.install', { pikg: await uploadPackage(ctx, pikgPath), mode: 'dev' })
+  result.pikg = String(packed.pikg_path)
   return result
 }
 
@@ -1877,15 +1906,16 @@ const controlSummary = (controls: Record<string, unknown>[]) => controls.map((c)
 
 const extExportCommand: CommandDefinition = {
   verb: 'ext-export',
-  summary: 'Export Workspace controls as a bundle in a local folder; optionally pack it as an aiws PIKG and install it into your library',
-  description: 'Writes <out>/aiws/ (aiws-manifest.json + controls/<dir>/). --pikg (or --install) also runs pikg init/build/pack in <out> (kind aiws-controls); --install binds the .pikg into your aiworkspace exports bucket and calls ext.install.',
+  summary: 'Export Workspace controls as a bundle in a local folder; optionally save them into your library, or pack them as an aiws PIKG',
+  description: 'Writes <out>/aiws/ (aiws-manifest.json + controls/<dir>/). --migrations puts each control\'s migrations from older versions into the manifest. --install also saves the controls straight into your library (ext.install from the Workspace; an Agent: its owner\'s); --pikg runs pikg init/build/pack in <out> (kind aiws-controls): a package file a Zone administrator installs (`library install`, or the system installer).',
   positionals: [{ name: 'defs', description: 'Definition (or instance) ids, comma-separated', required: true }],
   options: [
     WORKSPACE_OPTION,
     { name: 'out', property: 'out', description: 'Local folder to write into (created)', type: 'string', required: true },
+    { name: 'migrations', property: 'migrations', description: 'JSON file { "<author_did>#<name>": [{ from, to?, config?, bindings?, slots?, events? }] }: how instances of older versions move to this one, carried in the manifest (`ext.upgrade` applies them by default)', type: 'string' },
     ...packageOptions('the first control’s'),
   ],
-  inputSchema: workspaceInput({ defs: { type: 'string', minLength: 1 }, out: { type: 'string', minLength: 1 }, ...PACKAGE_INPUT }, ['defs', 'out']),
+  inputSchema: workspaceInput({ defs: { type: 'string', minLength: 1 }, out: { type: 'string', minLength: 1 }, migrations: { type: 'string' }, ...PACKAGE_INPUT }, ['defs', 'out']),
   outputSchema: OBJECT_OUTPUT,
   resultSchemaVersion: 1,
   access: { mode: 'fixed', level: 'write' },
@@ -1895,15 +1925,20 @@ const extExportCommand: CommandDefinition = {
   handler: async (ctx, input) => {
     const out = getHost().path.resolve(ctx.cwd, requiredInputString(input, 'out'))
     const bundle = await exportBundle(extRpc(ctx), requiredInputString(input, 'workspace_id'), list(input, 'defs'), assetFetcher(ctx))
+    const migrations = inputString(input, 'migrations')
+    if (migrations) {
+      await migrationsFile(ctx, migrations, bundle.manifest.controls as unknown as Record<string, unknown>[])
+      bundle.files.set(AIWS_MANIFEST_FILE, new TextEncoder().encode(`${JSON.stringify(bundle.manifest, null, 2)}\n`))
+    }
     const result: Record<string, unknown> = { ok: true, bundle: await writeBundle(out, bundle.files), controls: controlSummary(bundle.manifest.controls) }
-    return packBundle(ctx, input, out, bundle.manifest.controls[0]?.name.replace(/[._]/g, '-') ?? 'controls', result)
+    return packBundle(ctx, input, out, bundle.manifest.controls[0]?.name.replace(/[._]/g, '-') ?? 'controls', result, { workspace_id: requiredInputString(input, 'workspace_id'), entity_ids: list(input, 'defs') })
   },
 }
 
 const extUpgradeCommand: CommandDefinition = {
   verb: 'ext-upgrade',
   summary: 'Upgrade controls a Workspace imported from your library to the version your library holds now (one Commit; instances keep their overrides and content)',
-  description: 'Each definition is rebuilt from its package in your library (--pkg, or the package it was imported from), with what it builds on from the same package, dependencies first. A definition built locally since its import is refused (EXT_LOCAL_CHANGES; the error data lists the changed files) unless --force. A version that narrows what instances rely on needs --migration, a JSON file { "<author_did>#<name>": Migration } keyed by identity (config / bindings { rename, drop, fill }, slots { rename, move }, events { rename, drop }); --dry-run answers what it would write on each instance. Across Zones: `aiws library bundle <pkg_id> --out <file>` in the Zone of the library, then `aiws ext-import --bundle <file> --upgrade` in the Zone of the Workspace.',
+  description: 'Each definition is rebuilt from its package in your library (--pkg, or the package it was imported from), with what it builds on from the same package, dependencies first. A definition built locally since its import is refused (EXT_LOCAL_CHANGES; the error data lists the changed files) unless --force. A version that narrows what instances rely on takes the package’s own migration from the version the Workspace holds (its manifest’s `migrations`), or --migration, a JSON file { "<author_did>#<name>": Migration } keyed by identity (config / bindings { rename, drop, fill }, slots { rename, move }, events { rename, drop }); --dry-run answers what it would write on each instance. Across Zones: `aiws library bundle <pkg_id> --out <file>` in the Zone of the library, then `aiws ext-import --bundle <file> --upgrade` in the Zone of the Workspace.',
   positionals: [{ name: 'defs', description: 'Definition (buckyos.block-def) ids, comma-separated', required: true }],
   options: [
     WORKSPACE_OPTION,
@@ -1934,8 +1969,8 @@ const extUpgradeCommand: CommandDefinition = {
 
 const libraryCommand: CommandDefinition = {
   verb: 'library',
-  summary: 'Your AI Workspace control library: `list` (each control with the identities it depends on, `deps`, and the package’s templates), `install <file.pikg>` (an aiws package, dev mode), `remove <pkg_id>`, `bundle <pkg_id> --out <file.json>` (the controls with their bytes, for `ext-import --bundle` in another Zone)',
-  description: 'An Agent has no library of its own: it uses its owner\'s (`owner` in the `list` answer), as the Workspaces it creates are its owner\'s — what it installs the owner sees in AI Workspace, and the owner\'s packages and templates are there for it. A read-only Agent only lists.',
+  summary: 'Your AI Workspace control library: `list` (each package with its version, origin, security and risk level, each control with the identities it depends on, `deps`, and the package’s templates with their category), `install <file.pikg>` (an aiws package; a Zone administrator only), `remove <pkg_id>`, `bundle <pkg_id> --out <file.json>` (the controls with their bytes, for `ext-import --bundle` in another Zone)',
+  description: 'An Agent has no library of its own: it uses its owner\'s (`owner` in the `list` answer), as the Workspaces it creates are its owner\'s — the owner\'s packages and templates are there for it, and the packages the product preinstalls (origin `system`, e.g. `paper.buckyos.bns.did`) are in every user\'s library. Installing a package file is a Zone administrator\'s, from this command line or the system installer dialog (an Agent never installs one); versions follow the semantic version: the same version with other content and a lower version are refused (LIBRARY_PACKAGE_INVALID with data.version_rejection), a higher one is `upgraded`. A read-only Agent only lists.',
   positionals: [{ name: 'action', description: 'list | install | remove | bundle', required: true }, { name: 'target', description: 'install: local .pikg path; remove, bundle: package id', required: false }],
   options: [
     { name: 'out', property: 'out', description: 'bundle: the JSON file to write', type: 'string' },
@@ -2086,12 +2121,20 @@ async function exportTemplate(ctx: CommandContext, input: Record<string, unknown
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id)) throw new UsageError('AIWS_USAGE', `--id ${id}: [a-z0-9][a-z0-9-]{0,63}`)
   const description = inputString(input, 'description')
   const param = inputString(input, 'param')
+  const category = inputString(input, 'category')
+  if (category && !TEMPLATE_CATEGORIES.includes(category)) throw new UsageError('AIWS_USAGE', `--category ${category}: ${TEMPLATE_CATEGORIES.join(' | ')}`)
+  const metaText = inputString(input, 'meta')
+  const meta = metaText ? await jsonArgument(ctx, 'meta', metaText) : undefined
+  if (meta !== undefined && (!meta || typeof meta !== 'object' || Array.isArray(meta) || JSON.stringify(meta).length > 4096)) {
+    throw new UsageError('AIWS_USAGE', '--meta: a JSON object of at most 4096 bytes (inline or a file)')
+  }
   const template = {
     id, title: requiredInputString(input, 'title'), ...(description ? { description } : {}), ...(param ? { params: exportParams(param) } : {}),
-    ...(inputString(input, 'reset') ? { reset: { tables: list(input, 'reset') } } : {}),
+    ...(inputString(input, 'reset') ? { reset: { tables: list(input, 'reset') } } : {}), ...(meta ? { meta } : {}), category: category ?? 'workspace',
   }
   const out = getHost().path.resolve(ctx.cwd, requiredInputString(input, 'out'))
-  const r = await aiws(ctx, 'ext.export_template', { workspace_id: ws, surfaces: list(input, 'surfaces'), ...(inputString(input, 'data') ? { data: list(input, 'data') } : {}), template })
+  const spec = { surfaces: list(input, 'surfaces'), ...(inputString(input, 'data') ? { data: list(input, 'data') } : {}), template }
+  const r = await aiws(ctx, 'ext.export_template', { workspace_id: ws, ...spec })
   const item = expectObject(r.template, 'ext.export_template.template')
   const defs = (Array.isArray(r.controls) ? r.controls : []).map((c) => typeof c === 'string' ? c : String(expectObject(c, 'ext.export_template.controls[]').entity_id))
   const files = new Map<string, Uint8Array>()
@@ -2110,16 +2153,16 @@ async function exportTemplate(ctx: CommandContext, input: Record<string, unknown
   manifest = { ...manifest, manifest_version: AIWS_MANIFEST_VERSION, workspace_templates: [item] }
   files.set(AIWS_MANIFEST_FILE, new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`))
   const result: Record<string, unknown> = {
-    ok: true, bundle: await writeBundle(out, files), template: { id: item.id, title: item.title, digest: item.digest, requires: item.requires },
+    ok: true, bundle: await writeBundle(out, files), template: { id: item.id, title: item.title, category: item.category, digest: item.digest, requires: item.requires },
     controls: controlSummary(manifest.controls as Record<string, unknown>[]),
   }
-  return packBundle(ctx, input, out, id, result)
+  return packBundle(ctx, input, out, id, result, { workspace_id: ws, templates: [spec] })
 }
 
 const templateCommand: CommandDefinition = {
   verb: 'template',
-  summary: 'Workspace templates (snapshots carried in control packages): `list` (the templates of your library), `create <pkg_id>#<template_id>` (a new Workspace from one: answers its workspace_id; with --workspace --parent its canvases in a Workspace you have), `export` (Surfaces of a Workspace as a template bundle; --pikg / --install pack it with the controls it needs and install it)',
-  description: 'create: --title names the new Workspace; --param k=v[,k=v…] sets the template’s params (typed as the template declares them; `template list` shows them; a comma not followed by `<name>=` stays in the value). Installing a template never creates a Workspace; each create makes an independent one. create --workspace <ws> --parent <path or id> puts the template’s canvases with their Blocks, content and the controls they need into that Workspace under the parent (/surfaces or a canvas folder) in one Commit, --title naming the first canvas: ids are remapped from --seed (default: --idempotency-key, else a new one), so the same seed again makes nothing and answers the canvases already there (`created: false`). It answers root_id (the first canvas), roots, ids (the template’s entity ids → the new ones: find a Block the template names, e.g. `ids.lead`), created, path and, when the Workspace has a public origin, url (the canvas’s page). export: --workspace, --surfaces s1,s2, --id and --title are required; --data e1,e2 carries data entities along, --param name:type[:default][,…] (type string | number | boolean) declares what a creator fills into {{params.<name>}}, --reset t1,t2 names tables a new Workspace starts without rows. It writes <out>/aiws/ (aiws-manifest.json at manifest_version 3 with the template in workspace_templates, controls/<dir>/ of the controls it needs, templates/<id>/), then packs and installs it as `ext-export` does.',
+  summary: 'Workspace templates (snapshots carried in control packages): `list` (the templates of your library), `create <pkg_id>#<template_id>` (a new Workspace from one: answers its workspace_id; with --workspace --parent its canvases in a Workspace you have), `export` (Surfaces of a Workspace as a template bundle with the controls it needs; --install saves it into your library, --pikg packs it)',
+  description: 'create: --title names the new Workspace; --param k=v[,k=v…] sets the template’s params (typed as the template declares them; `template list` shows them; a comma not followed by `<name>=` stays in the value). Installing a template never creates a Workspace; each create makes an independent one. create --workspace <ws> --parent <path or id> puts the template’s canvases with their Blocks, content and the controls they need into that Workspace under the parent (/surfaces or a canvas folder) in one Commit, --title naming the first canvas: ids are remapped from --seed (default: --idempotency-key, else a new one), so the same seed again makes nothing and answers what that first time made, by the version it was made from (`created: false`). It answers root_id (the first canvas), roots, ids (the template’s entity ids → the new ones: find a Block the template names, e.g. `ids.lead`), created, version (of the package it was made from), trusted_html (false: the HTML controls it brought run only once a manager trusts them — the package’s risk level is not low and you do not manage them), path and, when the Workspace has a public origin, url (the canvas’s page). A template’s category decides the form: workspace → a new Workspace only, canvas and paper → --workspace only. export: --workspace, --surfaces s1,s2, --id and --title are required; --category (default workspace), --meta, --data e1,e2 carries data entities along, --param name:type[:default][,…] (type string | number | boolean) declares what a creator fills into {{params.<name>}}, --reset t1,t2 names tables a new Workspace starts without rows. It writes <out>/aiws/ (aiws-manifest.json at manifest_version 6 with the template in workspace_templates, controls/<dir>/ of the controls it needs, templates/<id>/); --install saves it straight into your library and --pikg packs it, as `ext-export` does.',
   positionals: [{ name: 'action', description: 'list | create | export', required: true }, { name: 'target', description: 'create: <pkg_id>#<template_id>', required: false }],
   options: [
     { name: 'workspace', property: 'workspace_id', description: 'create: the Workspace to put the canvases in (default: a new one); export: Workspace id (ws_…)', type: 'string' },
@@ -2132,6 +2175,8 @@ const templateCommand: CommandDefinition = {
     { name: 'data', property: 'data', description: 'export: data entity ids to carry along, comma-separated', type: 'string' },
     { name: 'param', property: 'param', description: 'create: k=v[,k=v…]; export: name:type[:default][,…]', type: 'string' },
     { name: 'reset', property: 'reset', description: 'export: tables a new Workspace starts without rows, comma-separated', type: 'string' },
+    { name: 'category', property: 'category', description: 'export: workspace (default: a new Workspace, with its permission design) | canvas (added into a Workspace) | paper (a Topic\'s reading paper, a canvas)', type: 'string', enum: [...TEMPLATE_CATEGORIES] },
+    { name: 'meta', property: 'meta', description: 'export: the template\'s meta, a JSON object (≤ 4 KiB) inline or a file path; the service never reads it', type: 'string' },
     { name: 'out', property: 'out', description: 'export: local folder to write into (created)', type: 'string' },
     ...packageOptions('the template id'),
   ],
@@ -2139,7 +2184,8 @@ const templateCommand: CommandDefinition = {
     type: 'object',
     properties: {
       action: { type: 'string', enum: ['list', 'create', 'export'] }, target: { type: 'string' }, workspace_id: { type: 'string' }, parent: { type: 'string' }, seed: { type: 'string' }, surfaces: { type: 'string' }, id: { type: 'string' },
-      title: { type: 'string' }, description: { type: 'string' }, data: { type: 'string' }, param: { type: 'string' }, reset: { type: 'string' }, out: { type: 'string' }, ...PACKAGE_INPUT,
+      title: { type: 'string' }, description: { type: 'string' }, data: { type: 'string' }, param: { type: 'string' }, reset: { type: 'string' }, category: { type: 'string', enum: [...TEMPLATE_CATEGORIES] }, meta: { type: 'string' },
+      out: { type: 'string' }, ...PACKAGE_INPUT,
     },
     required: ['action'],
     additionalProperties: false,
@@ -2154,6 +2200,7 @@ const templateCommand: CommandDefinition = {
     'buckyos aiws template create team-pack.alice.bns.did#team-board --title "Ops board" --param team_name=Ops',
     'buckyos aiws template create paper.alice.bns.did#morning --workspace ws_abc --parent "/surfaces/AI 芯片/2026-11" --seed ai-chips-20261130-am --title "11 月 30 日早报" --param "topic=AI 芯片,date=2026-11-30"',
     'buckyos aiws template export --workspace ws_abc --surfaces sf_board --id team-board --title "Team task board" --param team_name:string:Team --reset tasks --out ./team-pack --install',
+    'buckyos aiws template export --workspace ws_abc --surfaces sf_issue --id weekly --title "Weekly issue" --category canvas --meta \'{"kind":"reading"}\' --out ./weekly-pack --pikg',
   ],
   handler: async (ctx, input) => {
     const action = requiredInputString(input, 'action')

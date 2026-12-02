@@ -1,11 +1,11 @@
 import './setup.ts'
 import { join, parse as parsePath } from 'node:path'
 import { BuckyOSToolApplication, type ToolStdio } from '../core/app.ts'
-import { AIWS_MANIFEST_VERSION, aiwsTemplateDigest } from 'buckyos/node'
+import { AIWS_MANIFEST_VERSION, aiwsTemplateDigest, namelib, pikg } from 'buckyos/node'
 import { createDeterministicTarGz, digestFile, listTarGzStream } from '../modules/pikg_archive.ts'
 import type { DockerClient, DockerImageInfo } from '../modules/pikg.ts'
 import { appDocObjectId, validateAppDocShape } from '../modules/pikg_protocol.ts'
-import { getHost, installHost, resetHostForTest } from '../runtime/host.ts'
+import { getHost, HostError, installHost, resetHostForTest } from '../runtime/host.ts'
 import { assert, assertEquals, assertRejects } from './test_helpers.ts'
 
 class CaptureStdio implements ToolStdio {
@@ -474,6 +474,7 @@ Deno.test('pikg command schemas are local and expose the doctor workflow', () =>
     'build',
     'pack',
     'info',
+    'sign',
     'clean',
   ])
   for (const command of module.commands) {
@@ -613,7 +614,7 @@ Deno.test('aiws-controls packages: Workspace templates are checked with the bund
     await Deno.writeTextFile(join(bundle, 'templates', 'team', 'objects', 'o1'), '{}')
     const encoder = new TextEncoder()
     const digest = await aiwsTemplateDigest([['templates/team/snapshot.json', encoder.encode(snapshot)], ['templates/team/objects/o1', encoder.encode('{}')]], 'team')
-    const template = { id: 'team', title: 'Team board', snapshot: 'templates/team/snapshot.json', digest, requires: { controls: [manifest.controls[0].ident] }, params: { team_name: { type: 'string', default: 'Team' } }, reset: { tables: ['tasks'] } }
+    const template = { id: 'team', title: 'Team board', category: 'workspace', snapshot: 'templates/team/snapshot.json', digest, requires: { controls: [manifest.controls[0].ident] }, params: { team_name: { type: 'string', default: 'Team' } }, reset: { tables: ['tasks'] } }
     const writeManifest = (m: unknown) => Deno.writeTextFile(manifestPath, JSON.stringify(m))
     const refused = async (needle: string) => {
       assertEquals(await app.run(['pikg', 'build']), 6, io.stdoutText)
@@ -1185,6 +1186,311 @@ Deno.test('agent-skills packages: init writes a skill in the directory layout, d
     result = await lint()
     assertEquals(result.check.status, 'error')
     assert(result.check.detail.includes('a plan skill declares no `commands`'), result.check.detail)
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+function pikgApp(root: string, project: string, io: CaptureStdio) {
+  return new BuckyOSToolApplication({
+    cwd: project,
+    homeDir: join(root, 'home'),
+    environment: { HOME: join(root, 'home') },
+    stdio: io,
+    pikg: { now: () => 1_800_000_000 },
+    createAuthentication: () => {
+      throw new Error('PIKG must not create authentication')
+    },
+  })
+}
+
+Deno.test('M11: a build or a pack carrying skills stops on what the Agent would refuse', async () => {
+  const root = await Deno.makeTempDir()
+  try {
+    const project = join(root, 'lint-skills')
+    await Deno.mkdir(project)
+    const io = new CaptureStdio()
+    const app = pikgApp(root, project, io)
+    assertEquals(await app.run(['--non-interactive', 'pikg', 'init', '.', '--owner', 'did:bns:root', '--kind', 'agent-skills', '--source', './skills']), 0)
+    io.takeEnvelope()
+    await Deno.mkdir(join(project, 'skills', 'tools', 'x'), { recursive: true })
+    await Deno.writeTextFile(join(project, 'skills', 'tools', 'x', 'run.sh'), '#!/bin/sh\n')
+    assertEquals(await app.run(['pikg', 'build']), 6, io.stdoutText)
+    let envelope = io.takeEnvelope()
+    assertEquals([envelope.error.code, envelope.error.details.sub_package], ['SKILL_LINT_FAILED', 'agent_skills'])
+    await Deno.remove(join(project, 'skills', 'tools'), { recursive: true })
+    assertEquals(await app.run(['pikg', 'build']), 0, io.stdoutText)
+    envelope = io.takeEnvelope()
+    assertEquals(await app.run(['pikg', 'pack', envelope.data.dist_dir]), 0, io.stdoutText)
+    io.takeEnvelope()
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test('XA5: init --kind agent scaffolds an Agent template that builds, packs and lints its skills', async () => {
+  const root = await Deno.makeTempDir()
+  try {
+    const project = join(root, 'helper')
+    await Deno.mkdir(project)
+    const io = new CaptureStdio()
+    const app = pikgApp(root, project, io)
+    assertEquals(await app.run(['--non-interactive', 'pikg', 'init', '.', '--owner', 'did:bns:alice', '--kind', 'agent', '--source', './agent']), 0, io.stdoutText)
+    const init = io.takeEnvelope().data
+    assertEquals([init.subpackage.key, init.subpackage.source.skeleton, init.app.categories], ['agent', true, ['agent']])
+    assertEquals(init.app.service_config_tips.service_endpoints.www.inner_port, 4060)
+    for (const file of ['agent.toml', 'role.md', 'self.md', join('behaviors', 'chat.toml')]) {
+      assert((await Deno.stat(join(project, 'agent', file))).isFile, file)
+    }
+    assert((await Deno.readTextFile(join(project, 'agent', 'agent.toml'))).includes('default_behavior = "chat"'))
+    assertEquals(await app.run(['pikg', 'build']), 0, io.stdoutText)
+    const built = io.takeEnvelope().data
+    assertEquals(await app.run(['pikg', 'pack', built.dist_dir]), 0, io.stdoutText)
+    const packed = io.takeEnvelope().data
+    assertEquals(await app.run(['pikg', 'info', packed.pikg_path]), 0, io.stdoutText)
+    assertEquals(io.takeEnvelope().data.app.app_type, 'agent')
+
+    await Deno.writeTextFile(join(project, 'agent', 'cmd_skills', 'loose.md'), 'a flat manual is no skill\n')
+    assertEquals(await app.run(['pikg', 'build']), 6, io.stdoutText)
+    const envelope = io.takeEnvelope()
+    assertEquals([envelope.error.code, envelope.error.details.sub_package], ['SKILL_LINT_FAILED', 'agent'])
+    assert(String(envelope.error.message).includes('cmd_skills/loose/SKILL.md'), envelope.error.message)
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test('P3: an aiws sub package in dir form builds objects and chunks that pikg info checks', async () => {
+  const root = await Deno.makeTempDir()
+  try {
+    const project = join(root, 'assets')
+    await Deno.mkdir(project)
+    const io = new CaptureStdio()
+    const app = pikgApp(root, project, io)
+    assertEquals(await app.run(['--non-interactive', 'pikg', 'init', '.', '--owner', 'did:bns:alice', '--kind', 'aiws-controls', '--source', './aiws']), 0)
+    io.takeEnvelope()
+    const metaPath = join(project, 'dapp_meta', 'pikg.json')
+    const meta = JSON.parse(await Deno.readTextFile(metaPath))
+    meta.sub_pkgs.aiws.format = 'zip'
+    await Deno.writeTextFile(metaPath, JSON.stringify(meta))
+    assertEquals(await app.run(['pikg', 'build']), 2)
+    assertEquals(io.takeEnvelope().error.code, 'SCHEMA_VALIDATION_FAILED')
+    meta.sub_pkgs.aiws.format = 'dir'
+    await Deno.writeTextFile(metaPath, JSON.stringify(meta))
+    assertEquals(await app.run(['pikg', 'build']), 0, io.stdoutText)
+    const built = io.takeEnvelope().data
+    assertEquals(built.subpackages[0].format, 'dir')
+    assert(String(built.subpackages[0].digest).startsWith('cydir:'))
+    const dist = [...Deno.readDirSync(built.dist_dir)].map((entry) => entry.name).sort()
+    assert(dist.includes('aiws.dir.json') && dist.includes('aiws.dir.chunks') && !dist.includes('aiws.tar.gz'), dist.join())
+    assertEquals(await app.run(['pikg', 'pack', built.dist_dir]), 0, io.stdoutText)
+    const packed = io.takeEnvelope().data
+    assertEquals(await app.run(['pikg', 'info', packed.pikg_path]), 0, io.stdoutText)
+    const info = io.takeEnvelope().data
+    assertEquals(info.subpackages[0].payload.format, 'dir')
+    assertEquals(info.subpackages[0].payload.digest, built.subpackages[0].digest)
+    assertEquals(info.subpackages[0].dir.files, 4)
+    assertEquals(info.aiws.controls.length, 1)
+    assertEquals(info.attached_objects, [])
+
+    const chunks = join(built.dist_dir, 'aiws.dir.chunks')
+    const bytes = await Deno.readFile(chunks)
+    bytes[0] ^= 1
+    await Deno.writeFile(chunks, bytes)
+    assertEquals(await app.run(['pikg', 'pack', built.dist_dir]), 6)
+    io.takeEnvelope()
+
+    const web = join(root, 'site')
+    await Deno.mkdir(join(web, 'dist'), { recursive: true })
+    await Deno.writeTextFile(join(web, 'dist', 'index.html'), '<p>x</p>')
+    const webApp = pikgApp(root, web, io)
+    assertEquals(await webApp.run(['--non-interactive', 'pikg', 'init', '.', '--owner', 'did:bns:alice', '--kind', 'static-web', '--source', './dist']), 0)
+    io.takeEnvelope()
+    const webMetaPath = join(web, 'dapp_meta', 'pikg.json')
+    const webMeta = JSON.parse(await Deno.readTextFile(webMetaPath))
+    webMeta.sub_pkgs.web.format = 'dir'
+    await Deno.writeTextFile(webMetaPath, JSON.stringify(webMeta))
+    assertEquals(await webApp.run(['pikg', 'build']), 2)
+    assertEquals(io.takeEnvelope().error.code, 'DIR_FORMAT_NOT_ALLOWED')
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test('G1/G2: pikg sign writes a verified APPDOC.jwt and keeps the AppDoc Object ID', async () => {
+  const root = await Deno.makeTempDir()
+  try {
+    const project = join(root, 'signed')
+    await Deno.mkdir(join(project, 'dist'), { recursive: true })
+    await Deno.writeTextFile(join(project, 'dist', 'index.html'), '<p>signed</p>')
+    const io = new CaptureStdio()
+    const app = pikgApp(root, project, io)
+    assertEquals(await app.run(['--non-interactive', 'pikg', 'init', '.', '--owner', 'did:bns:alice', '--kind', 'static-web', '--source', './dist']), 0)
+    io.takeEnvelope()
+    assertEquals(await app.run(['pikg', 'build']), 0)
+    const built = io.takeEnvelope().data
+    assertEquals(await app.run(['pikg', 'pack', built.dist_dir]), 0)
+    const packed = io.takeEnvelope().data
+
+    assertEquals(await app.run(['--non-interactive', 'pikg', 'sign', packed.pikg_path]), 3, io.stdoutText)
+    assertEquals(io.takeEnvelope().error.code, 'IDENTITY_NOT_FOUND')
+    assertEquals(await app.run(['pikg', 'sign', packed.pikg_path, '--did', 'did:bns:alice']), 2)
+    assertEquals(io.takeEnvelope().error.code, 'ARGUMENT_CONFLICT')
+
+    const keyPath = join(project, 'publisher.pem')
+    const { privateKeyPem, publicKeyJwk } = await namelib.generateEd25519KeyPair()
+    await Deno.writeTextFile(keyPath, privateKeyPem)
+    const out = join(project, 'signed.pikg')
+    assertEquals(await app.run(['pikg', 'sign', packed.pikg_path, '--key', keyPath, '--did', 'did:bns:alice', '--out', out]), 0, io.stdoutText)
+    const signed = io.takeEnvelope().data
+    assertEquals(signed.app_doc_object_id, packed.app_doc_object_id)
+    assert(signed.pikg_digest !== packed.pikg_digest)
+    assertEquals(signed.signature, { signer_did: 'did:bns:alice', public_key: publicKeyJwk.x })
+    assertEquals(await app.run(['pikg', 'info', out]), 0, io.stdoutText)
+    const info = io.takeEnvelope().data
+    assertEquals([info.app_doc_form, info.signature_validation, info.signature.signer_did], ['both', 'verified', 'did:bns:alice'])
+    assertEquals(info.app.app_doc_object_id, packed.app_doc_object_id)
+
+    const other = await namelib.generateEd25519KeyPair()
+    await Deno.writeTextFile(keyPath, other.privateKeyPem)
+    assertEquals(await app.run(['pikg', 'sign', out, '--key', keyPath, '--did', 'did:bns:bob']), 0, io.stdoutText)
+    assertEquals(io.takeEnvelope().data.signature.signer_did, 'did:bns:bob')
+
+    const original = await Deno.readFile(out)
+    const text = new TextDecoder('latin1').decode(original)
+    const at = text.indexOf('eyJ', text.indexOf('APPDOC.jwt'))
+    const lastDot = text.indexOf('.', text.indexOf('.', at) + 1)
+    const tampered = original.slice()
+    tampered[lastDot + 10] = tampered[lastDot + 10] === 0x41 ? 0x42 : 0x41
+    await Deno.writeFile(join(project, 'tampered.pikg'), tampered)
+    assertEquals(await app.run(['pikg', 'info', join(project, 'tampered.pikg')]), 6)
+    const refused = io.takeEnvelope().error
+    assertEquals(refused.code, 'INVALID_PACKAGE')
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test('the SDK reader works on bytes and Blobs and reports the MIME type of .pikg', async () => {
+  const { mediaTypeFromExtension } = await import('../../src/content_mime.ts')
+  assertEquals(mediaTypeFromExtension('pikg'), pikg.PIKG_MEDIA_TYPE)
+  assertEquals(pikg.PIKG_MEDIA_TYPE, 'application/vnd.buckyos.pikg+zip')
+  let failure: unknown
+  try {
+    await pikg.inspectPikgBytes(new TextEncoder().encode('not a zip at all, but long enough'))
+  } catch (error) {
+    failure = error
+  }
+  assert(pikg.isPikgError(failure))
+  assertEquals((failure as { stage: string }).stage, 'container')
+})
+
+Deno.test('P1: a file beyond 32 MiB is a chunk list in its closure, and a walk reads it back', () => {
+  const sha = (fill: string) => fill.repeat(64)
+  const big = pikg.mixChunkId(pikg.DIR_CHUNK_SIZE, sha('a'))
+  const tail = pikg.mixChunkId(10, sha('b'))
+  const small = pikg.mixChunkId(3, sha('c'))
+  const closure = pikg.buildDirClosure('assets', [
+    { path: 'video/clip.mp4', size: pikg.DIR_CHUNK_SIZE + 10, chunks: [big, tail] },
+    { path: 'a.txt', size: 3, chunks: [small] },
+    { path: 'empty', size: 0, chunks: [] },
+  ], ['video', 'more'])
+  const lists = [...closure.objects.keys()].filter((id) => id.startsWith('clist:'))
+  assertEquals(lists.length, 1)
+  assertEquals(closure.objects.get(lists[0]), [big, tail])
+  assertEquals(pikg.namedObjectId('clist', [big, tail]), lists[0])
+  const walk = pikg.walkDirClosure(closure.root, closure.objects)
+  assertEquals(walk.totalSize, pikg.DIR_CHUNK_SIZE + 13)
+  assertEquals(walk.files.map((file: { path: string }) => file.path).sort(), ['a.txt', 'empty', 'video/clip.mp4'])
+  assertEquals([...walk.chunks.keys()].sort(), [big, small, tail].sort())
+  assertEquals(walk.directories.sort(), ['more', 'video'])
+  const broken = new Map(closure.objects)
+  broken.delete(lists[0])
+  let failure: unknown
+  try {
+    pikg.walkDirClosure(closure.root, broken)
+  } catch (error) {
+    failure = error
+  }
+  assertEquals((failure as { stage?: string }).stage, 'dir')
+})
+
+Deno.test('M8: pikg doctor runs the Agent Loader checks on an Agent package, and skips them without a Loader', async () => {
+  const root = await Deno.makeTempDir()
+  const real = getHost()
+  const loader = join(root, 'buckyos', 'bin', 'opendan', 'opendan')
+  const calls: string[][] = []
+  let answer: { code: number; stdout: unknown } | 'absent' = { code: 0, stdout: { ok: true, problems: [] } }
+  const stubbed = (allowed: boolean) =>
+    Object.create(real, {
+      policy: { value: { ...real.policy, subprocesses: allowed ? [...real.policy.subprocesses, loader] : real.policy.subprocesses } },
+      run: {
+        value: async (command: string, args: string[]) => {
+          if (command !== loader) return await real.run(command, args)
+          const files = await Array.fromAsync(Deno.readDir(args[1]))
+          calls.push([...args, ...(files.length > 0 ? ['<files>'] : [])])
+          if (answer === 'absent') throw new HostError('NotFound', `${command} not found`)
+          return {
+            success: answer.code === 0,
+            code: answer.code,
+            stdout: new TextEncoder().encode(JSON.stringify(answer.stdout)),
+            stderr: new TextEncoder().encode(answer.code === 2 ? 'usage: opendan check-package <dir>' : ''),
+          }
+        },
+      },
+    })
+  try {
+    const project = join(root, 'helper')
+    await Deno.mkdir(project)
+    const io = new CaptureStdio()
+    const app = pikgApp(root, project, io)
+    assertEquals(await app.run(['--non-interactive', 'pikg', 'init', '.', '--owner', 'did:bns:alice', '--kind', 'agent', '--source', './agent']), 0)
+    io.takeEnvelope()
+    const doctor = async (allowed = true) => {
+      resetHostForTest()
+      installHost(stubbed(allowed))
+      try {
+        await app.run(['pikg', 'doctor'])
+      } finally {
+        resetHostForTest()
+        installHost(real)
+      }
+      const data = io.takeEnvelope().data
+      return { healthy: data.healthy, check: data.checks.find((item: { name: string }) => item.name === 'agent_package') }
+    }
+
+    let result = await doctor()
+    assertEquals([result.check.status, result.check.loader], ['ok', loader])
+    assertEquals(calls.at(-1)!.slice(0, 2), ['check-package', join(project, 'agent')])
+
+    answer = { code: 1, stdout: { ok: false, problems: [{ file: 'behaviors/chat.toml', message: 'unknown key `foo`' }] } }
+    result = await doctor()
+    assertEquals([result.healthy, result.check.status, result.check.errors], [false, 'error', ['behaviors/chat.toml: unknown key `foo`']])
+
+    answer = { code: 2, stdout: '' }
+    result = await doctor()
+    assertEquals(result.check.status, 'error')
+    assert(String(result.check.detail).includes('exited 2'), result.check.detail)
+
+    answer = 'absent'
+    result = await doctor()
+    assertEquals(result.check.status, 'skipped')
+    assert(String(result.check.detail).includes('not installed'), result.check.detail)
+    result = await doctor(false)
+    assertEquals(result.check.status, 'skipped')
+
+    // A finished .tar.gz source is unpacked for the Loader, and the unpacked copy goes away.
+    answer = { code: 0, stdout: { ok: true, problems: [] } }
+    await createDeterministicTarGz(join(project, 'agent'), join(project, 'agent.tar.gz'))
+    const metaPath = join(project, 'dapp_meta', 'pikg.json')
+    const meta = JSON.parse(await Deno.readTextFile(metaPath))
+    meta.sub_pkgs.agent.source.path = '../agent.tar.gz'
+    await Deno.writeTextFile(metaPath, JSON.stringify(meta))
+    result = await doctor()
+    assertEquals(result.check.status, 'ok')
+    const unpacked = calls.at(-1)!
+    assertEquals(unpacked[2], '<files>')
+    await assertRejects(() => Deno.stat(unpacked[1]))
   } finally {
     await Deno.remove(root, { recursive: true })
   }

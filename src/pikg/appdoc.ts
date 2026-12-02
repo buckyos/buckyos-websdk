@@ -1,0 +1,899 @@
+import * as ndn from '../ndn_types'
+import { invalid as invalidAt, isPikgError, PikgError, usage } from './errors'
+import { sha256Hex } from './source'
+import { EXT_TOOLS_APP_TYPE, extToolsPlatformOfKey } from './ext_tools'
+
+/** The sub-package of an `aiws` package: the AIWS bundle (aiws-manifest.json plus controls/<dir>/<file> and, from
+ * manifest_version 3, Workspace templates under templates/<id>/). */
+export const AIWS_SUB_PACKAGE = 'aiws'
+
+export const PACKAGE_META_SCHEMA = 'buckyos.pikg.package-meta.v1'
+export const DIST_MANIFEST_NAME = '.buckyos-pikg-dist.json'
+export const APPDOC_ENTRY = 'APPDOC.json'
+export const APPDOC_JWT_ENTRY = 'APPDOC.jwt'
+export const PACKAGE_META_ENTRY = 'PACKAGE_META.json'
+export const MAX_APPDOC_BYTES = 1024 * 1024
+export const MAX_METADATA_ENTRY_BYTES = 8 * 1024 * 1024
+export const MAX_METADATA_TOTAL_BYTES = 64 * 1024 * 1024
+
+const SAFE_SUBPACKAGE = /^[A-Za-z0-9._-]+$/
+const SAFE_BNS_LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/
+export const SHA256_DIGEST = /^sha256:([0-9a-fA-F]{64})$/
+export const OBJECT_ID = /^(appdoc|pkg):[0-9a-f]{64}$/
+
+export interface ContentIndexEntry {
+  sub_pkg_name: string
+  path: string
+  format: 'tar.gz' | 'dir'
+  size: number
+  digest: string
+}
+
+export interface PackageMetaFile {
+  '@schema': typeof PACKAGE_META_SCHEMA
+  app_doc_id: string
+  package_objects: Record<string, Record<string, unknown>>
+  content_index: Record<string, ContentIndexEntry>
+}
+
+
+export function validateSubpackageName(name: string): void {
+  if (!SAFE_SUBPACKAGE.test(name) || name === '.' || name === '..') {
+    throw usage('INVALID_SUBPACKAGE_NAME', `invalid subpackage name: ${name}`)
+  }
+}
+
+export function normalizeArch(value: string): string {
+  switch (value.trim().toLowerCase()) {
+    case 'amd64':
+    case 'x86_64':
+    case 'x64':
+      return 'x86_64'
+    case 'arm64':
+    case 'aarch64':
+      return 'aarch64'
+    default:
+      return value.trim().toLowerCase()
+  }
+}
+
+export function normalizeOs(value: string): string {
+  switch (value.trim().toLowerCase()) {
+    case 'darwin':
+    case 'apple':
+    case 'macos':
+    case 'osx':
+      return 'macos'
+    case 'win':
+    case 'win32':
+    case 'windows':
+      return 'windows'
+    default:
+      return value.trim().toLowerCase()
+  }
+}
+
+export function derivedSelector(key: string): Record<string, string> | undefined {
+  const selectors: Record<string, Record<string, string>> = {
+    amd64_docker_image: { os: 'linux', arch: 'x86_64' },
+    aarch64_docker_image: { os: 'linux', arch: 'aarch64' },
+    amd64_linux_app: { os: 'linux', arch: 'x86_64' },
+    aarch64_linux_app: { os: 'linux', arch: 'aarch64' },
+    amd64_win_app: { os: 'windows', arch: 'x86_64' },
+    aarch64_win_app: { os: 'windows', arch: 'aarch64' },
+    amd64_apple_app: { os: 'macos', arch: 'x86_64' },
+    aarch64_apple_app: { os: 'macos', arch: 'aarch64' },
+    web: {},
+    agent: {},
+    agent_skills: {},
+    aiws: {},
+    script: {},
+  }
+  return selectors[key] ?? extToolsPlatformOfKey(key)?.selector
+}
+
+export function canonicalSelector(
+  value: unknown,
+  label: string,
+): Record<string, string> | undefined {
+  if (value === undefined) return undefined
+  const selector = expectObject(value, label)
+  rejectUnknown(selector, ['os', 'arch', 'min_kernel_version'], label)
+  const output: Record<string, string> = {}
+  for (const key of ['os', 'arch', 'min_kernel_version']) {
+    if (selector[key] !== undefined) {
+      output[key] = expectNonEmptyString(selector[key], `${label}.${key}`)
+    }
+  }
+  if (output.os) output.os = normalizeOs(output.os)
+  if (output.arch) output.arch = normalizeArch(output.arch)
+  return output
+}
+
+export function assertSelectorCompatible(
+  key: string,
+  selector: Record<string, string> | undefined,
+  label: string,
+): void {
+  const derived = derivedSelector(key)
+  if (!derived || !selector) return
+  for (const field of ['os', 'arch']) {
+    if (derived[field] !== undefined && selector[field] !== derived[field]) {
+      throw usage(
+        'SELECTOR_CONFLICT',
+        `${label}.${field} conflicts with the selector derived from ${key}`,
+      )
+    }
+  }
+}
+
+export function deriveAppNamespace(
+  appDid: string,
+): string {
+  return appIdFromDid(appDid)
+}
+
+export function appIdFromDid(appDid: string): string {
+  const app = parseDid(appDid, 'did')
+  if (
+    app.id.includes('#') || app.id.includes('/') || app.id.includes('%') || app.id.includes(':')
+  ) {
+    throw usage(
+      'INVALID_APP_ID',
+      'App DID must use hostname form without path, fragment, port, or encoding',
+    )
+  }
+  const labels = app.id.split('.')
+  if (labels.some((label) => !SAFE_BNS_LABEL.test(label))) {
+    throw usage('INVALID_APP_ID', 'App DID must contain canonical lowercase DNS labels')
+  }
+  if (app.method === 'web') {
+    if (labels.length >= 3 && labels.at(-1) === 'did') {
+      throw usage(
+        'INVALID_APP_ID',
+        'did:web hostname conflicts with the reserved non-Web .did form',
+      )
+    }
+    return app.id
+  }
+  return `${app.id}.${app.method}.did`
+}
+
+export function createPackageMeta(
+  packageName: string,
+  version: string,
+  author: string,
+  owner: string,
+  payload: { size: number; sha256: string } | { size: number; content: string },
+  timestamp: number,
+): { value: Record<string, unknown>; objectId: string } {
+  const content = 'content' in payload
+    ? payload.content
+    : ndn.ChunkId.fromMix256Result(payload.size, ndn.hexToBytes(payload.sha256)).toString()
+  const value: Record<string, unknown> = {
+    name: packageName,
+    author,
+    owner,
+    create_time: timestamp,
+    last_update_time: timestamp,
+    size: payload.size,
+    content,
+    version,
+  }
+  const objectId = ndn.buildNamedObjectByJson(ndn.OBJ_TYPE_PKG, value)[0].toString()
+  return { value, objectId }
+}
+
+export function validatePermissions(value: unknown, label: string): unknown[] {
+  if (!Array.isArray(value)) throw invalid('schema', `${label} must be an array`)
+  return value.map((raw, index) => {
+    const item = expectObject(raw, `${label}[${index}]`)
+    assertKnownFields(item, ['scope_path', 'required', 'actions', 'exp'], `${label}[${index}]`)
+    expectNonEmptyString(item.scope_path, `${label}[${index}].scope_path`)
+    if (typeof item.required !== 'boolean') {
+      throw invalid('schema', `${label}[${index}].required must be boolean`)
+    }
+    if (
+      item.actions !== undefined &&
+      (!Array.isArray(item.actions) || item.actions.some((action) => typeof action !== 'string'))
+    ) {
+      throw invalid('schema', `${label}[${index}].actions must be a string array`)
+    }
+    if (
+      item.exp !== null && item.exp !== undefined &&
+      (typeof item.exp !== 'number' || !Number.isInteger(item.exp) || item.exp < 0 ||
+        item.exp > 0xffffffff)
+    ) {
+      throw invalid('schema', `${label}[${index}].exp must be null or a uint32`)
+    }
+    return raw
+  })
+}
+
+const BUCKET_POLICIES = ['documents', 'app_data', 'collected', 'ambient', 'temp', 'cache']
+
+/** `buckets` / `storage_quota_mib` (BuckyOS 应用对象桶设计 §4.3, §4.5.3, D17). */
+function validateBuckets(config: Record<string, unknown>, label: string): void {
+  if (config.storage_quota_mib !== undefined) {
+    expectUint(config.storage_quota_mib, `${label}.storage_quota_mib`, Number.MAX_SAFE_INTEGER)
+  }
+  let needsAppPool = false
+  for (const [name, raw] of Object.entries(expectObject(config.buckets ?? {}, `${label}.buckets`))) {
+    const at = `${label}.buckets.${name}`
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(name) || name === '.' || name === '..') {
+      throw invalid('schema', `${at} is not a valid bucket name`)
+    }
+    const bucket = expectObject(raw, at)
+    assertKnownFields(
+      bucket,
+      ['kind', 'data_policy', 'scope', 'versioning', 'quota_mib', 'max_objects', 'default_ttl_days', 'lifecycle'],
+      at,
+    )
+    if (!['data', 'object'].includes(String(bucket.kind))) throw invalid('schema', `${at}.kind is data or object`)
+    const policy = String(bucket.data_policy)
+    if (!BUCKET_POLICIES.includes(policy)) throw invalid('schema', `${at}.data_policy is invalid`)
+    if (bucket.scope !== undefined && !['user', 'zone'].includes(String(bucket.scope))) {
+      throw invalid('schema', `${at}.scope is user or zone`)
+    }
+    // The AppDoc carries the declaration without defaults, as BuckyOS serializes it.
+    if (bucket.scope === 'user') delete bucket.scope
+    optionalBoolean(bucket.versioning, `${at}.versioning`)
+    const userOwned = policy === 'documents' || policy === 'collected'
+    if (bucket.quota_mib !== undefined) {
+      expectUint(bucket.quota_mib, `${at}.quota_mib`, Number.MAX_SAFE_INTEGER)
+      if (userOwned) throw invalid('schema', `${at}: a ${policy} bucket uses the user's quota`)
+    }
+    if (bucket.max_objects !== undefined) expectUint(bucket.max_objects, `${at}.max_objects`, Number.MAX_SAFE_INTEGER)
+    if (bucket.versioning === true && !['documents', 'app_data', 'collected'].includes(policy)) {
+      throw invalid('schema', `${at}: a ${policy} bucket cannot be versioned`)
+    }
+    if (bucket.default_ttl_days !== undefined) {
+      expectUint(bucket.default_ttl_days, `${at}.default_ttl_days`, 0xffffffff)
+      if (!['ambient', 'temp', 'cache'].includes(policy)) {
+        throw invalid('schema', `${at}: a ${policy} bucket cannot declare default_ttl_days`)
+      }
+    }
+    if (policy === 'temp') {
+      const days = bucket.default_ttl_days
+      if (typeof days !== 'number' || days < 1 || days > 30) {
+        throw invalid('schema', `${at}: a temp bucket declares default_ttl_days 1..30`)
+      }
+    }
+    if (bucket.lifecycle !== undefined) {
+      const lifecycle = bucket.lifecycle
+      if (!Array.isArray(lifecycle)) throw invalid('schema', `${at}.lifecycle must be an array`)
+      if (lifecycle.length === 0) delete bucket.lifecycle
+      for (const [index, rule] of lifecycle.entries()) {
+        const kind = String(expectObject(rule, `${at}.lifecycle[${index}]`).rule)
+        if (!['expire', 'noncurrent_expire', 'expired_delete_marker'].includes(kind)) {
+          throw invalid('schema', `${at}.lifecycle[${index}].rule is invalid`)
+        }
+        if (policy === 'temp' || (userOwned && kind !== 'noncurrent_expire')) {
+          throw invalid('schema', `${at}: a ${policy} bucket does not accept the ${kind} rule`)
+        }
+      }
+    }
+    needsAppPool ||= policy === 'app_data' || policy === 'temp'
+  }
+  if (needsAppPool && config.storage_quota_mib === undefined) {
+    throw invalid('schema', `${label}.storage_quota_mib is required when app_data or temp buckets are declared`)
+  }
+}
+
+export function validateServiceConfigTips(
+  value: unknown,
+  label: string,
+): Record<string, unknown> {
+  const config = expectObject(value, label)
+  for (
+    const field of [
+      'service_endpoints',
+      'data_mount_points',
+      'local_cache_mount_points',
+      'external_mount_points',
+      'rdb_instances',
+      'bash_envs',
+      'runtime_caps',
+    ]
+  ) {
+    if (config[field] !== undefined) expectObject(config[field], `${label}.${field}`)
+  }
+  for (
+    const [name, raw] of Object.entries(
+      expectObject(config.service_endpoints ?? {}, `${label}.service_endpoints`),
+    )
+  ) {
+    const endpoint = expectObject(raw, `${label}.service_endpoints.${name}`)
+    assertKnownFields(
+      endpoint,
+      ['protocol', 'inner_port', 'required', 'description', 'expose'],
+      `${label}.service_endpoints.${name}`,
+    )
+    if (!['http', 'https', 'tcp', 'udp'].includes(String(endpoint.protocol))) {
+      throw invalid('schema', `${label}.service_endpoints.${name}.protocol is invalid`)
+    }
+    expectUint(endpoint.inner_port, `${label}.service_endpoints.${name}.inner_port`, 0xffff)
+    optionalBoolean(endpoint.required, `${label}.service_endpoints.${name}.required`)
+    validateStringMap(
+      endpoint.description ?? {},
+      `${label}.service_endpoints.${name}.description`,
+    )
+    if (endpoint.expose !== undefined && endpoint.expose !== null) {
+      const expose = expectObject(endpoint.expose, `${label}.service_endpoints.${name}.expose`)
+      assertKnownFields(
+        expose,
+        ['route', 'scope', 'allow_guest'],
+        `${label}.service_endpoints.${name}.expose`,
+      )
+      const route = expectObject(expose.route, `${label}.service_endpoints.${name}.expose.route`)
+      if (route.type === 'web') {
+        assertKnownFields(route, ['type'], `${label}.service_endpoints.${name}.expose.route`)
+      } else if (route.type === 'port') {
+        assertKnownFields(
+          route,
+          ['type', 'preferred_port'],
+          `${label}.service_endpoints.${name}.expose.route`,
+        )
+        if (route.preferred_port !== undefined) {
+          expectUint(
+            route.preferred_port,
+            `${label}.service_endpoints.${name}.expose.route.preferred_port`,
+            0xffff,
+          )
+        }
+      } else {
+        throw invalid('schema', `${label}.service_endpoints.${name}.expose.route.type is invalid`)
+      }
+      optionalString(expose.scope, `${label}.service_endpoints.${name}.expose.scope`)
+      optionalBoolean(
+        expose.allow_guest,
+        `${label}.service_endpoints.${name}.expose.allow_guest`,
+      )
+    }
+  }
+  for (
+    const field of [
+      'data_mount_points',
+      'local_cache_mount_points',
+      'external_mount_points',
+    ]
+  ) {
+    for (
+      const [name, raw] of Object.entries(expectObject(config[field] ?? {}, `${label}.${field}`))
+    ) {
+      if (raw === null) continue
+      const mount = expectObject(raw, `${label}.${field}.${name}`)
+      assertKnownFields(
+        mount,
+        ['mount_point_name', 'access', 'reason'],
+        `${label}.${field}.${name}`,
+      )
+      expectNonEmptyString(mount.mount_point_name, `${label}.${field}.${name}.mount_point_name`)
+      expectNonEmptyString(mount.access, `${label}.${field}.${name}.access`)
+      validateStringMap(mount.reason, `${label}.${field}.${name}.reason`)
+    }
+  }
+  for (
+    const [name, raw] of Object.entries(
+      expectObject(config.rdb_instances ?? {}, `${label}.rdb_instances`),
+    )
+  ) {
+    const database = expectObject(raw, `${label}.rdb_instances.${name}`)
+    assertKnownFields(
+      database,
+      ['backend', 'version', 'schema', 'connection', 'partitions'],
+      `${label}.rdb_instances.${name}`,
+    )
+    const partitions = database.partitions
+    if (
+      partitions !== undefined &&
+      (!Array.isArray(partitions) || partitions.some((item) => !['user_data', 'local', 'cache', 'storage'].includes(item as string)))
+    ) {
+      throw invalid('schema', `${label}.rdb_instances.${name}.partitions must list user_data, local, cache or storage`)
+    }
+    if (!['sqlite', 'postgres'].includes(String(database.backend))) {
+      throw invalid('schema', `${label}.rdb_instances.${name}.backend is invalid`)
+    }
+    if (database.version !== undefined) {
+      expectUint(
+        database.version,
+        `${label}.rdb_instances.${name}.version`,
+        Number.MAX_SAFE_INTEGER,
+      )
+    }
+    const schemas = validateStringMap(
+      database.schema ?? {},
+      `${label}.rdb_instances.${name}.schema`,
+    )
+    for (const backend of Object.keys(schemas)) {
+      if (!['sqlite', 'postgres'].includes(backend)) {
+        throw invalid('schema', `${label}.rdb_instances.${name}.schema.${backend} is invalid`)
+      }
+    }
+    optionalString(database.connection, `${label}.rdb_instances.${name}.connection`)
+  }
+  validateBuckets(config, label)
+  if (config.instance_volume !== undefined) {
+    const volume = expectObject(config.instance_volume, `${label}.instance_volume`)
+    assertKnownFields(
+      volume,
+      ['mode', 'quota_mib', 'ephemeral_contents'],
+      `${label}.instance_volume`,
+    )
+    if (
+      volume.mode !== undefined &&
+      !['required', 'optional', 'disabled'].includes(String(volume.mode))
+    ) {
+      throw invalid('schema', `${label}.instance_volume.mode is invalid`)
+    }
+    if (volume.quota_mib !== undefined) {
+      expectUint(volume.quota_mib, `${label}.instance_volume.quota_mib`, Number.MAX_SAFE_INTEGER)
+    }
+    if (
+      volume.ephemeral_contents !== undefined &&
+      (!Array.isArray(volume.ephemeral_contents) ||
+        volume.ephemeral_contents.some((item) => typeof item !== 'string'))
+    ) {
+      throw invalid('schema', `${label}.instance_volume.ephemeral_contents must be a string array`)
+    }
+  }
+  for (
+    const [name, raw] of Object.entries(expectObject(config.bash_envs ?? {}, `${label}.bash_envs`))
+  ) {
+    const environment = expectObject(raw, `${label}.bash_envs.${name}`)
+    assertKnownFields(environment, ['required', 'description'], `${label}.bash_envs.${name}`)
+    if (typeof environment.required !== 'boolean') {
+      throw invalid('schema', `${label}.bash_envs.${name}.required must be boolean`)
+    }
+    validateStringMap(environment.description ?? {}, `${label}.bash_envs.${name}.description`)
+  }
+  validateStringMap(config.runtime_caps ?? {}, `${label}.runtime_caps`)
+  optionalString(config.container_param, `${label}.container_param`)
+  optionalString(config.start_param, `${label}.start_param`)
+  return config
+}
+
+export function appDocObjectId(value: Record<string, unknown>): string {
+  return ndn.buildNamedObjectByJson('appdoc', value)[0].toString()
+}
+
+export function parsePackageMeta(value: Record<string, unknown>): PackageMetaFile {
+  try {
+    rejectUnknown(
+      value,
+      ['@schema', 'app_doc_id', 'package_objects', 'content_index'],
+      PACKAGE_META_ENTRY,
+    )
+  } catch (error) {
+    if (isUsageError(error)) throw invalid('package-meta', error.message)
+    throw error
+  }
+  if (value['@schema'] !== PACKAGE_META_SCHEMA) {
+    throw invalid('package-meta', `unsupported PACKAGE_META.json schema: ${value['@schema']}`)
+  }
+  const appDocId = expectNonEmptyString(value.app_doc_id, 'PACKAGE_META.json.app_doc_id')
+  if (!OBJECT_ID.test(appDocId) || !appDocId.startsWith('appdoc:')) {
+    throw invalid('package-meta', 'PACKAGE_META.json.app_doc_id is invalid')
+  }
+  const packageObjects = expectObject(value.package_objects, 'PACKAGE_META.json.package_objects')
+  const contentIndex = expectObject(value.content_index, 'PACKAGE_META.json.content_index')
+  return {
+    '@schema': PACKAGE_META_SCHEMA,
+    app_doc_id: appDocId,
+    package_objects: packageObjects as Record<string, Record<string, unknown>>,
+    content_index: contentIndex as Record<string, ContentIndexEntry>,
+  }
+}
+
+
+export function validateAppPresentation(value: unknown, label: string): Record<string, unknown> {
+  const presentation = expectObject(value, label)
+  rejectUnknown(presentation, ['title', 'summary', 'description', 'icons', 'links', 'license'], label)
+  for (const field of ['title', 'summary', 'description', 'icons', 'links']) {
+    const values = expectObject(presentation[field], `${label}.${field}`)
+    for (const [key, item] of Object.entries(values)) {
+      if (typeof item !== 'string') {
+        throw invalid('appdoc', `${label}.${field}.${key} must be a string`)
+      }
+      if (field === 'icons') {
+        try {
+          ndn.ObjId.fromString(item)
+        } catch {
+          throw invalid('appdoc', `${label}.${field}.${key} must be an ObjectId`)
+        }
+      }
+    }
+  }
+  if (typeof presentation.license !== 'string') {
+    throw invalid('appdoc', `${label}.license must be a string`)
+  }
+  return presentation
+}
+
+export function validateAppDocShape(appDoc: Record<string, unknown>): void {
+  if (appDoc.presentation !== undefined && appDoc.presentation !== null) {
+    validateAppPresentation(appDoc.presentation, 'APPDOC.presentation')
+  }
+  rejectUnknown(
+    appDoc,
+    [
+      'schema_version',
+      'doc_type',
+      'did',
+      'name',
+      'copyright',
+      'tags',
+      'categories',
+      'base_on',
+      'directory',
+      'references',
+      'version',
+      'version_tag',
+      'app_type',
+      'owner',
+      'controller',
+      'author',
+      'create_time',
+      'last_update_time',
+      'exp',
+      'pkg_list',
+      'show_name',
+      'presentation',
+      'sdk_version',
+      'req_capbilities',
+      'permissions',
+      'content_handlers',
+      'window',
+      'selector_type',
+      'service_config_tips',
+    ],
+    'APPDOC',
+  )
+  if (appDoc.schema_version !== 1) {
+    throw invalid('appdoc', 'APPDOC.schema_version must be 1')
+  }
+  for (
+    const field of [
+      'did',
+      'version',
+      'app_type',
+      'owner',
+      'controller',
+      'author',
+      'show_name',
+      'selector_type',
+    ]
+  ) {
+    expectNonEmptyString(appDoc[field], `APPDOC.${field}`)
+  }
+  if (appDoc.doc_type !== 'app') throw invalid('appdoc', 'APPDOC.doc_type must be app')
+  if (!['service', 'dapp', 'web', 'agent', 'agent_skills', 'aiws', EXT_TOOLS_APP_TYPE].includes(String(appDoc.app_type))) {
+    throw invalid('appdoc', 'APPDOC.app_type is invalid')
+  }
+  if (appDoc.name !== undefined) expectNonEmptyString(appDoc.name, 'APPDOC.name')
+  optionalString(appDoc.copyright, 'APPDOC.copyright')
+  for (const field of ['tags', 'categories']) {
+    const values = appDoc[field]
+    if (
+      values !== undefined &&
+      (!Array.isArray(values) || values.length === 0 ||
+        values.some((value) => typeof value !== 'string'))
+    ) {
+      throw invalid('appdoc', `APPDOC.${field} must be a non-empty string array when present`)
+    }
+  }
+  if (appDoc.base_on !== undefined) {
+    const baseOn = expectNonEmptyString(appDoc.base_on, 'APPDOC.base_on')
+    try {
+      ndn.ObjId.fromString(baseOn)
+    } catch {
+      throw invalid('appdoc', 'APPDOC.base_on must be an ObjectId')
+    }
+  }
+  for (const field of ['directory', 'references']) {
+    if (appDoc[field] === undefined) continue
+    const entries = expectObject(appDoc[field], `APPDOC.${field}`)
+    if (Object.keys(entries).length === 0) {
+      throw invalid('appdoc', `APPDOC.${field} must not be empty when present`)
+    }
+    for (const [key, value] of Object.entries(entries)) {
+      expectObject(value, `APPDOC.${field}.${key}`)
+    }
+  }
+  const createTime = expectSafeInteger(appDoc.create_time, 'APPDOC.create_time')
+  if (expectSafeInteger(appDoc.last_update_time, 'APPDOC.last_update_time') < createTime) {
+    throw invalid('appdoc', 'APPDOC.last_update_time is earlier than create_time')
+  }
+  const exp = expectSafeInteger(appDoc.exp, 'APPDOC.exp')
+  if (exp === 0) throw invalid('appdoc', 'APPDOC.exp must be greater than zero')
+  if (exp < createTime) throw invalid('appdoc', 'APPDOC.exp is earlier than create_time')
+  appIdFromDid(String(appDoc.did))
+  parseDid(String(appDoc.owner), 'owner')
+  parseDid(String(appDoc.controller), 'controller')
+  parseDid(String(appDoc.author), 'author')
+  if (appDoc.permissions !== undefined && !Array.isArray(appDoc.permissions)) {
+    throw invalid('appdoc', 'APPDOC.permissions must be an array')
+  }
+  validatePermissions(appDoc.permissions ?? [], 'APPDOC.permissions')
+  if (appDoc.content_handlers !== undefined && !Array.isArray(appDoc.content_handlers)) {
+    throw invalid('appdoc', 'APPDOC.content_handlers must be an array')
+  }
+  if (appDoc.window !== undefined) validateAppWindow(appDoc.window, 'APPDOC.window')
+  validateServiceConfigTips(appDoc.service_config_tips, 'APPDOC.service_config_tips')
+  const pkgList = expectObject(appDoc.pkg_list, 'APPDOC.pkg_list')
+  if (Object.keys(pkgList).length === 0) {
+    throw invalid('appdoc', 'APPDOC.pkg_list must not be empty')
+  }
+  if (appDoc.app_type === 'agent_skills') {
+    expectNonEmptyString(appDoc.name, 'APPDOC.name')
+    if (Object.keys(pkgList).join() !== 'agent_skills') {
+      throw invalid('appdoc', 'an agent_skills App must contain only the agent_skills sub package')
+    }
+  }
+  // AI Workspace controls (buckyos aiworkspace README “Extension controls”): one bundle, nothing to run
+  if (appDoc.app_type === 'aiws' && Object.keys(pkgList).join() !== AIWS_SUB_PACKAGE) {
+    throw invalid('appdoc', 'an aiws package must contain only the aiws sub package')
+  }
+  // Extension tools: one payload per platform, nothing to run
+  if (appDoc.app_type === EXT_TOOLS_APP_TYPE) {
+    expectNonEmptyString(appDoc.name, 'APPDOC.name')
+    const unknown = Object.keys(pkgList).find((key) => !extToolsPlatformOfKey(key))
+    if (unknown) throw invalid('appdoc', `an ext_tools package must contain only ext_tools_<os>_<arch> sub packages, not ${unknown}`)
+  } else {
+    const stray = Object.keys(pkgList).find((key) => extToolsPlatformOfKey(key))
+    if (stray) throw invalid('appdoc', `${stray} belongs to an ext_tools package`)
+  }
+  deriveNamespaceForPackage(appDoc)
+}
+
+export function deriveNamespaceForPackage(appDoc: Record<string, unknown>): string {
+  try {
+    return deriveAppNamespace(String(appDoc.did))
+  } catch (error) {
+    if (isUsageError(error)) throw invalid('namespace', error.message)
+    throw error
+  }
+}
+
+
+export function parsePackageId(value: string, key: string): { name: string; version: string } {
+  const parts = value.split('#')
+  if (parts.length !== 2 || !parts[0] || !parts[1] || parts[1].startsWith('$')) {
+    throw invalid('namespace', `subpackage ${key} must use an exact-version pkg_id`)
+  }
+  return { name: parts[0], version: parts[1] }
+}
+
+export function packageUniqueName(packageName: string, key: string): string {
+  const parts = packageName.split('.')
+  const environments = new Set([
+    'all',
+    'nightly-linux-amd64',
+    'nightly-linux-aarch64',
+    'nightly-windows-amd64',
+    'nightly-windows-aarch64',
+    'nightly-apple-amd64',
+    'nightly-apple-aarch64',
+  ])
+  const unique = parts.length > 1 && environments.has(parts[0])
+    ? parts.slice(1).join('.')
+    : parts.join('.')
+  if (!unique || unique.split('.').some((label) => !/^[a-z0-9][a-z0-9_-]*$/.test(label))) {
+    throw invalid('namespace', `subpackage ${key} has an invalid package name`)
+  }
+  return unique
+}
+
+
+export function parseJsonObject(bytes: Uint8Array, label: string): Record<string, unknown> {
+  return expectObject(parseJsonValue(bytes, label), label)
+}
+
+export function parseJsonValue(bytes: Uint8Array, label: string): unknown {
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  } catch (error) {
+    if (isPikgError(error)) throw error
+    throw invalid('metadata', `${label} is not valid JSON`)
+  }
+}
+
+function parseDid(value: string, label: string): { method: string; id: string } {
+  const match = /^did:([a-z0-9]+):(.+)$/.exec(value)
+  if (!match) throw usage('INVALID_DID', `${label} must be a DID`)
+  return { method: match[1], id: match[2] }
+}
+
+export function parseSha256(value: string, label: string): string {
+  const match = SHA256_DIGEST.exec(value)
+  if (!match) throw invalid('digest', `${label} must be sha256:<64 lowercase hex>`)
+  return match[1].toLowerCase()
+}
+
+export function canonicalSelectorForPackage(
+  value: unknown,
+  label: string,
+): Record<string, string> | undefined {
+  try {
+    return canonicalSelector(value, label)
+  } catch (error) {
+    if (isUsageError(error)) throw invalid('appdoc', error.message)
+    throw error
+  }
+}
+
+export function assertSelectorForPackage(key: string, selector: Record<string, string> | undefined): void {
+  try {
+    assertSelectorCompatible(key, selector, `APPDOC.pkg_list.${key}.selector`)
+  } catch (error) {
+    if (isUsageError(error)) throw invalid('appdoc', error.message)
+    throw error
+  }
+}
+
+export function validateSubpackageNameForPackage(name: string): void {
+  try {
+    validateSubpackageName(name)
+  } catch (error) {
+    if (isUsageError(error)) throw invalid('appdoc', error.message)
+    throw error
+  }
+}
+
+export function expectObject(value: unknown, label: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw invalid('schema', `${label} must be an object`)
+  }
+  return value as Record<string, unknown>
+}
+
+export function expectNonEmptyString(value: unknown, label: string): string {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw invalid('schema', `${label} must be a string`)
+  }
+  return value
+}
+
+export function optionalNonEmptyString(value: unknown, label: string): string | undefined {
+  return value === undefined ? undefined : expectNonEmptyString(value, label)
+}
+
+export function expectSafeInteger(value: unknown, label: string): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw invalid('schema', `${label} must be a non-negative safe integer`)
+  }
+  return value
+}
+
+function expectUint(value: unknown, label: string, maximum: number): number {
+  const result = expectSafeInteger(value, label)
+  if (result > maximum) throw invalid('schema', `${label} is too large`)
+  return result
+}
+
+function optionalBoolean(value: unknown, label: string): void {
+  if (value !== undefined && typeof value !== 'boolean') {
+    throw invalid('schema', `${label} must be boolean`)
+  }
+}
+
+function optionalString(value: unknown, label: string): void {
+  if (value !== undefined && typeof value !== 'string') {
+    throw invalid('schema', `${label} must be a string`)
+  }
+}
+
+function validateStringMap(value: unknown, label: string): Record<string, unknown> {
+  const result = expectObject(value, label)
+  if (Object.values(result).some((item) => typeof item !== 'string')) {
+    throw invalid('schema', `${label} values must be strings`)
+  }
+  return result
+}
+
+function assertKnownFields(
+  value: Record<string, unknown>,
+  allowed: string[],
+  label: string,
+): void {
+  const accepted = new Set(allowed)
+  const unknown = Object.keys(value).find((key) => !accepted.has(key))
+  if (unknown) throw invalid('schema', `${label}.${unknown} is not allowed`)
+}
+
+export function rejectUnknown(
+  value: Record<string, unknown>,
+  allowed: string[],
+  label: string,
+): void {
+  const accepted = new Set(allowed)
+  const unknown = Object.keys(value).filter((key) => !accepted.has(key))
+  if (unknown.length) {
+    throw usage('SCHEMA_VALIDATION_FAILED', `${label}.${unknown[0]} is not allowed`)
+  }
+}
+
+
+export function stableJsonDigest(value: unknown): string {
+  return sha256Hex(new TextEncoder().encode(ndn.toCanonicalJsonString(value)))
+}
+
+export function invalid(stage: string, message: string, entry?: string): PikgError {
+  return invalidAt(stage, message, entry === undefined ? undefined : entry.split('/').pop())
+}
+
+export function isUsageError(error: unknown): error is PikgError {
+  return isPikgError(error) && error.code !== 'INVALID_PACKAGE'
+}
+
+const APP_WINDOW_CHOICES: Record<string, readonly string[]> = {
+  instance: ['single', 'multi'],
+  default_mode: ['windowed', 'maximized'],
+  mobile_header: ['immersive', 'standard'],
+}
+const APP_WINDOW_SIZES = ['width', 'height', 'min_width', 'min_height']
+const APP_WINDOW_FLAGS = ['resizable', 'allow_minimize', 'allow_maximize']
+const APP_WINDOW_MAX_SIZE = 16384
+
+/** A field left out is the default and stays out: the declaration is part of the AppDoc ObjectId. */
+export function validateAppWindow(value: unknown, label: string): Record<string, unknown> {
+  const window = expectObject(value, label)
+  assertKnownFields(window, [...Object.keys(APP_WINDOW_CHOICES), ...APP_WINDOW_SIZES, ...APP_WINDOW_FLAGS], label)
+  for (const [key, choices] of Object.entries(APP_WINDOW_CHOICES)) {
+    if (window[key] !== undefined && !choices.includes(window[key] as string)) {
+      throw invalid('appdoc', `${label}.${key} must be one of ${choices.join(', ')}`)
+    }
+  }
+  for (const key of APP_WINDOW_SIZES) {
+    const size = window[key]
+    if (size !== undefined && (!Number.isSafeInteger(size) || Number(size) < 1 || Number(size) > APP_WINDOW_MAX_SIZE)) {
+      throw invalid('appdoc', `${label}.${key} must be 1..=${APP_WINDOW_MAX_SIZE}`)
+    }
+  }
+  for (const [min, size] of [['min_width', 'width'], ['min_height', 'height']]) {
+    if (window[min] !== undefined && window[size] !== undefined && Number(window[min]) > Number(window[size])) {
+      throw invalid('appdoc', `${label}.${min} is larger than ${label}.${size}`)
+    }
+  }
+  for (const key of APP_WINDOW_FLAGS) {
+    if (window[key] !== undefined && typeof window[key] !== 'boolean') throw invalid('appdoc', `${label}.${key} must be a boolean`)
+  }
+  return window
+}
+
+export function validateContentHandlers(value: unknown, permissions: unknown[]): unknown[] {
+  if (!Array.isArray(value)) throw invalid('appdoc', 'content_handlers must be an array')
+  const ids = new Set<string>()
+  for (const raw of value) {
+    const h = expectObject(raw, 'content handler')
+    const id = expectNonEmptyString(h.handler_id, 'handler_id')
+    if (!/^[a-zA-Z0-9_-]+$/.test(id) || ids.has(id)) throw invalid('appdoc', 'invalid or duplicate handler_id')
+    ids.add(id)
+    if (!Number.isSafeInteger(h.version) || Number(h.version) < 1) throw invalid('appdoc', 'invalid handler version')
+    if (!Array.isArray(h.selectors) || !h.selectors.length) throw invalid('appdoc', 'missing selectors')
+    for (const rawSelector of h.selectors) {
+      const s = expectObject(rawSelector, 'selector')
+      if (!['mime', 'objType', 'schema', 'ext'].some(k => k in s)) throw invalid('appdoc', 'empty selector')
+      for (const key of ['mime', 'objType', 'schema']) {
+        const v = s[key]
+        if (v !== undefined && !(typeof v === 'string' && v.length) && !(Array.isArray(v) && v.length && v.every(i => typeof i === 'string' && i.length))) throw invalid('appdoc', 'invalid selector field')
+      }
+      if (s.maxSize !== undefined && (!Number.isSafeInteger(s.maxSize) || Number(s.maxSize) < 0)) throw invalid('appdoc', 'invalid maxSize')
+    }
+    const intents = expectObject(h.intents, 'intents')
+    if (Object.keys(intents).length !== 1 || !intents.open) throw invalid('appdoc', 'only open intent is supported')
+    const open = expectObject(intents.open, 'open')
+    const entry = expectObject(open.entry, 'entry')
+    const path = expectNonEmptyString(entry.path, 'entry.path')
+    let decoded: string
+    try { decoded = decodeURIComponent(path) } catch { throw invalid('appdoc', 'invalid entry path') }
+    if (entry.type !== 'web' || !decoded.startsWith('/') || decoded.startsWith('//') || decoded.includes('..') || decoded.includes('\\') || decoded.includes('://') || decoded.includes('#') || /[\r\n]/.test(decoded)) throw invalid('appdoc', 'unsafe Web entry')
+    if (open.priority !== undefined && (!Number.isSafeInteger(open.priority) || Number(open.priority) < 0 || Number(open.priority) > 80)) throw invalid('appdoc', 'priority must be 0..80')
+    if (open.window !== undefined && open.window !== 'new' && open.window !== 'reuse') throw invalid('appdoc', 'invalid window policy')
+    if (open.multiSource !== undefined && typeof open.multiSource !== 'boolean') throw invalid('appdoc', 'invalid multiSource')
+    if (open.modes !== undefined && (!Array.isArray(open.modes) || !open.modes.length || open.modes.some(m => m !== 'view' && m !== 'edit'))) throw invalid('appdoc', 'invalid modes')
+    if (h.permissions !== undefined && (!Array.isArray(h.permissions) || h.permissions.some(scope => !permissions.some(p => p && typeof p === 'object' && (p as Record<string, unknown>).scope_path === scope)))) throw invalid('appdoc', 'handler permissions exceed App permissions')
+  }
+  return value
+}
+

@@ -155,7 +155,7 @@ const HELLO_FILES = [
 ]
 
 function planOf(params: Record<string, unknown>, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  const pkg = (params.package ?? { package: `imported-${params.draft}`, version: '' }) as Record<string, unknown>
+  const pkg = (params.package ?? (params.pikg ? { package: 'hello-skills', version: '0.1.0' } : { package: `imported-${params.draft}`, version: '' })) as Record<string, unknown>
   return {
     package: pkg.package,
     version: pkg.version,
@@ -178,7 +178,18 @@ function installClients(calls: RecordedCall[], planExtra: Record<string, unknown
   })
 }
 
-Deno.test('skill install plans first, then sends the verified agent_skills payload with the plan digest', async () => {
+const STAGED = 'file:staged-hello-skills'
+
+function stagedBy(staged: string[]): SkillModuleDependencies['stage'] {
+  return async (_ctx, path) => {
+    staged.push(path)
+    const bytes = await Deno.readFile(path)
+    const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('')
+    return { content_obj_id: STAGED, pikg_digest: digest }
+  }
+}
+
+Deno.test('skill install checks a PIKG, stages it and hands the Agent a reference, planned first and installed with the plan digest', async () => {
   const root = await Deno.makeTempDir()
   try {
     const { path, info } = await buildPikg(root, 'hello-skills', 'agent-skills', writeHello)
@@ -190,45 +201,61 @@ Deno.test('skill install plans first, then sends the verified agent_skills paylo
     ])
 
     const calls: RecordedCall[] = []
+    const staged: string[] = []
     const clients = installClients(calls)
-    const result = await run('install', { source: path, agent_id: AGENT, runtime_id: 'host' }, clients, true)
+    const result = await run('install', { source: path, agent_id: AGENT, runtime_id: 'host' }, clients, { confirmed: true, dependencies: { stage: stagedBy(staged) } })
+    assertEquals(staged, [path])
     assertEquals(calls.map((call) => call.method), ['skills.install_plan', 'skills.install'])
     assertEquals(calls[0].service, AGENT)
     assertEquals(calls[0].params.runtime_id, 'host')
-    assertEquals(Object.keys(calls[0].params).sort(), ['package', 'runtime_id'], 'planning takes no digest and no replace')
+    assertEquals(Object.keys(calls[0].params).sort(), ['pikg', 'runtime_id', 'source'], 'planning takes no digest and no replace')
+    const reference = { content_obj_id: STAGED, pikg_digest: String(info.pikg_digest).replace(/^sha256:/, '') }
+    assertEquals(calls[0].params.pikg, reference, 'the Agent reads the package itself: no files are sent')
+    assertEquals(calls[0].params.source, { kind: 'cli' })
     const params = calls[1].params
     assertEquals(params.replace, false)
     assertEquals(params.plan_digest, 'sha256:plan')
-    assertEquals(Object.keys(params).sort(), ['package', 'plan_digest', 'replace'], 'the runtime only chooses what the plan checks')
-    assertEquals(JSON.stringify(params.package), JSON.stringify(calls[0].params.package), 'what was planned is what is installed')
-    const pkg = params.package as Record<string, unknown>
-    assertEquals(pkg.package, 'hello-skills')
-    assertEquals(pkg.version, '0.1.0')
-    assertEquals(pkg.pikg_digest, info.pikg_digest)
-    const files = pkg.files as Record<string, { content: string }>
-    assertEquals(Object.keys(files).sort(), HELLO_FILES)
-    assertEquals(files['cmd_skills/hello/SKILL.md'], { content: btoa(HELLO_MANUAL) })
-    assertEquals(result.ignored_files, ['README.md'])
+    assertEquals(Object.keys(params).sort(), ['pikg', 'plan_digest', 'replace', 'source'], 'the runtime only chooses what the plan checks')
+    assertEquals(params.pikg, reference, 'what was planned is what is installed')
     assertEquals(result.pikg_digest, info.pikg_digest)
-    assertEquals(result.package, 'hello-skills')
+    assertEquals(result.content_obj_id, STAGED)
     assertEquals((result.plan as Record<string, unknown>).plan_digest, 'sha256:plan')
     assertEquals(result.source, { kind: 'pikg', path })
 
-    // The same package from a URL: downloaded, then verified like the local file.
+    // The same package from a URL: downloaded, checked and staged like the local file.
     calls.length = 0
     const bytes = await Deno.readFile(path)
     const fromUrl = await run(
       'install',
       { source: 'https://example.com/pkgs/hello-skills-0.1.0.pikg?token=x', agent_id: AGENT },
       clients,
-      { confirmed: true, dependencies: { download: () => Promise.resolve(bytes) } },
+      { confirmed: true, dependencies: { download: () => Promise.resolve(bytes), stage: stagedBy(staged) } },
     )
     assertEquals(calls.map((call) => call.method), ['skills.install_plan', 'skills.install'])
     assertEquals(fromUrl.source, { kind: 'url', url: 'https://example.com/pkgs/hello-skills-0.1.0.pikg' })
     assertEquals(fromUrl.pikg_digest, info.pikg_digest)
     assertEquals('runtime_id' in calls[0].params, false)
 
+    // A blocker of the plan (a version the rule refuses) stops before anything is installed.
     calls.length = 0
+    const blocked = installClients(calls, { blockers: [{ code: 'downgrade', level: 'error', where: 'hello-skills.root.bns.did', note: 'version 0.1.0 is lower than the installed 0.2.0' }] })
+    let refused: unknown
+    try {
+      await run('install', { source: path, agent_id: AGENT }, blocked, { confirmed: true, dependencies: { stage: stagedBy(staged) } })
+    } catch (error) {
+      refused = error
+    }
+    assertEquals((refused as { code: string }).code, 'SKILL_PACKAGE_REFUSED')
+    assertEquals(calls.map((call) => call.method), ['skills.install_plan'])
+
+    // Staging that returns another file is refused.
+    calls.length = 0
+    await assertRejects(
+      () => run('install', { source: path, agent_id: AGENT }, clients, { confirmed: true, dependencies: { stage: () => Promise.resolve({ content_obj_id: STAGED, pikg_digest: '00' }) } }),
+      'PIKG_DIGEST_MISMATCH',
+    )
+    assertEquals(calls.length, 0)
+
     const web = await buildPikg(root, 'web-demo', 'static-web', async (src) => {
       await Deno.writeTextFile(join(src, 'index.html'), 'hi')
     })
@@ -371,6 +398,38 @@ Deno.test('skill remove looks up the kind and requires confirmation', async () =
   const removed = await run('remove', { name: 'hello', agent_id: AGENT }, clients, true)
   assertEquals((removed.removed as Record<string, unknown>).kind, 'goal')
   await assertRejects(() => run('remove', { name: 'missing', agent_id: AGENT }, clients, true), 'RESOURCE_NOT_FOUND')
+})
+
+Deno.test('skill uninstall removes every skill of a package by its AppId', async () => {
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (method, params) => {
+    assertEquals(method, 'skills.remove')
+    assertEquals(params, { app_id: 'hello-skills.root.bns.did' })
+    return { app_id: params.app_id, removed: [{ kind: 'work', name: 'hello' }, { kind: 'plan', name: 'plan_hello' }], restored: ['work:hello'] }
+  })
+  await assertRejects(() => run('uninstall', { app_id: 'hello-skills.root.bns.did', agent_id: AGENT }, clients), 'CONFIRMATION_REQUIRED')
+  assertEquals(calls.length, 0)
+  const result = await run('uninstall', { app_id: 'hello-skills.root.bns.did', agent_id: AGENT }, clients, true)
+  assertEquals((result.removed as unknown[]).length, 2)
+  assertEquals(result.restored, ['work:hello'])
+})
+
+Deno.test('skill self-improve shows and switches the duties; ui-reset goes back to the template', async () => {
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (method, params) => {
+    if (method === 'skills.state') return { self_improve: { tools: false } }
+    if (method === 'skills.self_improve_set') return { self_improve: { tools: false, [String(params.duty)]: params.enabled } }
+    assertEquals(method, 'skills.ui_set')
+    return { names: ['ui_core'], source: 'template', total_bytes: 5 }
+  })
+  assertEquals((await run('self-improve', { agent_id: AGENT }, clients)).duties, { memory: true, manuals: true, tools: false })
+  const switched = await run('self-improve', { agent_id: AGENT, duty: 'manuals', switch: 'off' }, clients)
+  assertEquals(calls.at(-1)?.params, { duty: 'manuals', enabled: false })
+  assertEquals(switched.duties, { memory: true, manuals: false, tools: false })
+  await assertRejects(() => run('self-improve', { agent_id: AGENT, duty: 'manuals' }, clients), 'MISSING_ARGUMENT')
+  const reset = await run('ui-reset', { agent_id: AGENT }, clients)
+  assertEquals(calls.at(-1)?.params, { names: null })
+  assertEquals(reset.source, 'template')
 })
 
 Deno.test('skill list leaves out what is not enabled, selects by scope, and adds usage on request', async () => {
@@ -668,11 +727,14 @@ Deno.test('skill command surface and agent_skills AppDoc shape', async () => {
     status: 'read',
     install: 'write',
     remove: 'destructive',
+    uninstall: 'destructive',
     disable: 'write',
     enable: 'write',
     'ui-list': 'read',
     'ui-add': 'write',
     'ui-remove': 'write',
+    'ui-reset': 'write',
+    'self-improve': 'write',
     import: 'write',
     drafts: 'read',
     'draft-show': 'read',

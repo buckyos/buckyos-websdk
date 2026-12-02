@@ -1,5 +1,5 @@
-import { f as encodeObjSegment } from "./object_url-20e94b67.mjs";
-import "./ndn_types-0fac2499.mjs";
+import { f as encodeObjSegment } from "./object_url-04c39b66.mjs";
+import "./ndn_types-57784535.mjs";
 const TEXT_CODE_EXTENSIONS = [
   "txt",
   "text",
@@ -107,6 +107,7 @@ const MEDIA_TYPE_BY_EXTENSION = {
   ppt: "application/vnd.ms-powerpoint",
   odt: "application/vnd.oasis.opendocument.text",
   zip: "application/zip",
+  pikg: "application/vnd.buckyos.pikg+zip",
   tar: "application/x-tar",
   gz: "application/gzip",
   "7z": "application/x-7z-compressed",

@@ -808,7 +808,7 @@ Deno.test('template export writes one bundle: the template files, the controls i
   const controlDigest = await aiwsContentDigest(Object.entries(skeleton).map(([n, t]) => [n, encoder.encode(t)] as [string, Uint8Array]))
   const snapshot = JSON.stringify({ format: 'aiws-template/1', content_root: 'r', entities: [] })
   const templateFiles: [string, Uint8Array][] = [['templates/team/snapshot.json', encoder.encode(snapshot)], ['templates/team/objects/o1', encoder.encode('{}')]]
-  const item = { id: 'team', title: 'Team board', snapshot: 'templates/team/snapshot.json', digest: await aiwsTemplateDigest(templateFiles, 'team'), requires: { host_api: { declarative: 1 }, controls: ['did:bns:alice#kpi'] }, params: { team_name: { type: 'string', default: 'Team' } }, reset: { tables: ['tasks'] } }
+  const item = { id: 'team', title: 'Team board', snapshot: 'templates/team/snapshot.json', digest: await aiwsTemplateDigest(templateFiles, 'team'), requires: { host_api: { declarative: 1 }, controls: ['did:bns:alice#kpi'] }, params: { team_name: { type: 'string', default: 'Team' } }, reset: { tables: ['tasks'] }, category: 'workspace' }
   const calls: RecordedCall[] = []
   const clients = clientsFor(calls, (method) => {
     if (method === 'ext.export_template') {
@@ -826,7 +826,7 @@ Deno.test('template export writes one bundle: the template files, the controls i
   const result = await run('template', { action: 'export', workspace_id: 'ws_a', surfaces: 'sf_board, sf_kpi', id: 'team', title: 'Team board', description: 'A board', data: 'tasks', param: 'team_name:string:Team,size:number:3,urgent:boolean', reset: 'tasks', out }, clients)
   assertEquals(calls[0].params, {
     workspace_id: 'ws_a', surfaces: ['sf_board', 'sf_kpi'], data: ['tasks'],
-    template: { id: 'team', title: 'Team board', description: 'A board', params: { team_name: { type: 'string', default: 'Team' }, size: { type: 'number', default: 3 }, urgent: { type: 'boolean' } }, reset: { tables: ['tasks'] } },
+    template: { id: 'team', title: 'Team board', description: 'A board', params: { team_name: { type: 'string', default: 'Team' }, size: { type: 'number', default: 3 }, urgent: { type: 'boolean' } }, reset: { tables: ['tasks'] }, category: 'workspace' },
   })
   assertEquals(calls[1].params, { workspace_id: 'ws_a', entity_ids: ['def_kpi'], purpose: 'package' })
   assertEquals((result.template as { id: string }).id, 'team')
@@ -837,7 +837,7 @@ Deno.test('template export writes one bundle: the template files, the controls i
   const bundle = new Map<string, Uint8Array>()
   for (const path of ['aiws-manifest.json', ...Object.keys(skeleton).map((n) => `controls/kpi/${n}`), 'templates/team/snapshot.json', 'templates/team/objects/o1']) bundle.set(path, await Deno.readFile(`${root}/${path}`))
   assertEquals((await verifyBundle(bundle)).diagnostics.filter((d: { severity: string }) => d.severity === 'error'), [])
-  for (const bad of [{ id: 'Team' }, { param: 'size:int' }, { param: 'size:number:many' }]) {
+  for (const bad of [{ id: 'Team' }, { param: 'size:int' }, { param: 'size:number:many' }, { category: 'board' }, { meta: '[1]' }]) {
     await assertRejects(() => run('template', { action: 'export', workspace_id: 'ws_a', surfaces: 's', id: 'team', title: 'T', out, ...bad }, clients))
   }
 })

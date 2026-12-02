@@ -1,6 +1,6 @@
 # App 模块需求
 
-> 当前权威：App CLI 的来源、首次计划、本地/Catalog 升级与 Repo candidate。PIKG 输入 schema 见 [PIKG CLI](pikg.md)，包内格式见 [格式规范](https://github.com/buckyos/buckyos/blob/main/doc/pikg/format.md)。
+> 当前权威：App CLI 的来源、首次计划、本地/Catalog 升级与自己的上架、下架。PIKG 输入 schema 见 [PIKG CLI](pikg.md)，包内格式见 [格式规范](https://github.com/buckyos/buckyos/blob/main/doc/pikg/format.md)，每种类型的落地、版本与卸载规则见 [类型登记表](https://github.com/buckyos/buckyos/blob/main/doc/pikg/types.md)。
 
 > 状态：Frozen（beta 2.2 服务契约已落地）
 > 对应 module：`app`
@@ -23,8 +23,8 @@ App 的稳定用户选择器是 App 名称或 App DID，不要求用户手工输
 本模块只做 App 自身的生命周期管理。App 业务设置由 App API 管理；可用范围、数据库
 binding、Secret 解析和其它资源/权限管理不在本模块。Secret 只以 SecretRef 形式出现。
 
-本模块不构建、重新封装、签名或发布 PIKG。本地构造和分析见 [PIKG 模块](pikg.md)；
-发布职责边界见 § 9。
+本模块不构建、重新封装或签名 PIKG。本地构造、分析和签包（`pikg sign`）见 [PIKG 模块](pikg.md)；
+上架和发布的职责边界见 § 9。
 
 ## 2. 资源模型
 
@@ -55,11 +55,15 @@ binding、Secret 解析和其它资源/权限管理不在本模块。Secret 只�
 | `app list` | read | sync | 列出当前调用方可见的已安装 App |
 | `app get <app-name>` | read | sync | 获取安装与运行摘要，包含 AppDoc Object ID 和 PIKG 来源摘要 |
 | `app install <source> [--plan <path>]` | write | task/either | 未安装 App 必须给出计划；已安装 App 禁止给出计划并按默认升级计划处理 |
-| `app upgrade [app-name]` | write | task/either | 无参时检查全部已安装 App 的 Catalog 更新；带名称时只检查一个 App |
+| `app upgrade [app-name]` | write | task/either | 无参时检查全部已安装 App 的 Catalog 更新；带名称时只检查一个 App。新版本多了必需权限时加 `--grant-new-permissions`（`install` 同） |
 | `app uninstall <app-name>` | destructive | task | 必须指定 `--data <retain-or-delete>` |
 | `app cancel <task-id> [--force]` | write | sync | 取消安装或升级任务并释放 mutation；force 允许延后 staging 清理，仍保留部署提交边界 |
 | `app start <app-name>` | write | task | 进入期望运行态 |
-| `app publish <local-dir> --app-doc <file>` | write | sync | 把 Control Panel 节点上的目录按 AppDoc 模板写入 Zone Repo/NamedStore 并暂存 PIKG；仅是 candidate，见 § 9 |
+| `app publish <pikg>` | write | sync | 把自己的包上架到本 Zone 的 Repo：先进 staging，再存进 Repo，见 § 9 |
+| `app published [--all]` | read | sync | 列出自己上架的包；`--all` 列出本 Zone Repo 里所有人上架的包 |
+| `app unpublish <content-id-or-app_id@version>` | write | sync | 下架一个上架的包（按内容 ID，或 `app_id@version`）；已经装上的不受影响 |
+| `app rollback <app-name> [--dry-run] [--no-wait]` | write | task | 回到上一个版本（`apps.rollback`，先出计划再确认），业务数据不回退 |
+| `app reconfigure <app-name> --input '{"install_params":…}'` | write | task | 同一个 AppDoc、新的安装参数（`apps.reconfigure`，先出计划再确认） |
 | `app stop <app-name>` | write | task/either | 进入期望停止态 |
 | `app restart <app-name>` | write | task | 默认 recreate；当前 `--strategy rolling` 返回稳定 unsupported 错误 |
 | `app status [app-name]` | read | sync | 聚合 desired、task、scheduled、runtime、目标版本、实际版本和 readiness |
@@ -307,12 +311,14 @@ buckyos task wait <task-id>
 跟踪的 `task_id`。发起操作的用户必须能够读取并继续其任务；确认、重试、取消和等待使用
 同一任务身份与权限边界。
 
-安装或升级任务只有在目标 `DeploymentIdentity {app_instance_id, task_id,
-app_doc_object_id, spec_generation, pikg_digest}` 已进入 scheduled，且约定实例数全部提供新鲜、
-健康、epoch/session 匹配的 runtime evidence 时才能成功。Static Web 还要求目标内容已物化且
-cyfs-gateway ack 对应 config generation。旧版本 Started、目录或路由不能满足条件。当前升级
-切换是 in-place/recreate，可能有停机窗口；Activate 失败恢复 previous spec 后还必须等待
-previous deployment 重新就绪，且结果不能把 rolled back 写成目标升级成功。
+安装或升级任务在 Scheduler 发布了目标 `DeploymentIdentity {app_instance_id, task_id,
+app_doc_object_id, spec_generation, pikg_digest}` 的配置时完成，不等实例起来。“完成”只表示
+配置已发布：节点上部署和运行的情况在 `app status`（control-panel `apps.status` 的
+`deployment { config_published, deployed, healthy, nodes }`）里看，新版本起不来时如实显示在那里，
+旧版本的 Started、目录或路由不能当成新版本的状态。当前升级切换是 in-place/recreate，可能有停机窗口。
+
+升级不自动回滚。升级完成后保留上一个版本的包；`app rollback`（control-panel `apps.rollback`）显式
+回到上一个版本，这是唯一允许的降级，业务数据不回退。
 
 ## 7. 配置与安全
 
@@ -334,34 +340,27 @@ previous deployment 重新就绪，且结果不能把 rolled back 写成目标�
 - 对客户端 PIKG 字节提供 digest 绑定的 staging 边界；
 - 返回用户可读、机器可解析的计划、任务、验证、调度和运行状态；
 - 让发起者能够确认、跟踪、重试和取消自己的任务；
-- 以目标版本运行证据作为安装/升级成功条件，并在失败时提供明确回滚结果；
+- 分开报告“配置已发布”“已部署”“运行正常”，并提供显式回到上一个版本；
 - 为 install/update/uninstall/start/stop/restart 和 Catalog batch upgrade 提供可恢复、可继续
   跟踪的 TaskMgr 2.0 语义；retry 新建带 `retry_of` 的 task，不复活 Terminal task。
 
 CLI 可以组合这些能力完成同一条用户命令，但不能自行比较并决定权威版本、构造运行 spec、
 绕过验证、直接修改系统真相源或把内部 Task 数据格式当作稳定接口。
 
-## 9. 发布职责边界
+## 9. 上架与发布职责边界
 
-`app publish <local-dir> --app-doc <file> [--app-type dapp|web|agent|ext_tools]` 只是 Control Panel
-`app.publish` 的客户端：`<local-dir>` 是 Control Panel 节点上的绝对路径（CLI 不上传），AppDoc
-模板文件由 CLI 本地读取。服务端打包 subpackage、把 PackageMeta 与 AppDoc 写入 NamedStore，
-暂存并自校验 PIKG，再把 PIKG 文件 `repo.store` 进 Repo（`repo_content_id`，名字 `<AppId>.pikg`，
-同一版本不能绑定到另一份内容）。Agent 模板含 `pkg_list.agent_skills` 时，该 subpackage
-取自 `<local-dir>/agent_skills`，`agent` subpackage 不再包含该目录。扩展工具包的 `<local-dir>` 是
-工程目录（`ext-manifest.json` + `payload/<platform>/`），模板可用 `pikg build` 生成的 `APPDOC.json`；
-它只进 Repo，`app install` 拒绝，由管理员为 Zone 启用。
+`app publish <pikg>` 把自己做的包上架到本 Zone 的 Repo：CLI 上传 `.pikg`，包先进 staging
+（和安装同一条路，服务端重新校验字节），再由 control-panel `apps.shelf.publish { staging_handle }`
+`repo.store` 进 Repo，来源记为 `local`，记下上架的人。所有类型的包都可以上架。`app published`
+（`apps.shelf.list`）列出自己上架的包：AppId、版本、类型、大小、上架时间、上架人；`app unpublish`
+（`apps.shelf.unpublish`，Repo 的 `unpin`）下架。上架和下架只有 Zone 管理员能做；已经装上的不受
+影响。旧的服务端目录形式（`<local-dir> --app-doc`）已经去掉。
 
-输出如实给出 `publish_status=repo_stored_candidate`、`app_doc_signature=not-signed`、
-`app_did_publication=not-published`：AppDoc 未经 Owner 签名，也没有更新任何 BNS/App DID 记录，
-因此不是权威发布。当前后端没有 Owner 签名 AppDoc 或更新 App DID 的发布路径（Repo 的
-`announce` 只在本地排队）。App 模块管理安装与运行期望状态，不承担 BNS 权威发布。
+上架不是发布：包只在本 Zone 的 Repo 里，别的 Zone 取不到它，也没有更新任何 BNS / App DID 记录
+（Repo 的 `announce` 只在本地排队）。三种权限仍然分开：
 
-后续方向是把三种权限分开设计：
-
-- PIKG 字节的上传与可下载性校验属于 Repo/PIKG Provider 领域，`repo publish <pikg>` 只是
-  候选命名，当前不注册该命令；
-- 对 PIKG 内嵌 AppDoc 的 Owner 签名属于 Publisher/signing 领域，其授权不能从 Repo 上传权
+- PIKG 字节对别的 Zone 的托管和可下载性属于 Repo/PIKG Provider 领域，当前没有命令；
+- 对 PIKG 内嵌 AppDoc 的签名是 `pikg sign`（写 `APPDOC.jwt`），它的授权不能从 Repo 上传权
   或 BNS 发布权推导；
 - BNS revision 更新和发布后回读属于 BNS 领域，必须使用独立设计的 BNS 命令和授权，
   不能从“能签名 AppDoc”或“能上传 PIKG”推导“能更新 BNS”。
@@ -383,12 +382,12 @@ CLI 可以组合这些能力完成同一条用户命令，但不能自行比较�
   输入 `app_id@user`，但遇到多目标时不会猜测。
 - 客户端 path 和 URL 不会被当作服务端 path；`fetch`、计划、staging 和最终事务使用一致的
   AppDoc Object ID / `pikg_digest`。
-- 无签名 PIKG 在没有 local developer authority 时被拒绝，带签名但非 BNS 当前版本的 PIKG
-  也不会被当作公开可安装版本。
+- 安装策略由安全等级决定，不由调用者选：只有可信签名走 `NORMAL`，其余走 local developer
+  路径；带签名但非 BNS 当前版本的 PIKG 也不会被当作公开可安装版本。
 - `install` / `upgrade` / `uninstall` 在同一次命令内完成预检、确认和提交；`--dry-run` 只
   打印最终计划，不创建远程任务。
-- 安装/升级 Task 只有在 scheduled 和 runtime 都证明目标版本就绪后才成功；旧版本状态不能
-  误报为目标版本成功。
+- 安装/升级 Task 在配置发布后完成；`app status` 分开显示配置已发布、已部署、运行正常，旧版本
+  状态不能误报为目标版本的状态。
 - 返回 Task 的命令默认跟踪到完成；`--no-wait` 只返回 `task_id`，发起者可用 `task wait`
   续等，也可按权限确认、重试或取消。
 - 本模块没有独立 `dry-run`/`apply`、availability、db-list/db-resolve、构建、重打包、单独
@@ -398,8 +397,8 @@ CLI 可以组合这些能力完成同一条用户命令，但不能自行比较�
 
 - restart 默认 `recreate`；当前稳定拒绝 `rolling`，所有约定实例必须按目标 deployment
   readiness 收敛。
-- upgrade rollback 是 Installer 一等事务：恢复冻结 previous spec/record 并等待 previous
-  deployment；它不承诺逆转业务数据迁移。
+- 升级不自动回滚；升级后保留上一个版本的包，`apps.rollback` 显式回到上一个版本，是唯一允许的
+  降级，不逆转业务数据迁移。
 - App staging 已冻结不可猜测 handle、principal/Zone/purpose/digest 绑定、TTL、分层限额、
   lease 引用保护、release 与启动 GC；上传字节仍复用 NDN 通道。
 - 当前 Plan schema 是严格 v4，unknown field、旧 schema、source/scope/target/config/fingerprint

@@ -255,6 +255,8 @@ export function buildDistributionPolicy(options: PolicyOptions): DistributionPol
   }
   const subprocesses = parsed.module === 'pikg' && ['init', 'build'].includes(parsed.verb ?? '')
     ? ['docker']
+    : parsed.module === 'pikg' && parsed.verb === 'doctor'
+    ? [path.join(buckyosRoot, 'bin', 'opendan', path.sep === '\\' ? 'opendan.exe' : 'opendan')]
     : parsed.module === 'aiws' && ['run-exec', 'run-program'].includes(parsed.verb ?? '') && options.runtimeExecutable
     ? [options.runtimeExecutable]
     : options.distribution === 'system' && parsed.module === 'obj' && parsed.verb === 'call'

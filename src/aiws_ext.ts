@@ -7,7 +7,7 @@
  * carry.
  * Runs in browsers and Deno (fetch, crypto.subtle); no dependencies.
  */
-import type { AiWorkspaceClient, AiwsMigration, AiwsTemplateItem } from './aiworkspace_client'
+import type { AiWorkspaceClient, AiwsControlMigration, AiwsMigration, AiwsTemplateItem } from './aiworkspace_client'
 import type { NfspClient, WireRef } from './nfsp'
 import { checkBindSteps, type BindingDecl } from './aiws_bind'
 
@@ -28,8 +28,9 @@ export const AIWS_BUILD_STATE_FILE = '.aiws-build.json'
 /** The newest component.json / AIWS manifest version this module reads (older ones stay readable, Q19). Version 2
  * adds `kind: composite` and non-empty `deps`; version 3 `events`, the declarative `button`, composite `events` and
  * Workspace templates; version 4 `actions` and the composite projections; version 5 a composite's declared
- * `on_bind` / `on_init_control` (控件 on_bind TODO), and an HTML control's `"script"` for them. */
-export const AIWS_MANIFEST_VERSION = 5
+ * `on_bind` / `on_init_control` (控件 on_bind TODO), and an HTML control's `"script"` for them; version 6 a template's
+ * `category` and a control's `migrations` in the AIWS manifest (PIKG freeze N2, M13). */
+export const AIWS_MANIFEST_VERSION = 6
 /** The newest HTML Block host API (`window.aiws` v3: `emit`, `createBlock { parent, slot }`, `context.interactive`; v4:
  * `onConfig`, `serverNow`, `userState`, `mediaUrl`; v5: `aiws.on('bind')` / `aiws.on('init_control')` run without a page
  * before placing; v6: `aiws.query(sql, params?)` runs one SQL SELECT over the logical tables, answered as `doc.query
@@ -62,7 +63,7 @@ export interface AiwsDiagnostic {
   dependents?: { ident: string; def_entity_id: string }[]
 }
 export interface AiwsBuildState { workspace_id: string; def_entity_id: string; def_rev: number; dir_rev: number; ident?: string; at?: string }
-export interface AiwsManifestControl { ident: string; name: string; kind: string; version: number; digest: string; dir: string; title?: string; description?: string; catalog?: Record<string, unknown>; deps?: string[] }
+export interface AiwsManifestControl { ident: string; name: string; kind: string; version: number; digest: string; dir: string; title?: string; description?: string; catalog?: Record<string, unknown>; deps?: string[]; migrations?: AiwsControlMigration[] }
 export interface AiwsManifest { manifest_version: number; purpose: 'aiws'; host_api?: Record<string, number>; controls: AiwsManifestControl[]; workspace_templates: AiwsTemplateItem[] }
 export interface AiwsBundle { manifest: AiwsManifest; files: Map<string, Uint8Array> }
 
@@ -698,7 +699,8 @@ export async function aiwsTemplateDigest(files: Iterable<[string, Uint8Array]>, 
 function templateProblems(t: unknown, controls: Set<string>): string[] {
   if (!isRecord(t)) return ['a template is an object { id, title, snapshot, digest, requires, description?, params?, reset?, meta? }']
   const out: string[] = []
-  for (const k of Object.keys(t)) if (!['id', 'title', 'description', 'snapshot', 'digest', 'requires', 'params', 'reset', 'meta'].includes(k)) out.push(`unknown key ${k}`)
+  for (const k of Object.keys(t)) if (!['id', 'title', 'description', 'snapshot', 'digest', 'requires', 'params', 'reset', 'meta', 'category'].includes(k)) out.push(`unknown key ${k}`)
+  if (t.category !== undefined && !['workspace', 'canvas', 'paper'].includes(t.category as string)) out.push('category: workspace, canvas or paper')
   if (t.meta !== undefined && (!isRecord(t.meta) || encoder.encode(JSON.stringify(t.meta)).length > AIWS_TEMPLATE_META_BYTES)) out.push(`meta: a JSON object of at most ${AIWS_TEMPLATE_META_BYTES} bytes (its JSON text)`)
   if (typeof t.id !== 'string' || !TEMPLATE_ID.test(t.id)) out.push('id: [a-z0-9][a-z0-9-]{0,63}')
   else if (t.snapshot !== `${templateDir(t.id)}snapshot.json`) out.push(`snapshot must be ${templateDir(t.id)}snapshot.json`)
@@ -791,6 +793,7 @@ export async function verifyBundle(files: Map<string, Uint8Array>): Promise<{ ma
   for (const [i, t] of templates.entries()) {
     const label = isRecord(t) && typeof t.id === 'string' ? `template ${t.id}` : `workspace_templates[${i}]`
     for (const p of templateProblems(t, idents)) diagnostics.push({ file: AIWS_MANIFEST_FILE, severity: 'error', message: `${label}: ${p}` })
+    if (isRecord(t) && (t.category === undefined) !== (manifest.manifest_version < 6)) diagnostics.push({ file: AIWS_MANIFEST_FILE, severity: 'error', message: `${label}: category (workspace, canvas or paper) is required from manifest_version 6 and unknown before it` })
     if (!isRecord(t) || typeof t.id !== 'string' || !TEMPLATE_ID.test(t.id)) continue
     const dir = templateDir(t.id)
     if (dirs.has(dir)) { diagnostics.push({ file: AIWS_MANIFEST_FILE, severity: 'error', message: `${label} is listed twice` }); continue }

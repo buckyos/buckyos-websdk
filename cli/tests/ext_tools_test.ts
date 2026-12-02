@@ -30,8 +30,8 @@ function context(calls: RecordedCall[], verb: string) {
 }
 
 Deno.test('ext-tools: the verbs are registered with the access they need', () => {
-  assertEquals(registry().commands().map((command) => command.verb), ['disable', 'download', 'enable', 'import', 'list', 'status'])
-  for (const verb of ['list', 'status']) assertEquals(registry().get('ext-tools', verb).access, { mode: 'fixed', level: 'read' })
+  assertEquals(registry().commands().map((command) => command.verb), ['disable', 'download', 'enable', 'import', 'list', 'skills', 'status'])
+  for (const verb of ['list', 'status', 'skills']) assertEquals(registry().get('ext-tools', verb).access, { mode: 'fixed', level: 'read' })
   for (const verb of ['enable', 'disable', 'import', 'download']) assertEquals(registry().get('ext-tools', verb).access, { mode: 'fixed', level: 'write' })
 })
 
@@ -64,4 +64,33 @@ Deno.test('ext-tools: enable and disable ask control-panel for the desired state
     { service: 'control-panel', method: 'ext_tools.status', params: {} },
   ])
   await assertRejects(() => Promise.resolve(run('enable', {})))
+})
+
+Deno.test('ext-tools: enable names the publisher, goes back only with --rollback, and replaces only with --replace', async () => {
+  const calls: RecordedCall[] = []
+  const run = (input: Record<string, unknown>) => registry().get('ext-tools', 'enable').handler(context(calls, 'enable'), input)
+  await run({ id: 'ext-core', app_id: 'ext-core.vendor.bns.did', replace: true })
+  await run({ id: 'ext-core', rollback: true, dry_run: true })
+  await run({ id: 'ext-core', rollback: false, replace: false })
+  assertEquals(calls, [
+    { service: 'control-panel', method: 'ext_tools.set_desired', params: { id: 'ext-core', enabled: true, app_id: 'ext-core.vendor.bns.did', replace: true } },
+    { service: 'control-panel', method: 'ext_tools.plan', params: { id: 'ext-core', enabled: true, rollback: true } },
+    { service: 'control-panel', method: 'ext_tools.set_desired', params: { id: 'ext-core', enabled: true } },
+  ])
+  await assertRejects(() => Promise.resolve().then(() => run({ id: 'ext-core', rollback: true, version: '1.0.0' })))
+  const options = registry().get('ext-tools', 'enable').options?.map((option) => option.name)
+  assertEquals(options, ['version', 'app-id', 'rollback', 'replace', 'dry-run'])
+  assertEquals(registry().get('ext-tools', 'disable').options?.map((option) => option.name), ['dry-run'])
+})
+
+Deno.test('ext-tools: skills asks control-panel, which asks each Agent', async () => {
+  const calls: RecordedCall[] = []
+  await registry().get('ext-tools', 'skills').handler(context(calls, 'skills'), {})
+  assertEquals(calls, [{ service: 'control-panel', method: 'ext_tools.skills', params: {} }])
+})
+
+Deno.test('ext-tools: import takes a dry run and a confirmation of a conflict', () => {
+  const definition = registry().get('ext-tools', 'import')
+  assertEquals(definition.options?.map((option) => option.name), ['dry-run', 'confirm-conflict'])
+  assertEquals(Object.keys(definition.inputSchema.properties ?? {}), ['pikg', 'dry_run', 'confirm_conflict'])
 })

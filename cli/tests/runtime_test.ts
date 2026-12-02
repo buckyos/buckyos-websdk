@@ -71,7 +71,7 @@ Deno.test('distribution policy grants Docker only to pikg and excludes the syste
   const runGet = buildDistributionPolicy({ ...common, runtimeExecutable: '/opt/buckyos/deno', argv: ['aiws', 'run-get'] })
   assertEquals(runExec.subprocesses, ['/opt/buckyos/deno'])
   assertEquals(runGet.subprocesses, [])
-  assertEquals(doctor.subprocesses, [])
+  assertEquals(doctor.subprocesses, [host.path.join('/opt/buckyos', 'bin', 'opendan', host.path.sep === '\\' ? 'opendan.exe' : 'opendan')])
   assertEquals(online.subprocesses, [])
   assertEquals(pikg.network, false)
   assertEquals(topLevel.network, false)

@@ -1,6 +1,6 @@
 import { isTransferableRef, parseObjRefString, contentRefString, readZoneContent, readContentHints } from "./content.mjs";
-import "./object_url-20e94b67.mjs";
-import "./ndn_types-0fac2499.mjs";
+import "./object_url-04c39b66.mjs";
+import "./ndn_types-57784535.mjs";
 const NAMED = {
   nbsp: " ",
   amp: "&",

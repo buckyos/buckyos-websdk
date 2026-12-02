@@ -16,7 +16,7 @@ npx buckyos pikg pack ./dapp_dist
 npx buckyos pikg info ./dapp_dist/demo-0.1.0.pikg
 ```
 
-需先在 App 工程安装 npm `buckyos`。`pikg` 不执行 npm/cargo/make、Docker build 或任意工程脚本，不拉取、登录或推送镜像，不安装 App，不签名或发布。path 型打包不要求运行中的 BuckyOS、Zone、session 或网络；首次执行 npx 时的 npm 下载不属于离线打包操作。
+需先在 App 工程安装 npm `buckyos`。`pikg` 不执行 npm/cargo/make、Docker build 或任意工程脚本，不拉取、登录或推送镜像，不安装 App，不发布。签名是单独的一步（`pikg sign`，§6.1）。path 型打包不要求运行中的 BuckyOS、Zone、session 或网络；首次执行 npx 时的 npm 下载不属于离线打包操作。
 
 提交 `dapp_meta/`；`dapp_dist/` 是可重新生成的快照，不是第二种安装输入。重新 build 会替换本工程的旧快照和其中旧 PIKG，交付与回滚包应另外保存。
 
@@ -28,33 +28,35 @@ npx buckyos pikg info ./dapp_dist/demo-0.1.0.pikg
 | `pikg init [project_dir]` | `.` | write | 只创建 `dapp_meta/app.json` 和 `pikg.json` |
 | `pikg build [meta_dir]` | `./dapp_meta` | write | 读取已构建的 source，生成完整受管理快照 |
 | `pikg pack [dist_dir]` | `./dapp_dist` | write | 只消费快照，封装 PIKG 并回读验证 |
-| `pikg info <pikg_path>` | 必填 | read | 离线验证容器、AppDoc 和内容图，输出摘要 |
+| `pikg info <pikg_path>` | 必填 | read | 离线验证容器、签名、AppDoc 和内容图，输出摘要 |
+| `pikg sign <pikg_path> [--out <path>] [--key <pem> --did <did>]` | 必填 | write | 验证后用身份的私钥签 AppDoc，写入 `APPDOC.jwt` |
 | `pikg clean [meta_dir]` | `./dapp_meta` | destructive | 核对所有权后删除整个输出目录，包括已封装 PIKG |
 
-六个命令均为 local/sync，不要求 session、不申请网络。`doctor` 会读取本机 profile/identity candidate 摘要，其余命令不依赖线上身份。实际参数与 JSON schema 可用 `buckyos command describe pikg <verb>` 查询。
+七个命令均为 local/sync，不要求 session、不申请网络。`doctor` 会读取本机 profile/identity candidate 摘要，其余命令不依赖线上身份。实际参数与 JSON schema 可用 `buckyos command describe pikg <verb>` 查询。
 
 ### `doctor`
 
-报告 `healthy` 与逐项 `checks`、Tool/SDK/协议版本、权限策略、分发清单、目标 profile 和 identity candidate 顺序。它不登录、不连接 Zone、不执行 Docker inspect；目标兼容性为 `not-checked`。诊断成功不等于构建、签名或安装成功。
+报告 `healthy` 与逐项 `checks`、Tool/SDK/协议版本、权限策略、分发清单、目标 profile 和 identity candidate 顺序。Agent 模板工程（`agent` 子包）多一项 `agent_package`：用本机 BuckyOS 的 Agent Loader（`$BUCKYOS_ROOT/bin/opendan/opendan check-package <dir>`，`BUCKYOS_ROOT` 缺省 `/opt/buckyos`）跑它启动时对 `agent.toml` 和 behaviors 的检查，source 是 `.tar.gz` 时先解到临时目录；问题列在 `errors` 里并让 `healthy` 为 `false`；本机没有 Loader 时记 `skipped`。它不登录、不连接 Zone、不执行 Docker inspect；目标兼容性为 `not-checked`。诊断成功不等于构建、签名或安装成功。
 
 扩展工具包（`categories: ["ext_tools"]`）另有三类检查：`ext_tools_manifest`（清单与 App 名/版本、子包一一对应）、每个平台一条 `ext_tools_payload`（launcher 齐全且可执行、没有声明外的入口、smoke 脚本存在、只写自己的 `store/<id>`、`online/` 下只有清单声明过的在线项且它在该平台的 `overlay` 目录存在、不含构建机绝对路径、payload 里的清单副本与工程根一致）、`ext_tools_catalog`。最后一条要 `--catalog <dir>`（目录下每个子目录一份 `ext-manifest.json`，如 `publish/exttool`）才运行：`requires` 的包在不在，同名命令有没有 `conflicts`；不给时记 `skipped`，因为 `doctor` 不连 Zone。出错时 `healthy: false`，各项写在 `errors` 里；`pikg build` / `pack` / `info` 对 payload 做同一组检查并拒绝。
 
 ### `init`
 
-选项为 `--name`、`--owner`、`--kind`、`--source`、`--version` 和 `--app-did`，也接受全局 `--input` JSON；同一字段不能同时由 option 和 input 提供。工程目录必须已存在。`dapp_meta` 非空时拒绝覆盖，不提供 force/merge。
+选项为 `--name`、`--owner`、`--kind`、`--source`、`--version`、`--app-did` 和 `--composite`（只对 `aiws-controls`：骨架是一个 composite 控件，把真实 Block 排进具名 slot 的面板，而不是 declarative 控件），也接受全局 `--input` JSON；同一字段不能同时由 option 和 input 提供。工程目录必须已存在。`dapp_meta` 非空时拒绝覆盖，不提供 force/merge。
 
 | kind | 生成的类别 | 初始子包 | source |
 | --- | --- | --- | --- |
 | `static-web` | `web` | `web` | 已构建目录或 `.tar.gz` |
 | `script` | `dapp` | `script` | 已构建目录或 `.tar.gz` |
 | `docker` | `dapp` | `amd64_docker_image` / `aarch64_docker_image` | 本地 Docker image name/tag/ID |
+| `agent` | `agent` | `agent` | Agent 包目录；不存在时写骨架：`agent.toml`（一条 `msg.chat` 规则、`[session.ui] default_behavior = "chat"`）、`role.md`、`self.md`、`behaviors/chat.toml`、空的 `cmd_skills/`。`app.json` 带 Agent 模板必需的 `www` 端点（`inner_port` 4060） |
 | `agent-skills` | `agent_skills` | `agent_skills` | skill 内容目录或 `.tar.gz`（布局见 §8）；目录不存在时写一份 `cmd_skills/<name>/SKILL.md` 骨架 |
-| `aiws-controls` | `aiws` | `aiws` | AIWS bundle 目录（`aiws-manifest.json` + `controls/<dir>/`）；不存在时写一个 declarative 控件骨架 |
+| `aiws-controls` | `aiws` | `aiws` | AIWS bundle 目录（`aiws-manifest.json` + `controls/<dir>/`，可加 `templates/<id>/`）；不存在时写一个 declarative 控件骨架（`--composite` 时是 composite 控件） |
 | `ext-tools` | `ext_tools` | `ext_tools_<os>_<arch>`，初始是本机平台 | 扩展包工程目录（`ext-manifest.json` + `payload/<platform>/{bin,smoke,store/<id>}`）；没有 `ext-manifest.json` 时写一个能打包的骨架 |
 
 扩展工具包的格式见 [PIKG 格式 §5.1](https://github.com/buckyos/buckyos/blob/main/doc/pikg/format.md)，包括在线项（清单的 `online` 与 `provides[].needs`：包只声明、节点装好以后从上游下载的东西；`ext_tools_manifest` 按同一套规则检查它，`url` 必须是 https）。在线项下载失败后的重试是 `buckyos ext-tools download <包> <在线项> [--node <节点>]`，状态在 `buckyos ext-tools status` 的 `nodes.<节点>.online` 下。`--name` 就是清单的 `id`。加平台：放好 `payload/<platform>/`，把平台写进 `ext-manifest.json` 的 `platforms`，在 `pikg.json` 加对应子包；工程根的 `ext-manifest.json` 是唯一来源，每个 payload 根上放一份相同的副本。
 
-Agent 模板没有独立 init kind，参考 [Jarvis 元数据](https://github.com/buckyos/buckyos/tree/main/src/apps/jarvis_agent/dapp_meta) 或 [Agent fixture](https://github.com/buckyos/buckyos/tree/main/test/app_installer_test/pikg_samples/agent)。
+Agent 模板的骨架只有起步需要的几个文件；完整的 `agent.toml` 各节、其他 behavior、三类 skill、`goal_checks/` 和 `goal_jobs/` 照内置模板 [Jarvis](https://github.com/buckyos/buckyos/tree/main/src/apps/jarvis_agent/agent) 写，元数据参考 [Jarvis 的 dapp_meta](https://github.com/buckyos/buckyos/tree/main/src/apps/jarvis_agent/dapp_meta)。模板里的 skill 目录在 build 和 pack 时同样跑 `skill_lint`（§8）。
 
 `name` 缺省从工程目录名规范化，version 缺省 `0.1.0`。Owner 必须能按当前实现推导 BNS App DID：`did:bns:<owner>` → `did:bns:<name>.<owner>`；`--app-did` 可覆盖生成 DID，但不绕过 Owner 的推导校验。包 namespace 使用 DID 派生的 AppId，不使用展示名。
 
@@ -150,12 +152,15 @@ Desktop 使用 `links.app_icon_url`，支持 HTTPS 地址、小图片 data URL�
 | `sub_pkgs` | 非空对象；key 使用 `[A-Za-z0-9._-]+`，不能是 `.` 或 `..` |
 | `sub_pkgs.*.selector` | 可选；与已知 key 的默认 OS/arch 冲突时拒绝 |
 | `sub_pkgs.*.required` | 缺省 `true` |
+| `sub_pkgs.*.format` | 缺省 `tar.gz`；`dir` 只用于 `aiws` 包的目录 source，见下文 |
 | `source.type=path` | `path` 为目录或已完成 `.tar.gz`；相对路径以 `dapp_meta` 为基准 |
 | `source.type=docker-image` | `image` 为本地 Docker image name/tag/ID |
 
 多子包、组合包或多架构包直接编辑 `sub_pkgs`；init 只生成一个主子包。当前不提供部分 PIKG、独立子包发布或第三方 package 下载工作流。
 
 目录 source 按稳定顺序归档，规范化 uid/gid/mtime 和 mode；已完成 `.tar.gz` 原样复制，不二次打包。输入不存在、不支持的文件类型或逃出声明输入根的链接会失败。
+
+`format: "dir"` 的子包不打 tar.gz，而是一个 DirObject 加它引用的全部对象和 chunk（格式规范的“子包内容的形式”）：每个文件切成 32 MiB 的 `mix256` chunk（更大的文件是一个 chunk list，空文件没有 chunk），FileObject 和 DirObject 以对象 ID 互相引用，时间字段为 0。包里每个对象是一个 `objects/<objid>.json`（规范 JSON），每个 chunk 是一个不压缩的 `chunks/<chunk id>`；PackageMeta 的 `content` 和 `content_index` 的 key / `digest` 都是 DirObject 的 ID，`path` 是 `objects/<DirObject ID>.json`，`size` 是目录的 `total_size`。和上个版本相同的文件得到同样的对象和 chunk，安装时不再写一遍。这一版只有 `aiws` 包接受 `dir`；用了 `dir` 的包 entry 上限是 100000，否则 4096。
 
 Docker build 先 inspect 固定不可变 image ID，再仅按该 ID 执行 image save；runtime image digest 与导出 `.tar.gz` 的 digest 分别记录，不混用，也不因本地镜像缺失而 pull。
 
@@ -164,7 +169,7 @@ Docker build 先 inspect 固定不可变 image ID，再仅按该 ID 执行 image
 build 在临时目录完成写入和对象图验证，成功后替换输出目录；失败不留下可被 pack 接受的半成品。快照包括：
 
 - `.buckyos-pikg-dist.json`：`schema_version/tool_version/meta_root_id/source_fingerprint/app_doc_object_id/pikg_file/generated_files/subpackages`，记录工具所有权和生成文件摘要。
-- `APPDOC.json`、`PACKAGE_META.json` 和所有 `<key>.tar.gz`。
+- `APPDOC.json`、`PACKAGE_META.json` 和所有 `<key>.tar.gz`；`dir` 子包是 `<key>.dir.json`（DirObject ID、闭包里的全部对象、每个 chunk 在 `<key>.dir.chunks` 中的位置）和 `<key>.dir.chunks`（去重后的 chunk 字节）。
 - pack 成功后才出现的最终 `.pikg`。
 
 build/clean 必须确认目录归本 `dapp_meta` 所有。无 manifest、所有权不符、目录含非生成文件或目标与源输入/受保护目录冲突时拒绝替换或删除；不会替用户搬走额外文件。clean 删除不存在的目录按幂等成功处理；非交互 clean 需要全局 `--yes`。
@@ -175,22 +180,35 @@ pack 不重新读取 `dapp_meta`、源目录或 Docker tag。它核对快照所�
 
 ## 6. `info` 与信任结果
 
-`info` 先完成严格验证才输出成功 envelope，包含 `protocol/pikg_path/size/pikg_digest/valid`、`app` 身份与 Object ID、各 `subpackages` 的 selector/required/package identity/payload 摘要，以及：
+`info` 先完成严格验证才输出成功 envelope，包含 `protocol/pikg_path/size/pikg_digest/valid`、`app` 身份与 Object ID、`app_doc`（AppDoc 全文，有签名时是验过的 claims）、各 `subpackages` 的 selector/required/package identity/payload 摘要（`payload.format` 是 `tar.gz` 或 `dir`，`dir` 子包另有 `dir: {files, directories, objects, chunks}`），以及：
 
 | 输出 | 当前含义 |
 | --- | --- |
-| `app_doc_form=unsigned/signed/both` | 只标识 JSON/JWT entry 形式；`signed` 不是验签成功 |
-| `canonical_match` | 同时有 JSON/JWT 时 body 的 canonical identity 一致 |
+| `app_doc_form=unsigned/signed/both` | JSON/JWT entry 的形式 |
+| `canonical_match` | 恒为 `true`：同时有 JSON/JWT 而 canonical identity 不同的包直接被拒绝 |
+| `signature` | `{signer_did, public_key}`：验签通过的签名人 DID 和验签用的 Ed25519 公钥（JWK 的 `x`）；没有 `APPDOC.jwt` 时为 `null` |
+| `signature_validation=verified/not-present` | 有 `APPDOC.jwt` 且验签通过 / 没有 `APPDOC.jwt`。验不过的包被拒绝（`stage: signature`），不是一种结果 |
+| `attached_objects` | 不属于任何 `dir` 闭包的 `objects/` 对象（收录证明、收据这类附加对象）：核对了 ID，不使用 |
 | `offline_content_validation=passed` | 容器、对象图与 payload 内容通过 |
-| `signature_validation=not-present` | 没有 JWT |
-| `signature_validation=not-resolvable-offline` | 有 JWT；当前只解码并验证 body，不执行密码学验签 |
 | `publication_validation=not-checked` | 未核对 BNS 当前发布状态 |
 
-不返回“存在 JWT 就签名有效”的结果。校验阶段和信任层次详见 [格式规范](https://github.com/buckyos/buckyos/blob/main/doc/pikg/format.md)。
+签名人是谁（本 Zone 的用户、联系人、可信发布者）由安装的 Zone 判断，包里自称的发布者不算；`info` 只给出验过的签名人。不认识的 ZIP entry 忽略。校验阶段和信任层次详见 [格式规范](https://github.com/buckyos/buckyos/blob/main/doc/pikg/format.md)。
 
-## 7. AI Workspace 控件包（`aiws`）
+### 6.1 `sign`
 
-`categories:["aiws"]`，`pkg_list` 只能含 `aiws`，payload 是 AIWS bundle：`aiws-manifest.json`（`manifest_version`、`purpose: "aiws"`、`controls[]`、`workspace_templates: []`）加每个控件的平铺目录 `controls/<dir>/`（`component.json` 与其文件）。`build` / `pack` / `info` 都按清单重算每个控件的内容摘要（`[[文件名, sha256], …]` 排序后的规范 JSON 的 sha256）并预检 `component.json`，与 AI Workspace 服务安装时的校验一致；`info` 在结果里多出 `aiws`。安装：`buckyos app install <x.pikg>`（control-panel 转交 aiworkspace `ext.install`，不建 AppSpec、不起服务）或开发态 `buckyos aiws library install <x.pikg>`。从工作区导出见 `buckyos aiws ext-export --pikg`；协议见 buckyos `src/frame/aiworkspace/README.md` “Extension controls”。
+```bash
+npx buckyos pikg sign ./dapp_dist/demo-0.1.0.pikg                       # 当前身份
+npx buckyos --identity did:bns:alice pikg sign ./demo-0.1.0.pikg --out ./demo-0.1.0.signed.pikg
+npx buckyos pikg sign ./demo-0.1.0.pikg --key ./publisher.pem --did did:bns:alice
+```
+
+先按 `info` 验证整个包，再签 AppDoc，写回 `APPDOC.jwt`（保留 `APPDOC.json`，形式为 `both`；已有签名时替换），回读验证后替换原文件或写到 `--out`。`APPDOC.jwt` 是 compact JWS：header `{"alg":"EdDSA","kid":"<签名人 DID>","jwk":{"kty":"OKP","crv":"Ed25519","x":"<公钥>"}}`，claims 就是 AppDoc。签名不改 AppDoc 的 Object ID，只改整包的 `pikg_digest`（结果里有新旧两个 digest）。
+
+用哪把钥匙：`--key`（PKCS#8 PEM 的 Ed25519 私钥）要同时给 `--did`；否则用 `--identity` 选的身份，没有选时用找到的唯一身份（`~/.buckyos` 下带 `authentication.private.pem` 的身份，在节点上是本机设备身份），找到多个时要用 `--identity` 指定。只存在钱包里的私钥（BuckyOS App）在这里签不了；用 `authentication.keyref.json` 的身份同样不支持。
+
+## 7. AI Workspace 包（`aiws`）：控件与模板
+
+`categories:["aiws"]`，`pkg_list` 只能含 `aiws`，payload 是 AIWS bundle：`aiws-manifest.json`（`manifest_version`、`purpose: "aiws"`、`controls[]`、`workspace_templates[]`）加每个控件的平铺目录 `controls/<dir>/`（`component.json` 与其文件）和每个模板的 `templates/<id>/`（`snapshot.json`、`objects/`、`chunks/`，管理者导出的模板还有 `permissions.json`）。一个包可以只有控件、只有模板（画报包就是这样），或两者都有；模板要用的控件随包带上。`build` / `pack` / `info` 都按清单重算每个控件和模板的内容摘要并预检 `component.json` 与模板的形状、快照和所需控件，与 AI Workspace 服务安装时的校验一致；`info` 在结果里多出 `aiws`（`manifest_version`、`controls`、`templates`）。大的包可以用 `dir` 形式（§4）。安装：`buckyos app install <x.pikg>`（control-panel 转交 aiworkspace `ext.install`，不建 AppSpec、不起服务）或开发态 `buckyos aiws library install <x.pikg>`。从工作区导出见 `buckyos aiws ext-export --pikg`；协议见 buckyos `src/frame/aiworkspace/README.md` “Extension controls”。
 
 ## 8. Agent skill 包
 
@@ -209,7 +227,7 @@ skill 是纯文本：包里只有上面这些路径，每个文件都是 UTF-8 �
 
 `SKILL.md` 的 front matter：`name`（要与目录名相同）、`description`、`requires`、`commands`（逗号分隔的命令名；标准层命令不写）、`scope`（`work` 缺省 / `ui` / `ui, work`）、`baseline`（`standard` / `extended`）、`platforms`（`linux, macos, windows`）。`scope` 与 `commands` 只有 work skill 能写。
 
-`pikg doctor` 对 `agent_skills` 子包的 source（目录或 `.tar.gz`）多做一项 `skill_lint`，规则与 Agent 安装时的检查相同（实现在 `cli/modules/skill_lint.ts`，对应 buckyos `src/frame/lib_opendan/src/skills.rs`）。装不上的问题让该项为 `error`、`healthy` 为 `false`：布局不对、缺 `SKILL.md`、带了 `tools/`（提示改做扩展包）、有非 UTF-8 文本的文件、front matter 的固定词或 `name` 不符、plan / goal skill 声明了 `scope` 或 `commands`。其余列在 `warnings`（`code` / `level` / `where` / `note`），不影响 `healthy`：`no_description`、`undeclared_commands`、`unused_commands`、`ui_manual_large`（正文超过 16 KiB）、`plan_manual_large`（超过 3 KiB）、`plan_depends_on_commands`，以及安装时会给 owner 看的风险项（`ui_scope`、`network_script`、`package_manager`、`privilege`、`secrets`）。
+`pikg build` 和 `pikg pack` 对打出来的 `agent_skills` 子包和 Agent 模板 `agent` 子包里的 `cmd_skills/`、`plan_skills/`、`goal_skills/` 跑同一组检查，出错就不产出（`SKILL_LINT_FAILED`，`details.errors` 列出各项）；`pikg doctor` 对 `agent_skills` 子包的 source（目录或 `.tar.gz`）多做一项 `skill_lint`，规则与 Agent 安装时的检查相同（实现在 `cli/modules/skill_lint.ts`，对应 buckyos `src/frame/lib_opendan/src/skills.rs`）。装不上的问题让该项为 `error`、`healthy` 为 `false`：布局不对、缺 `SKILL.md`、带了 `tools/`（提示改做扩展包）、有非 UTF-8 文本的文件、front matter 的固定词或 `name` 不符、plan / goal skill 声明了 `scope` 或 `commands`。其余列在 `warnings`（`code` / `level` / `where` / `note`），不影响 `healthy`：`no_description`、`undeclared_commands`、`unused_commands`、`ui_manual_large`（正文超过 16 KiB）、`plan_manual_large`（超过 3 KiB）、`plan_depends_on_commands`，以及安装时会给 owner 看的风险项（`ui_scope`、`network_script`、`package_manager`、`privilege`、`secrets`）。
 
 ```bash
 npx buckyos skill install ./dapp_dist/hello-skills-0.1.0.pikg --agent <agent_id>
@@ -234,7 +252,16 @@ npx buckyos skill install ./skills --agent <agent_id>          # 目录：作者
 
 ## 9. 实现、失败与验证
 
-实现入口为 [pikg.ts](../../cli/modules/pikg.ts)、[pikg_protocol.ts](../../cli/modules/pikg_protocol.ts)、[pikg_archive.ts](../../cli/modules/pikg_archive.ts)，离线回归在 [pikg_test.ts](../../cli/tests/pikg_test.ts)。Rust reader 是另一份实现，普通 App 的交集通过协议和 golden fixtures 对齐。
+读取与校验在 SDK 里（[src/pikg](../../src/pikg/)），不依赖 CLI 宿主，浏览器、Deno、Node 都能用：
+
+```ts
+import { pikg } from 'buckyos'          // 或 'buckyos/browser'、'buckyos/node'
+const info = await pikg.inspectPikgBlob(file)               // File / Blob
+const same = await pikg.inspectPikgBytes(bytes)             // Uint8Array
+const quick = await pikg.inspectPikgBlob(file, { contents: false })  // 只验结构、AppDoc、签名、对象图
+```
+
+失败抛 `pikg.PikgError`（`code: 'INVALID_PACKAGE'`、`stage`、`entry`）。`.pikg` 的媒体类型是 `application/vnd.buckyos.pikg+zip`（`pikg.PIKG_MEDIA_TYPE`，`content_mime` 按扩展名给出），判断一个文件是不是包仍然看内容。浏览器里 gzip / deflate 用 `DecompressionStream`，验签用 WebCrypto 的 Ed25519。CLI 的 [pikg.ts](../../cli/modules/pikg.ts)、[pikg_protocol.ts](../../cli/modules/pikg_protocol.ts)、[pikg_archive.ts](../../cli/modules/pikg_archive.ts) 在它上面加宿主文件、写包和快照，离线回归在 [pikg_test.ts](../../cli/tests/pikg_test.ts)。Rust reader（buckyos `buckyos-api` 的 `pikg.rs`）是另一份实现，两边读同一组样例和拒绝向量（buckyos `test/app_installer_test/pikg_samples/vectors/`，[pikg_vectors_test.ts](../../cli/tests/pikg_vectors_test.ts)）。
 
 所有命令使用统一 JSON envelope；参数/schema 错误为 usage error，容器/对象图错误为 `INVALID_PACKAGE`，不安全清理为 `UNSAFE_CLEAN_TARGET`，失败不会生成伪 Task ID。诊断写 stderr，错误码和退出码以 [errors.ts](../../cli/core/errors.ts) 为准。
 

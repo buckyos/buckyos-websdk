@@ -82,7 +82,11 @@ interface InstallInspection {
   plan: Record<string, unknown>
   resolution_status: Record<string, unknown>
   status: Record<string, unknown>
+  /** What the front door adds (doc/pikg/types.md): `trust`, `landing`, `high_risk_params`, `standards`, `caller_is_admin`, `size`, `blockers`. */
+  summary: Record<string, unknown>
 }
+
+const INSPECTION_CORE_KEYS = ['schema_version', 'plan', 'resolution_status', 'status']
 
 export function createAppModule(dependencies: AppModuleDependencies = {}): CommandModule {
   const commands = [
@@ -97,7 +101,11 @@ export function createAppModule(dependencies: AppModuleDependencies = {}): Comma
     lifecycleCommand('stop', 'Stop an installed App'),
     restartCommand(),
     statusCommand(),
-    publishCommand(),
+    rollbackCommand(dependencies),
+    reconfigureCommand(dependencies),
+    publishCommand(dependencies),
+    publishedCommand(),
+    unpublishCommand(),
   ]
   return {
     name: 'app',
@@ -235,12 +243,15 @@ function installCommand(dependencies: AppModuleDependencies): CommandDefinition 
         description: 'Return immediately after task creation',
         type: 'boolean',
       },
+      grantNewPermissionsOption(),
       policyOption(),
     ]),
     inputSchema: sourceInputSchema({
       plan: { type: 'string', minLength: 1 },
       dry_run: { type: 'boolean' },
       no_wait: { type: 'boolean' },
+      grant_new_permissions: { type: 'boolean' },
+      install_params: { type: 'object', additionalProperties: true },
       policy: { type: 'string', enum: [...INSTALL_POLICIES] },
     }),
     outputSchema: OBJECT_OUTPUT,
@@ -251,6 +262,8 @@ function installCommand(dependencies: AppModuleDependencies): CommandDefinition 
     examples: [
       'buckyos app install did:bns:app1.alice --plan ./app1.install-plan.json',
       'buckyos --yes app install https://example.com/app1-1.2.0.pikg',
+      'buckyos app install ./controls-1.0.0.pikg',
+      'buckyos app install ./app1-1.3.0.pikg --grant-new-permissions',
     ],
     handler: async (ctx, input) => await installApp(ctx, input, dependencies),
   }
@@ -276,6 +289,7 @@ function upgradeCommand(dependencies: AppModuleDependencies): CommandDefinition 
         description: 'Return immediately after task creation',
         type: 'boolean',
       },
+      grantNewPermissionsOption(),
       policyOption(),
     ],
     inputSchema: {
@@ -284,6 +298,8 @@ function upgradeCommand(dependencies: AppModuleDependencies): CommandDefinition 
         app_name: { type: 'string', minLength: 1 },
         dry_run: { type: 'boolean' },
         no_wait: { type: 'boolean' },
+        grant_new_permissions: { type: 'boolean' },
+        install_params: { type: 'object', additionalProperties: true },
         policy: { type: 'string', enum: [...INSTALL_POLICIES] },
       },
       additionalProperties: false,
@@ -459,39 +475,91 @@ function statusCommand(): CommandDefinition {
   }
 }
 
-function publishCommand(): CommandDefinition {
+function publishCommand(dependencies: AppModuleDependencies): CommandDefinition {
   return {
     verb: 'publish',
-    summary: 'Package a directory on the control-panel node into the Zone Repo as an App candidate',
+    summary: "Put a .pikg of yours on this Zone's shelf (its Repo)",
     description:
-      'Calls control-panel app.publish: packages <local_dir> (a path on the control-panel node; nothing is uploaded) with the AppDoc template, stores PackageMeta and the AppDoc in the Zone Repo/NamedStore, and stages a self-checked PIKG there. The AppDoc is not Owner-signed and no BNS/App DID record is updated, so this is not an authoritative App release.',
-    positionals: [
-      { name: 'local_dir', description: 'Absolute source directory on the control-panel node' },
-    ],
+      'Uploads the package to staging and calls control-panel apps.shelf.publish: the Repo stores it as your own (local) content, with you as the publisher. Any package type. Needs a Zone administrator. It does not make the package reachable from other Zones and does not publish a DID.',
+    positionals: [{ name: 'pikg', description: 'Local .pikg file' }],
+    inputSchema: {
+      type: 'object',
+      properties: { pikg: { type: 'string', minLength: 1 } },
+      required: ['pikg'],
+      additionalProperties: false,
+    },
+    outputSchema: OBJECT_OUTPUT,
+    resultSchemaVersion: 2,
+    access: { mode: 'fixed', level: 'write' },
+    asyncMode: 'sync',
+    requiresSession: true,
+    examples: ['buckyos app publish ./demo-web-1.0.0.pikg'],
+    handler: async (ctx, input) => {
+      const source = await prepareSource(
+        ctx,
+        { pikg: expectString(input, 'pikg') },
+        'inspect',
+        dependencies,
+      )
+      if (source.kind === 'catalog') throw new UsageError('INVALID_PIKG_SOURCE', 'not a local PIKG')
+      try {
+        const result = expectObject(
+          await callControl(ctx, 'apps.shelf.publish', { staging_handle: source.staging.handle }),
+          'apps.shelf.publish response',
+        )
+        const { ok: _ok, ...published } = result
+        return published
+      } finally {
+        await releaseStaging(ctx, source)
+      }
+    },
+  }
+}
+
+function publishedCommand(): CommandDefinition {
+  return {
+    verb: 'published',
+    summary: "List the packages on this Zone's shelf",
     options: [
       {
-        name: 'app-doc',
-        property: 'app_doc',
-        description: 'AppDoc template JSON file (pkg_list entries without pkg_objid)',
-        type: 'string',
-        required: true,
-      },
-      {
-        name: 'app-type',
-        property: 'app_type',
-        description: 'App type; defaults to the template app_type',
-        type: 'string',
-        enum: ['dapp', 'web', 'agent', 'ext_tools'],
+        name: 'all',
+        description: "Every publisher's packages, not only yours",
+        type: 'boolean',
       },
     ],
     inputSchema: {
       type: 'object',
-      properties: {
-        local_dir: { type: 'string', minLength: 1 },
-        app_doc: { type: 'string', minLength: 1 },
-        app_type: { type: 'string', enum: ['dapp', 'web', 'agent', 'ext_tools'] },
+      properties: { all: { type: 'boolean' } },
+      additionalProperties: false,
+    },
+    outputSchema: OBJECT_OUTPUT,
+    resultSchemaVersion: 1,
+    access: { mode: 'fixed', level: 'read' },
+    asyncMode: 'sync',
+    requiresSession: true,
+    examples: ['buckyos app published', 'buckyos app published --all'],
+    handler: async (ctx, input) =>
+      expectObject(
+        await callControl(ctx, 'apps.shelf.list', { mine: input.all !== true }),
+        'apps.shelf.list response',
+      ),
+  }
+}
+
+function unpublishCommand(): CommandDefinition {
+  return {
+    verb: 'unpublish',
+    summary: "Take a package off this Zone's shelf (installed copies are not affected)",
+    positionals: [
+      {
+        name: 'package',
+        description: 'Content id from `app published`, or <app_id>@<version>',
       },
-      required: ['local_dir', 'app_doc'],
+    ],
+    inputSchema: {
+      type: 'object',
+      properties: { package: { type: 'string', minLength: 1 } },
+      required: ['package'],
       additionalProperties: false,
     },
     outputSchema: OBJECT_OUTPUT,
@@ -500,49 +568,157 @@ function publishCommand(): CommandDefinition {
     asyncMode: 'sync',
     requiresSession: true,
     examples: [
-      'buckyos app publish /srv/build/demo-web --app-doc ./demo-web.appdoc.json',
-      'buckyos app publish /srv/build/demo-agent --app-doc ./demo-agent.appdoc.json --app-type agent',
-      'buckyos app publish /srv/build/ext-media --app-doc ./dapp_dist/APPDOC.json',
+      'buckyos app unpublish demo-web.alice.bns.did@1.0.0',
+      'buckyos app unpublish cyfile:1220…',
     ],
     handler: async (ctx, input) => {
-      const localDir = expectString(input, 'local_dir')
-      if (!isAbsolute(localDir)) {
-        throw new UsageError(
-          'INVALID_ARGUMENT',
-          'local_dir must be an absolute path on the control-panel node',
-        )
-      }
-      let appDoc: unknown
-      try {
-        appDoc = JSON.parse(
-          await getHost().readTextFile(resolveFromCwd(ctx, expectString(input, 'app_doc'))),
-        )
-      } catch (error) {
-        throw new UsageError(
-          'INVALID_APP_DOC',
-          `failed to read AppDoc template: ${errorMessage(error)}`,
-        )
-      }
-      if (!isObject(appDoc)) {
-        throw new UsageError('INVALID_APP_DOC', 'AppDoc template must be a JSON object')
-      }
-      const result = expectObject(
-        await callControl(ctx, 'app.publish', {
-          local_dir: localDir,
-          app_doc: appDoc,
-          ...(typeof input.app_type === 'string' ? { app_type: input.app_type } : {}),
-        }),
-        'app.publish response',
+      const target = expectString(input, 'package')
+      const at = target.lastIndexOf('@')
+      const params = target.includes(':') || at <= 0
+        ? { content_id: target }
+        : { app_id: target.slice(0, at), version: target.slice(at + 1) }
+      await confirmChange(ctx, 'unpublish', params)
+      return expectObject(
+        await callControl(ctx, 'apps.shelf.unpublish', params),
+        'apps.shelf.unpublish response',
       )
-      const { ok: _ok, ...published } = result
-      return {
-        ...published,
-        publish_status: expectString(result, 'publish_status'),
-        app_doc_signature: 'not-signed',
-        app_did_publication: 'not-published',
-      }
     },
   }
+}
+
+function rollbackCommand(dependencies: AppModuleDependencies): CommandDefinition {
+  return {
+    verb: 'rollback',
+    summary: 'Go back to the version the last upgrade replaced (data is not rolled back)',
+    positionals: [{ name: 'app_name', description: 'Installed App name, DID or AppInstanceId' }],
+    options: [
+      {
+        name: 'dry-run',
+        property: 'dry_run',
+        description: 'Only show the rollback plan',
+        type: 'boolean',
+      },
+      {
+        name: 'no-wait',
+        property: 'no_wait',
+        description: 'Return immediately after task creation',
+        type: 'boolean',
+      },
+    ],
+    inputSchema: {
+      type: 'object',
+      properties: {
+        app_name: { type: 'string', minLength: 1 },
+        dry_run: { type: 'boolean' },
+        no_wait: { type: 'boolean' },
+      },
+      required: ['app_name'],
+      additionalProperties: false,
+    },
+    outputSchema: OBJECT_OUTPUT,
+    resultSchemaVersion: 1,
+    access: { mode: 'fixed', level: 'write' },
+    asyncMode: 'either',
+    requiresSession: true,
+    examples: ['buckyos app rollback demo-web'],
+    handler: async (ctx, input) =>
+      await planThenSubmit(ctx, input, 'apps.rollback', 'rollback', {}, dependencies),
+  }
+}
+
+function reconfigureCommand(dependencies: AppModuleDependencies): CommandDefinition {
+  return {
+    verb: 'reconfigure',
+    summary: 'Change the parameters an installed App was installed with (same version)',
+    description:
+      'Calls apps.reconfigure: the installed AppDoc with new install_params becomes a new spec generation, inspected and confirmed like an upgrade. Give the complete install_params (start from `app get` / `app fetch`), e.g. with --input.',
+    positionals: [{ name: 'app_name', description: 'Installed App name, DID or AppInstanceId' }],
+    options: [
+      {
+        name: 'dry-run',
+        property: 'dry_run',
+        description: 'Only show the new plan',
+        type: 'boolean',
+      },
+      {
+        name: 'no-wait',
+        property: 'no_wait',
+        description: 'Return immediately after task creation',
+        type: 'boolean',
+      },
+    ],
+    inputSchema: {
+      type: 'object',
+      properties: {
+        app_name: { type: 'string', minLength: 1 },
+        install_params: { type: 'object', additionalProperties: true },
+        dry_run: { type: 'boolean' },
+        no_wait: { type: 'boolean' },
+      },
+      required: ['app_name', 'install_params'],
+      additionalProperties: false,
+    },
+    outputSchema: OBJECT_OUTPUT,
+    resultSchemaVersion: 1,
+    access: { mode: 'fixed', level: 'write' },
+    asyncMode: 'either',
+    requiresSession: true,
+    examples: [
+      'buckyos app reconfigure demo-web --input \'{"install_params":{"auto_start":false}}\'',
+    ],
+    handler: async (ctx, input) =>
+      await planThenSubmit(
+        ctx,
+        input,
+        'apps.reconfigure',
+        'reconfigure',
+        { install_params: expectObject(input.install_params, 'install_params') },
+        dependencies,
+      ),
+  }
+}
+
+/** `apps.rollback` / `apps.reconfigure`: the first call answers the plan, the confirmed second call submits it. */
+async function planThenSubmit(
+  ctx: CommandContext,
+  input: Record<string, unknown>,
+  method: 'apps.rollback' | 'apps.reconfigure',
+  action: string,
+  extra: Record<string, unknown>,
+  dependencies: AppModuleDependencies,
+): Promise<Record<string, unknown>> {
+  rejectDryRunNoWait(input)
+  const selector = normalizeAppSelector(expectString(input, 'app_name'))
+  const planned = expectObject(
+    await callControl(ctx, method, { selector, ...extra }),
+    `${method} response`,
+  )
+  const inspection = expectInspection(planned)
+  const summary = {
+    ...confirmationSummary(inspection),
+    ...(isObject(planned.rollback) ? { rollback: planned.rollback } : {}),
+  }
+  if (input.dry_run === true) return { action: 'dry_run', preflight: summary }
+  assertNotBlocked(inspection)
+  await confirmChange(ctx, action, summary)
+  const submitted = expectObject(
+    await callControl(ctx, method, {
+      selector,
+      ...extra,
+      plan: inspection.plan,
+      approved_plan_fingerprint: expectString(inspection.plan, 'plan_fingerprint'),
+      idempotency_key: idempotencyKey(ctx),
+    }),
+    `${method} response`,
+  )
+  if (submitted.task_id === null || submitted.action === 'satisfied') return submitted
+  const taskId = expectString(submitted, 'task_id')
+  if (input.no_wait === true) return submitted
+  const status = await waitForTask(ctx, taskId, {
+    observe: observeInstallTask,
+    sleep: dependencies.sleep,
+  })
+  return { ...submitted, status }
 }
 
 async function fetchApp(
@@ -592,16 +768,26 @@ async function installApp(
       ? await recomputePlan(ctx, source, input, submittedPlan)
       : await inspectSource(ctx, source, input)
     verifyPikgBinding(source, submittedPlan ?? inspection.plan)
-    if ((inspection.plan.app_doc as Record<string, unknown> | undefined)?.app_type === 'ext_tools') {
+    const kind = landingKind(inspection)
+    if (kind === 'ext_tools') {
       throw new ToolError(
         'EXT_TOOLS_NOT_AN_APP',
-        'an extension tool package is not installed as an App: publish it to the Repo with `buckyos app publish`, then enable it for the Zone on the management page',
+        'an extension tool package is not installed as an App: import it with `buckyos ext-tools import <pikg>`, then enable it',
       )
     }
+    if (kind === 'agent_skills') {
+      throw new ToolError(
+        'SKILLS_NOT_AN_APP',
+        'a skill package is installed on one Agent: use `buckyos skill install <pikg> --agent <agent_id>`',
+      )
+    }
+    // Agent templates and aiws packages land in a library, not as an App: nothing is "installed" for findInstalled,
+    // and the inspected plan is the one to approve (no plan file first).
+    const library = kind === 'agent_template' || kind === 'aiws'
     const app = expectObject(inspection.plan.app, 'inspection.plan.app')
     const appDid = expectString(app, 'did')
     const plannedOwner = submittedPlan ? expectString(submittedPlan, 'owner_user_id') : undefined
-    const installed = await findInstalled(ctx, appDid, plannedOwner)
+    const installed = library ? undefined : await findInstalled(ctx, appDid, plannedOwner)
 
     if (submittedPlan && installed) {
       throw new ToolError(
@@ -609,7 +795,7 @@ async function installApp(
         'a fresh-install plan cannot be applied over an installed App',
       )
     }
-    if (!submittedPlan && !installed) {
+    if (!submittedPlan && !installed && !library) {
       throw new ToolError(
         'PLAN_REQUIRED',
         `App is not installed; run app fetch ${source.display} --plan <path> first`,
@@ -618,10 +804,13 @@ async function installApp(
 
     if (submittedPlan) {
       assertPlanMatchesInspection(submittedPlan, inspection)
-    } else {
-      const scope = installedScope(installed!)
+    } else if (installed) {
+      const scope = installedScope(installed)
       inspection = await inspectSource(ctx, source, input, { ...scope, action: 'upgrade' })
       verifyPikgBinding(source, inspection.plan)
+      if (input.grant_new_permissions === true) {
+        inspection = await grantNewPermissions(ctx, source, input, inspection)
+      }
     }
 
     if (input.dry_run === true) {
@@ -636,6 +825,7 @@ async function installApp(
     if (planUse(inspection.plan) === 'SATISFIED') {
       return satisfiedResult(inspection)
     }
+    assertNotBlocked(inspection)
     await confirmChange(ctx, 'install', confirmationSummary(inspection))
     const params = {
       ...sourceRpcParams(source),
@@ -709,10 +899,14 @@ async function upgradeApps(
       display: appDid,
       serviceSource: { kind: 'identifier', identifier: appDid },
     }
-    const inspection = await inspectSource(ctx, source, input, {
+    let inspection = await inspectSource(ctx, source, input, {
       ...installedScope(details),
       action: 'upgrade',
     })
+    if (input.grant_new_permissions === true) {
+      inspection = await grantNewPermissions(ctx, source, input, inspection)
+    }
+    assertNotBlocked(inspection)
     submitted = expectObject(
       await callControl(ctx, 'apps.submit', {
         ...sourceRpcParams(source),
@@ -793,7 +987,10 @@ async function mutateLifecycle(
 }
 
 /** A local `.pikg` staged for an inspection or import that is not an App install. */
-export async function stageLocalPikg(ctx: CommandContext, path: string): Promise<PikgStagingMetadata> {
+export async function stageLocalPikg(
+  ctx: CommandContext,
+  path: string,
+): Promise<PikgStagingMetadata> {
   const prepared = await prepareSource(ctx, { pikg: path }, 'inspect', {})
   if (prepared.kind === 'catalog') throw new UsageError('INVALID_PIKG_SOURCE', 'not a local PIKG')
   return prepared.staging
@@ -920,7 +1117,11 @@ export async function classifySource(
   // invalid-name error instead of NotFound.
   if (isDidSource(raw)) {
     const identifier = normalizeCatalogIdentifier(raw)
-    return { kind: 'catalog', display: identifier, serviceSource: { kind: 'identifier', identifier } }
+    return {
+      kind: 'catalog',
+      display: identifier,
+      serviceSource: { kind: 'identifier', identifier },
+    }
   }
   const candidatePath = resolveFromCwd(ctx, raw)
   const stat = await tryLstat(candidatePath)
@@ -1066,7 +1267,12 @@ async function stagePikg(
   snapshot: PikgSnapshot,
   purpose: PikgPurpose,
 ): Promise<PikgStagingMetadata> {
-  const identity = { pikg_digest: snapshot.digest, size: snapshot.size, purpose }
+  const identity = {
+    pikg_digest: snapshot.digest,
+    size: snapshot.size,
+    purpose,
+    source: { kind: 'cli' },
+  }
   if (snapshot.localFileId) {
     try {
       const value = expectObject(
@@ -1393,9 +1599,93 @@ function installedScope(details: Record<string, unknown>): Record<string, unknow
   }
 }
 
+/** The policy follows the package's security level on the server (S5); `--policy` is a debugging override. */
 function installOptions(input: Record<string, unknown>): Record<string, unknown> {
-  const policy = optionalString(input.policy) ?? 'normal'
-  return { policy: policy.replaceAll('-', '_').toUpperCase() }
+  const policy = optionalString(input.policy)
+  return policy ? { policy: policy.replaceAll('-', '_').toUpperCase() } : {}
+}
+
+function landingKind(inspection: InstallInspection): string | undefined {
+  const landing = isObject(inspection.summary.landing) ? inspection.summary.landing : undefined
+  if (landing && typeof landing.kind === 'string') return landing.kind
+  const appType = (inspection.plan.app_doc as Record<string, unknown> | undefined)?.app_type
+  switch (appType) {
+    case 'agent':
+      return 'agent_template'
+    case 'aiws':
+    case 'ext_tools':
+    case 'agent_skills':
+      return appType
+    default:
+      return 'app'
+  }
+}
+
+/** Stops before confirmation when the front door says this package cannot be installed as it is. */
+function assertNotBlocked(inspection: InstallInspection): void {
+  const blockers = Array.isArray(inspection.summary.blockers)
+    ? inspection.summary.blockers.filter((value): value is string => typeof value === 'string')
+    : []
+  if (blockers.length === 0) return
+  const landing = isObject(inspection.summary.landing) ? inspection.summary.landing : {}
+  const rejection = isObject(landing.version_rejection) ? landing.version_rejection : undefined
+  if (blockers.includes('admin_required')) {
+    throw new ToolError(
+      'ADMIN_REQUIRED',
+      'only a Zone administrator installs packages',
+      EXIT_PERMISSION,
+    )
+  }
+  if (rejection) {
+    throw new ToolError(
+      'VERSION_REJECTED',
+      rejection.code === 'same_version_different_content'
+        ? `version ${
+          String(rejection.version)
+        } is already installed with different content; publish a new version (or --policy local-developer to overwrite while developing)`
+        : rejection.code === 'downgrade'
+        ? `version ${String(rejection.offered)} is lower than the installed ${
+          String(rejection.installed)
+        }; only \`app rollback\` goes back`
+        : `invalid version: ${JSON.stringify(rejection)}`,
+      EXIT_OPERATION,
+      false,
+      { version_rejection: rejection },
+    )
+  }
+  throw new ToolError(
+    'INSTALL_BLOCKED',
+    `cannot install: ${blockers.join(', ')}`,
+    EXIT_OPERATION,
+    false,
+    {
+      blockers,
+      size: inspection.summary.size,
+      package_check: inspection.summary.package_check,
+    },
+  )
+}
+
+/** M2: an upgrade whose new version declares permissions the installed one did not; add them to the plan. */
+async function grantNewPermissions(
+  ctx: CommandContext,
+  source: PreparedSource,
+  input: Record<string, unknown>,
+  inspection: InstallInspection,
+): Promise<InstallInspection> {
+  const added = Array.isArray(inspection.status.new_permissions)
+    ? inspection.status.new_permissions.filter(isObject)
+    : []
+  if (added.length === 0) return inspection
+  const params = expectObject(inspection.plan.install_params, 'plan.install_params')
+  const current = Array.isArray(params.permissions) ? params.permissions.filter(isObject) : []
+  const permissions = [
+    ...current,
+    ...added.filter((item) => !current.some((existing) => existing.scope_path === item.scope_path)),
+  ]
+  return await recomputePlan(ctx, source, input, inspection.plan, {
+    install_params: { ...params, permissions },
+  })
 }
 
 function sourceSummary(source: PreparedSource): Record<string, unknown> {
@@ -1410,16 +1700,34 @@ function sourceSummary(source: PreparedSource): Record<string, unknown> {
 
 function confirmationSummary(inspection: InstallInspection): Record<string, unknown> {
   const plan = inspection.plan
+  const summary = inspection.summary
+  const trust = isObject(summary.trust) ? summary.trust : {}
+  const signer = isObject(trust.signer) ? trust.signer : undefined
+  const highRisk = isObject(summary.high_risk_params) ? summary.high_risk_params : {}
+  const landing = isObject(summary.landing) ? summary.landing : {}
   return {
     plan_fingerprint: plan.plan_fingerprint,
     plan_use: plan.plan_use,
     app: plan.app,
+    landing: landing.kind ?? null,
+    installed: landing.installed ?? null,
+    version_decision: landing.version_decision ?? null,
+    security_level: trust.security_level ?? null,
+    signer: signer?.signer_did ?? null,
+    risk_level: trust.risk_level ?? null,
+    risk_items: trust.risk_items ?? [],
+    high_risk_params: Object.keys(highRisk).length > 0 ? highRisk : null,
+    standards: summary.standards ?? [],
+    upgrade_from: inspection.status.upgrade_from ?? null,
+    new_permissions: inspection.status.new_permissions ?? [],
     app_instance_id: plan.app_instance_id,
     owner_user_id: plan.owner_user_id,
     target: plan.target,
     selected_packages: plan.selected_packages,
     install_params: plan.install_params,
     readiness: inspection.status.readiness,
+    blockers: summary.blockers ?? [],
+    package_check: summary.package_check ?? null,
     warnings: inspection.status.warnings ?? [],
   }
 }
@@ -1628,6 +1936,9 @@ function expectInspection(value: unknown): InstallInspection {
     plan: expectObject(object.plan, 'inspection.plan'),
     resolution_status: expectObject(object.resolution_status, 'inspection.resolution_status'),
     status: expectObject(object.status, 'inspection.status'),
+    summary: Object.fromEntries(
+      Object.entries(object).filter(([key]) => !INSPECTION_CORE_KEYS.includes(key)),
+    ),
   }
   assertPortablePlan(inspection.plan)
   if (inspection.status.plan_fingerprint !== inspection.plan.plan_fingerprint) {
@@ -1857,9 +2168,20 @@ function ownerOption(): NonNullable<CommandDefinition['options']>[number] {
 function policyOption(): NonNullable<CommandDefinition['options']>[number] {
   return {
     name: 'policy',
-    description: 'Installer trust policy',
+    description:
+      "Debugging override of the install policy (by default it follows the package's security level); local-developer also lets the same version overwrite different content",
     type: 'string',
     enum: [...INSTALL_POLICIES],
+  }
+}
+
+function grantNewPermissionsOption(): NonNullable<CommandDefinition['options']>[number] {
+  return {
+    name: 'grant-new-permissions',
+    property: 'grant_new_permissions',
+    description:
+      'On an upgrade, also grant the permissions the new version declares (listed as new_permissions)',
+    type: 'boolean',
   }
 }
 

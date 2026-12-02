@@ -7,7 +7,7 @@
  * carry.
  * Runs in browsers and Deno (fetch, crypto.subtle); no dependencies.
  */
-import type { AiWorkspaceClient, AiwsMigration, AiwsTemplateItem } from './aiworkspace_client';
+import type { AiWorkspaceClient, AiwsControlMigration, AiwsMigration, AiwsTemplateItem } from './aiworkspace_client';
 import type { NfspClient, WireRef } from './nfsp';
 /** The two service calls these drivers make (an `AiWorkspaceClient`, or a host's own session with the same shape). */
 export type AiwsExtRpc = Pick<AiWorkspaceClient, 'extBuild' | 'extExport'>;
@@ -24,8 +24,9 @@ export declare const AIWS_BUILD_STATE_FILE = ".aiws-build.json";
 /** The newest component.json / AIWS manifest version this module reads (older ones stay readable, Q19). Version 2
  * adds `kind: composite` and non-empty `deps`; version 3 `events`, the declarative `button`, composite `events` and
  * Workspace templates; version 4 `actions` and the composite projections; version 5 a composite's declared
- * `on_bind` / `on_init_control` (控件 on_bind TODO), and an HTML control's `"script"` for them. */
-export declare const AIWS_MANIFEST_VERSION = 5;
+ * `on_bind` / `on_init_control` (控件 on_bind TODO), and an HTML control's `"script"` for them; version 6 a template's
+ * `category` and a control's `migrations` in the AIWS manifest (PIKG freeze N2, M13). */
+export declare const AIWS_MANIFEST_VERSION = 6;
 /** The newest HTML Block host API (`window.aiws` v3: `emit`, `createBlock { parent, slot }`, `context.interactive`; v4:
  * `onConfig`, `serverNow`, `userState`, `mediaUrl`; v5: `aiws.on('bind')` / `aiws.on('init_control')` run without a page
  * before placing; v6: `aiws.query(sql, params?)` runs one SQL SELECT over the logical tables, answered as `doc.query
@@ -87,6 +88,7 @@ export interface AiwsManifestControl {
     description?: string;
     catalog?: Record<string, unknown>;
     deps?: string[];
+    migrations?: AiwsControlMigration[];
 }
 export interface AiwsManifest {
     manifest_version: number;

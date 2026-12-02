@@ -5,11 +5,11 @@ var __publicField = (obj, key, value) => {
   return value;
 };
 var _a;
-import { N as NODE_IDENTITY_SCHEMA_V2, s as DID, aK as newDeviceDocumentByJwk, aL as verifyJwtEdDSA, aM as deviceDocumentToOrderedJson, aN as decodeJwtClaimWithoutVerify, aO as commonjsGlobal, aP as DEFAULT_EXPIRE_TIME, aQ as buckyosGetUnixTimestamp, aR as getPublicKeyXFromPrivatePem, aS as getXFromJwk, aT as createJwkByX, aU as newOwnerDocument, aV as ownerDocumentSetDefaultZoneDid, aW as ownerDocumentToOrderedJson, aX as oodDescriptionToString, aY as parseOODDescription, aZ as encodeZoneBootDocument, a_ as newZoneBootDocument, a$ as encodeDeviceDocument, b0 as newDeviceMiniDocumentByDeviceDocument, b1 as deviceMiniDocumentToJwt, b2 as newZoneDocument, b3 as encodeZoneDocument, b4 as zoneDocumentToOrderedJson, b5 as newDeviceMiniDocument, b6 as newDeviceDocumentByMiniDocument, ak as calcPkgMetaObjId } from "./ndn_types-0fac2499.mjs";
-import { ax } from "./ndn_types-0fac2499.mjs";
+import { N as NODE_IDENTITY_SCHEMA_V2, s as DID, aO as newDeviceDocumentByJwk, aM as verifyJwtEdDSA, aP as deviceDocumentToOrderedJson, aQ as decodeJwtClaimWithoutVerify, aR as commonjsGlobal, aS as DEFAULT_EXPIRE_TIME, aT as buckyosGetUnixTimestamp, aK as getPublicKeyXFromPrivatePem, aU as getXFromJwk, aV as createJwkByX, aW as newOwnerDocument, aX as ownerDocumentSetDefaultZoneDid, aY as ownerDocumentToOrderedJson, aZ as oodDescriptionToString, a_ as parseOODDescription, a$ as encodeZoneBootDocument, b0 as newZoneBootDocument, b1 as encodeDeviceDocument, b2 as newDeviceMiniDocumentByDeviceDocument, b3 as deviceMiniDocumentToJwt, b4 as newZoneDocument, b5 as encodeZoneDocument, b6 as zoneDocumentToOrderedJson, b7 as newDeviceMiniDocument, b8 as newDeviceDocumentByMiniDocument, ak as calcPkgMetaObjId } from "./ndn_types-57784535.mjs";
+import { ax } from "./ndn_types-57784535.mjs";
 import { Buffer as Buffer$1 } from "node:buffer";
 import { pbkdf2Sync, createPublicKey, createPrivateKey, createECDH, createHmac } from "node:crypto";
-import { h as hashPassword } from "./account-7a7bde6f.mjs";
+import { h as hashPassword } from "./account-f9b69950.mjs";
 const DEVICE_DOC_JWT_FILE_NAME = "device_doc.jwt";
 const DEVICE_MINI_DOC_JWT_FILE_NAME = "device_mini_doc.jwt";
 const NODE_GATEWAY_PARAMS_FILE_NAME = "node_gateway_params.json";

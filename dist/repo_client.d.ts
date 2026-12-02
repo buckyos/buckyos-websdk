@@ -55,6 +55,8 @@ export interface RepoListFilter {
     origin?: string;
     content_name?: string;
     owner_did?: string;
+    /** Only what this Zone user stored (`published_by` on the record's meta). */
+    publisher?: string;
 }
 export interface RepoStat {
     total_objects: number;
@@ -87,7 +89,7 @@ export declare class RepoClient {
     private rpcClient;
     constructor(rpcClient: kRPCClient);
     setSeq(seq: number): void;
-    store(contentId: string): Promise<ObjId>;
+    store(contentId: string, publisher?: string): Promise<ObjId>;
     collect(contentMeta: unknown, referralProof?: RepoActionProof): Promise<string>;
     pin(contentId: string, downloadProof: RepoActionProof): Promise<boolean>;
     unpin(contentId: string, force?: boolean): Promise<boolean>;

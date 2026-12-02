@@ -1,13 +1,21 @@
 import type { CommandContext } from '../core/context.ts'
 import type { CommandModule } from '../core/command.ts'
-import { EXIT_PERMISSION, EXIT_UNAVAILABLE, ToolError, UsageError } from '../core/errors.ts'
+import { EXIT_AUTH, EXIT_OPERATION, EXIT_PERMISSION, EXIT_UNAVAILABLE, ToolError, UsageError } from '../core/errors.ts'
 import {
   AIWS_MANIFEST_FILE,
   AIWS_MANIFEST_VERSION,
   aiwsContentDigest,
   controlSkeleton,
 } from 'buckyos/node'
-import { createDeterministicTarGz, digestFile, readTarGz, sha256Bytes } from './pikg_archive.ts'
+import {
+  createDeterministicTarGz,
+  createDirSnapshot,
+  digestFile,
+  fileReadableStream,
+  listTarGzStream,
+  readTarGz,
+  sha256Bytes,
+} from './pikg_archive.ts'
 import {
   lintSkillPackage,
   readSkillDirectory,
@@ -50,6 +58,11 @@ import {
   validateServiceConfigTips,
   validateSnapshot,
   validateSubpackageName,
+  DIR_CHUNKS_SUFFIX,
+  DIR_SNAPSHOT_SUFFIX,
+  signAppDoc,
+  type ValidatedPikg,
+  writeSignedPikg,
 } from './pikg_protocol.ts'
 import {
   distributionManifestView,
@@ -60,7 +73,7 @@ import {
   readDistributionManifest,
 } from '../runtime/host.ts'
 import { PROTOCOL_VERSION, SDK_VERSION, TOOL_VERSION } from '../version.ts'
-import { identityCandidateView } from '../core/identity.ts'
+import { identityCandidateView, resolveIdentityMaterial, scanIdentityCandidates } from '../core/identity.ts'
 
 const basename = (path: string) => getHost().path.basename(path)
 const dirname = (path: string) => getHost().path.dirname(path)
@@ -77,10 +90,12 @@ const SHA256_ID = /^sha256:[0-9a-f]{64}$/
 const OBJECT_ID = /^(?:appdoc|pkg):[0-9a-f]{64}$/
 const SAFE_GENERATED_FILE = /^[A-Za-z0-9._-]+$/
 const OBJECT_OUTPUT = { type: 'object' as const, additionalProperties: true }
-const APP_KINDS = ['static-web', 'script', 'docker', 'agent-skills', 'aiws-controls', 'ext-tools']
+const APP_KINDS = ['static-web', 'script', 'docker', 'agent', 'agent-skills', 'aiws-controls', 'ext-tools']
 const PATH_KINDS: Record<string, { key: string; category: string; selectorType: string }> = {
   'static-web': { key: 'web', category: 'web', selectorType: 'static' },
   script: { key: 'script', category: 'dapp', selectorType: 'single' },
+  // Agent template: the Agent package (agent.toml, role.md, behaviors/, skills) every Agent made from it runs
+  agent: { key: 'agent', category: 'agent', selectorType: 'single' },
   'agent-skills': { key: 'agent_skills', category: 'agent_skills', selectorType: 'single' },
   // AI Workspace controls: one bundle (aiws-manifest.json + controls/<dir>/), installed into the AI Workspace library
   'aiws-controls': { key: 'aiws', category: 'aiws', selectorType: 'single' },
@@ -135,6 +150,8 @@ interface DockerSource {
 interface SubpackageInput {
   selector?: Record<string, string>
   required: boolean
+  /** `dir`: a DirObject with its objects and chunks instead of one tar.gz (aiws packages only). */
+  format?: 'dir'
   source: PathSource | DockerSource
 }
 
@@ -160,7 +177,7 @@ interface DistManifest {
   generated_files: Record<string, GeneratedFileRecord>
   subpackages: Record<
     string,
-    { source_kind: string; size: number; digest: string; pkg_objid: string }
+    { source_kind: string; format?: 'dir'; size: number; digest: string; pkg_objid: string }
   >
 }
 
@@ -170,6 +187,8 @@ interface PreparedSubpackage {
   payloadPath: string
   digest: GeneratedFileRecord
   docker?: DockerImageInfo
+  /** A `dir` sub package: its DirObject and the snapshot files written for it. */
+  dir?: { root: string; totalSize: number; files: string[] }
 }
 
 function packageEnvironmentQualifier(
@@ -296,6 +315,7 @@ export function createPikgModule(dependencies: PikgModuleDependencies = {}): Com
           'buckyos --non-interactive pikg init . --owner did:bns:alice --kind aiws-controls --source ./aiws',
           'buckyos --non-interactive pikg init . --owner did:bns:alice --kind aiws-controls --source ./aiws --composite',
           'buckyos --non-interactive pikg init . --name ext-media --owner did:bns:root --kind ext-tools --source ./ext-media',
+          'buckyos --non-interactive pikg init . --name helper --owner did:bns:alice --kind agent --source ./agent',
         ],
         handler: async (ctx, input) => await initCommand(ctx, input, docker),
       },
@@ -361,6 +381,42 @@ export function createPikgModule(dependencies: PikgModuleDependencies = {}): Com
         examples: ['buckyos pikg info ./dapp_dist/demo-0.1.0.pikg'],
         handler: async (ctx, input) =>
           await inspectPikg(resolveFromCwd(ctx, expectInputString(input, 'pikg_path'))),
+      },
+      {
+        verb: 'sign',
+        summary: 'Sign the App Document of a local PIKG (APPDOC.jwt)',
+        description:
+          'Checks the package, signs its App Document with the private key of the selected identity (or --key with --did) and writes APPDOC.jwt next to APPDOC.json. The AppDoc Object ID stays; the pikg digest changes.',
+        positionals: [{ name: 'pikg_path', description: 'Local .pikg file' }],
+        options: [
+          { name: 'out', description: 'Write the signed package here instead of replacing the input', type: 'string' },
+          { name: 'key', description: 'Ed25519 private key (PKCS#8 PEM) to sign with instead of an identity', type: 'string' },
+          { name: 'did', description: 'Signer DID for --key', type: 'string' },
+        ],
+        inputSchema: {
+          type: 'object',
+          properties: {
+            pikg_path: { type: 'string', minLength: 1 },
+            out: { type: 'string', minLength: 1 },
+            key: { type: 'string', minLength: 1 },
+            did: { type: 'string', minLength: 1 },
+          },
+          required: ['pikg_path'],
+          additionalProperties: false,
+        },
+        outputSchema: OBJECT_OUTPUT,
+        resultSchemaVersion: 1,
+        access: { mode: 'fixed', level: 'write' },
+        asyncMode: 'sync',
+        requiresSession: false,
+        execution: 'local',
+        networkAccess: false,
+        examples: [
+          'buckyos pikg sign ./dapp_dist/demo-0.1.0.pikg',
+          'buckyos --identity did:bns:alice pikg sign ./demo-0.1.0.pikg --out ./demo-0.1.0.signed.pikg',
+          'buckyos pikg sign ./demo-0.1.0.pikg --key ./publisher.pem --did did:bns:alice',
+        ],
+        handler: async (ctx, input) => await signCommand(ctx, input),
       },
       {
         verb: 'clean',
@@ -461,6 +517,13 @@ async function doctorCommand(
         !missingSources.includes(resolve(metaDir, skills.source.path))
       ) {
         checks.push(await skillLintCheck(app.name, resolve(metaDir, skills.source.path)))
+      }
+      const agent = pikg.sub_pkgs[PATH_KINDS.agent.key]
+      if (
+        agent?.source.type === 'path' &&
+        !missingSources.includes(resolve(metaDir, agent.source.path))
+      ) {
+        checks.push(await agentPackageCheck(ctx, resolve(metaDir, agent.source.path)))
       }
       if (app.categories[0] === PATH_KINDS['ext-tools'].category) {
         const catalog = optionalInputString(input, 'catalog')
@@ -594,6 +657,9 @@ async function initCommand(
       } else if (kind === 'agent-skills') {
         await writeSkillsSkeleton(absoluteSource, name)
         sourceSummary.skeleton = true
+      } else if (kind === 'agent') {
+        await writeAgentSkeleton(absoluteSource, name)
+        sourceSummary.skeleton = true
       } else {
         await ctx.io.stderr(`warning: source does not exist yet: ${sourceSummary.path}\n`)
       }
@@ -611,7 +677,7 @@ async function initCommand(
     categories: [PATH_KINDS[kind]?.category ?? 'dapp'],
     permissions: [],
     selector_type: PATH_KINDS[kind]?.selectorType ?? 'single',
-    service_config_tips: {},
+    service_config_tips: kind === 'agent' ? AGENT_SERVICE_CONFIG : {},
   }
   const pikgMeta = {
     schema_version: 1,
@@ -643,7 +709,7 @@ async function initCommand(
       categories: appMeta.categories,
       permissions: [],
       selector_type: appMeta.selector_type,
-      service_config_tips: {},
+      service_config_tips: appMeta.service_config_tips,
     },
     subpackage: {
       key: subpackageKey,
@@ -659,6 +725,174 @@ async function initCommand(
 }
 
 const MAX_SKILL_SOURCE_BYTES = 64 * 1024 * 1024
+const MAX_AGENT_PAYLOAD_BYTES = 1024 * 1024 * 1024
+const AGENT_SKILL_DIRS = ['cmd_skills', 'plan_skills', 'goal_skills']
+
+/** The service an Agent template must declare (control_panel `agent_mgr`: the `www` endpoint the Agent's runtime App
+ * serves its WebUI and kRPC on). */
+const AGENT_SERVICE_CONFIG: Record<string, unknown> = {
+  service_endpoints: {
+    www: {
+      protocol: 'http',
+      inner_port: 4060,
+      required: true,
+      expose: { route: { type: 'web' }, scope: '', allow_guest: false },
+    },
+  },
+}
+
+/** An Agent template skeleton: `agent.toml` with one chat rule, the identity prompts and one behavior. Everything else
+ * (more behaviors, skills, Goals) follows the built-in template, buckyos `src/apps/jarvis_agent/agent/`. */
+async function writeAgentSkeleton(dir: string, name: string): Promise<void> {
+  const host = getHost()
+  await host.mkdir(join(dir, 'behaviors'), { recursive: true })
+  await host.mkdir(join(dir, 'cmd_skills'), { recursive: true })
+  await host.writeTextFile(
+    join(dir, 'agent.toml'),
+    [
+      `# Agent template ${name}, loaded by the OpenDAN Agent Loader. Every section and its defaults: buckyos`,
+      '# doc/sdk/OpenDAN_Agent_Dev_Guide.md and the built-in template src/apps/jarvis_agent/agent/agent.toml.',
+      '',
+      '[runtime]',
+      'language = "en"',
+      '',
+      '[llm_context]',
+      'model = "llm.chat"',
+      'max_tokens = 8192',
+      '',
+      '[llm_context.provider]',
+      'type = "buckyos"',
+      '',
+      '[llm_context.tools]',
+      'enabled = true',
+      '',
+      '[loader]',
+      'agent_state_service = true',
+      'webui = true',
+      '',
+      '[[loader.ui]]',
+      'on = "msg.chat"',
+      'session_class = "ui"',
+      'sid_strategy = "per_peer"',
+      '',
+      '[session.ui]',
+      'default_behavior = "chat"',
+      'default_cmd_skills = []',
+      '',
+    ].join('\n'),
+  )
+  await host.writeTextFile(join(dir, 'role.md'), `You are ${name}, a personal Agent running on BuckyOS. Say here what you are for and how you work.\n`)
+  await host.writeTextFile(join(dir, 'self.md'), 'What this Agent has learned about itself and its owner; it keeps this file up to date.\n')
+  await host.writeTextFile(
+    join(dir, 'behaviors', 'chat.toml'),
+    [
+      '[meta]',
+      'name = "chat"',
+      'objective = "Talk with the owner: answer directly, and use the shell for what needs a command."',
+      '',
+      '[prompt]',
+      'mode = "function_call"',
+      'system = \"\"\"',
+      "Answer in the user's language. When a question needs a command, run it and report what it showed.",
+      '\"\"\"',
+      '',
+      '[capabilities]',
+      'tool_whitelist = ["group:bash_core"]',
+      '',
+      '[budget]',
+      'max_tool_iterations = 16',
+      'max_consecutive_errors = 4',
+      '',
+      '[model]',
+      'preferred = "llm.chat"',
+      '',
+    ].join('\n'),
+  )
+}
+
+/** M8: the Agent Loader's own start-up checks (`opendan check-package <dir>`) on an Agent package, from this node's
+ * BuckyOS (`$BUCKYOS_ROOT/bin/opendan/`). Without a Loader on this machine the check is skipped. */
+async function agentPackageCheck(ctx: CommandContext, source: string): Promise<Record<string, unknown>> {
+  const check = { name: 'agent_package', path: source }
+  const host = getHost()
+  const loader = host.policy.subprocesses.find((command) => /[\\/]opendan(?:\.exe)?$/.test(command))
+  if (!loader) return { ...check, status: 'skipped', detail: 'no Agent Loader is allowed to run here' }
+  let directory = source
+  let temporary: string | undefined
+  try {
+    if (!(await host.stat(source)).isDirectory) {
+      await host.mkdir(ctx.configStore.root, { recursive: true })
+      temporary = await host.makeTempDir({ dir: ctx.configStore.root, prefix: '.pikg-agent-' })
+      for (const entry of await readTarGz(await host.readFile(source), MAX_AGENT_PAYLOAD_BYTES)) {
+        await host.mkdir(dirname(join(temporary, entry.path)), { recursive: true })
+        await host.writeFile(join(temporary, entry.path), entry.bytes, entry.executable ? { mode: 0o755 } : {})
+      }
+      directory = temporary
+    }
+    let result
+    try {
+      result = await host.run(loader, ['check-package', directory])
+    } catch (error) {
+      if (isHostError(error, 'NotFound')) {
+        return { ...check, status: 'skipped', detail: `${loader} is not installed: the Agent Loader checks did not run` }
+      }
+      throw error
+    }
+    let report: { ok?: unknown; problems?: unknown } | undefined
+    try {
+      report = JSON.parse(new TextDecoder().decode(result.stdout))
+    } catch {
+      report = undefined
+    }
+    const problems = Array.isArray(report?.problems)
+      ? (report!.problems as Array<{ file?: unknown; message?: unknown }>).map((problem) =>
+        `${String(problem.file ?? '')}: ${String(problem.message ?? '')}`
+      )
+      : []
+    if (result.code === 0 && report?.ok === true) return { ...check, status: 'ok', loader }
+    if (result.code === 1 && report) return { ...check, status: 'error', loader, errors: problems }
+    return {
+      ...check,
+      status: 'error',
+      loader,
+      detail: `check-package exited ${result.code}: ${new TextDecoder().decode(result.stderr).trim().slice(0, 500)}`,
+    }
+  } finally {
+    if (temporary) await removeTreeIfExists(temporary)
+  }
+}
+
+/** M11: the skills a package carries (an `agent_skills` sub package, or the skill directories of an Agent template)
+ * pass the checks the Agent makes at install; an error stops the build or the pack. */
+async function lintPackagedSkills(appName: string, distDir: string, validated: ValidatedPikg): Promise<void> {
+  for (const sub of validated.subpackages) {
+    if ((sub.key !== PATH_KINDS['agent-skills'].key && sub.key !== PATH_KINDS.agent.key) || sub.format !== 'tar.gz') continue
+    const agent = sub.key === PATH_KINDS.agent.key
+    const skillPath = (path: string) => {
+      const parts = path.split('/')
+      if (!(agent ? AGENT_SKILL_DIRS : SKILL_DIRS).includes(parts[0])) return false
+      return !(parts.length >= 3 && parts[2] === 'revisions' && parts[0] !== 'tools')
+    }
+    const listing = await listTarGzStream(
+      fileReadableStream(join(distDir, sub.payload_path)),
+      agent ? MAX_AGENT_PAYLOAD_BYTES : MAX_SKILL_SOURCE_BYTES,
+      skillPath,
+    )
+    const files = new Map<string, SkillPackageFile>()
+    for (const [path, bytes] of listing.captured) files.set(path, { bytes })
+    if (agent && files.size === 0) continue
+    const errors = lintSkillPackage(appName, files).findings.filter((finding) => finding.level === 'error')
+    if (errors.length > 0) {
+      throw new ToolError(
+        'SKILL_LINT_FAILED',
+        `${sub.key}: ${errors.map((finding) => finding.note).join('; ')}`,
+        EXIT_OPERATION,
+        false,
+        { sub_package: sub.key, errors },
+      )
+    }
+  }
+}
 
 /** `pikg doctor` of an `agent_skills` source (a directory or a `.tar.gz`): the checks the Agent makes when the package is
  * installed. What makes it uninstallable fails the check; the rest are warnings. */
@@ -857,6 +1091,7 @@ async function readExtToolsManifestFile(
   const manifest = value as ExtToolsManifest
   manifest.requires ??= []
   manifest.conflicts ??= []
+  manifest.provides ??= []
   return { text, manifest, errors }
 }
 
@@ -1075,7 +1310,22 @@ async function buildCommand(
     ) {
       const payloadPath = join(temporary, `${key}.tar.gz`)
       let dockerInfo: DockerImageInfo | undefined
-      if (subpackage.source.type === 'path') {
+      if (subpackage.format === 'dir' && subpackage.source.type === 'path') {
+        const sourcePath = await getHost().realPath(resolve(metaDir, subpackage.source.path))
+        if (!(await getHost().stat(sourcePath)).isDirectory) {
+          throw new UsageError('INVALID_SOURCE', `${key} source of a dir sub package must be a directory`)
+        }
+        const files = [`${key}${DIR_SNAPSHOT_SUFFIX}`, `${key}${DIR_CHUNKS_SUFFIX}`]
+        const snapshot = await createDirSnapshot(sourcePath, key, join(temporary, files[0]), join(temporary, files[1]))
+        prepared.push({
+          key,
+          input: subpackage,
+          payloadPath: join(temporary, files[0]),
+          digest: { size: snapshot.totalSize, digest: snapshot.root },
+          dir: { root: snapshot.root, totalSize: snapshot.totalSize, files },
+        })
+        continue
+      } else if (subpackage.source.type === 'path') {
         const sourcePath = await getHost().realPath(resolve(metaDir, subpackage.source.path))
         const info = await getHost().stat(sourcePath)
         if (info.isDirectory) {
@@ -1143,13 +1393,14 @@ async function buildCommand(
         throw new UsageError('PACKAGE_NAME_COLLISION', `subpackage names collide at ${packageName}`)
       }
       packageNames.add(packageName)
-      const payloadHash = item.digest.digest.slice('sha256:'.length)
       const packageMeta = createPackageMeta(
         packageName,
         appMeta.version,
         appMeta.author,
         appMeta.owner,
-        { size: item.digest.size, sha256: payloadHash, crc32: 0 },
+        item.dir
+          ? { size: item.dir.totalSize, content: item.dir.root }
+          : { size: item.digest.size, sha256: item.digest.digest.slice('sha256:'.length) },
         timestamp,
       )
       packageObjects[packageMeta.objectId] = packageMeta.value
@@ -1161,8 +1412,8 @@ async function buildCommand(
       }
       contentIndex[item.digest.digest] = {
         sub_pkg_name: item.key,
-        path: `${item.key}.tar.gz`,
-        format: 'tar.gz',
+        path: item.dir ? `objects/${item.dir.root}.json` : `${item.key}.tar.gz`,
+        format: item.dir ? 'dir' : 'tar.gz',
         size: item.digest.size,
         digest: item.digest.digest,
       }
@@ -1181,6 +1432,7 @@ async function buildCommand(
       }
       generatedSubpackages[item.key] = {
         source_kind: item.input.source.type,
+        ...(item.dir ? { format: 'dir' as const } : {}),
         size: item.digest.size,
         digest: item.digest.digest,
         pkg_objid: packageMeta.objectId,
@@ -1219,12 +1471,13 @@ async function buildCommand(
     await writeJson(join(temporary, APPDOC_ENTRY), appDoc)
     await writeJson(join(temporary, PACKAGE_META_ENTRY), packageMeta)
     const validated = await validateSnapshot(temporary, appDoc, packageMeta)
+    await lintPackagedSkills(appMeta.name, temporary, validated)
     const generatedFiles: DistManifest['generated_files'] = {}
     for (
       const name of [
         APPDOC_ENTRY,
         PACKAGE_META_ENTRY,
-        ...prepared.map((item) => `${item.key}.tar.gz`),
+        ...prepared.flatMap((item) => item.dir ? item.dir.files : [`${item.key}.tar.gz`]),
       ]
     ) {
       const digest = await digestFile(join(temporary, name))
@@ -1257,6 +1510,7 @@ async function buildCommand(
       subpackages: validated.subpackages.map((item) => ({
         key: item.key,
         source_kind: pikgMeta.sub_pkgs[item.key].source.type,
+        format: item.format,
         size: item.payload_size,
         digest: item.payload_digest,
         pkg_objid: item.pkg_objid,
@@ -1283,6 +1537,7 @@ async function packCommand(
     await readJson(join(distDir, PACKAGE_META_ENTRY), PACKAGE_META_ENTRY),
   )
   const validated = await validateSnapshot(distDir, appDoc, packageMeta)
+  await lintPackagedSkills(String(appDoc.name ?? ''), distDir, validated)
   if (validated.appDocObjectId !== manifest.app_doc_object_id) {
     throw new ToolError(
       'INVALID_PACKAGE',
@@ -1314,6 +1569,78 @@ async function packCommand(
     await removeFileIfExists(temporary)
     throw error
   }
+}
+
+/** G1: sign the App Document. The key is the selected identity's (`--identity`, or the only identity found in the
+ * operations home or on this node), or a PEM given with `--key` and `--did`. A key kept only in a wallet (the BuckyOS
+ * App) cannot sign here. */
+async function signCommand(
+  ctx: CommandContext,
+  input: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const path = resolveFromCwd(ctx, expectInputString(input, 'pikg_path'))
+  const outInput = optionalInputString(input, 'out')
+  const destination = outInput ? resolveFromCwd(ctx, outInput) : path
+  const signer = await signingKey(ctx, input)
+  const before = await inspectPikg(path)
+  const jwt = await signAppDoc(before.app_doc, signer.privateKeyPem, signer.did)
+  const temporary = join(dirname(destination), `.${basename(destination)}.sign-${crypto.randomUUID()}`)
+  try {
+    await writeSignedPikg(path, temporary, jwt)
+    const after = await inspectPikg(temporary)
+    if (after.app.app_doc_object_id !== before.app.app_doc_object_id || after.signature?.signer_did !== signer.did) {
+      throw new ToolError('INVALID_PACKAGE', 'the signed package does not read back as signed', EXIT_OPERATION)
+    }
+    await replaceFile(temporary, destination)
+    return {
+      pikg_path: destination,
+      size: after.size,
+      pikg_digest: after.pikg_digest,
+      previous_pikg_digest: before.pikg_digest,
+      app_doc_object_id: after.app.app_doc_object_id,
+      app_doc_form: after.app_doc_form,
+      signature: after.signature,
+      signer_source: signer.source,
+    }
+  } catch (error) {
+    await removeFileIfExists(temporary)
+    throw error
+  }
+}
+
+async function signingKey(
+  ctx: CommandContext,
+  input: Record<string, unknown>,
+): Promise<{ did: string; privateKeyPem: string; source: string }> {
+  const keyPath = optionalInputString(input, 'key')
+  const did = optionalInputString(input, 'did')
+  if (keyPath) {
+    const signerDid = did ?? (ctx.config.identity?.startsWith('did:') ? ctx.config.identity : undefined)
+    if (!signerDid) throw new UsageError('MISSING_REQUIRED_INPUT', '--key needs --did <signer DID>')
+    const privateKeyPem = (await getHost().readTextFile(resolveFromCwd(ctx, keyPath))).trim()
+    return { did: signerDid, privateKeyPem, source: 'key-file' }
+  }
+  if (did) throw new UsageError('ARGUMENT_CONFLICT', '--did goes with --key; select an identity with --identity')
+  if (ctx.config.identity) {
+    const material = await resolveIdentityMaterial(ctx.config.identity, ctx.config)
+    return { did: material.did, privateKeyPem: material.privateKeyPem, source: material.source }
+  }
+  const scan = await scanIdentityCandidates(ctx.config)
+  if (scan.candidates.length === 1) {
+    const material = scan.candidates[0].material
+    return { did: material.did, privateKeyPem: material.privateKeyPem, source: material.source }
+  }
+  if (scan.candidates.length > 1) {
+    throw new UsageError(
+      'IDENTITY_AMBIGUOUS',
+      `several identities can sign (${scan.candidates.map((candidate) => candidate.material.did).join(', ')}): select one with --identity`,
+    )
+  }
+  throw new ToolError(
+    'IDENTITY_NOT_FOUND',
+    'no identity with a private key is available to sign with: give one with --identity, or a key with --key and --did (a key that only lives in a wallet app cannot sign here)',
+    EXIT_AUTH,
+  )
 }
 
 async function cleanCommand(
@@ -1473,7 +1800,14 @@ function parsePikgMeta(value: Record<string, unknown>, app?: AppMeta): PikgMeta 
   for (const [key, raw] of Object.entries(rawSubpackages)) {
     validateSubpackageName(key)
     const subpackage = developmentObject(raw, `pikg.json.sub_pkgs.${key}`)
-    rejectUnknown(subpackage, ['selector', 'required', 'source'], `pikg.json.sub_pkgs.${key}`)
+    rejectUnknown(subpackage, ['selector', 'required', 'format', 'source'], `pikg.json.sub_pkgs.${key}`)
+    if (subpackage.format !== undefined && subpackage.format !== 'tar.gz' && subpackage.format !== 'dir') {
+      throw new UsageError('SCHEMA_VALIDATION_FAILED', `pikg.json.sub_pkgs.${key}.format must be tar.gz or dir`)
+    }
+    const dir = subpackage.format === 'dir'
+    if (dir && app && app.categories[0] !== PATH_KINDS['aiws-controls'].category) {
+      throw new UsageError('DIR_FORMAT_NOT_ALLOWED', `${key}: a dir sub package is only accepted in an aiws package`)
+    }
     const selector = developmentValidation(() =>
       canonicalSelector(subpackage.selector, `pikg.json.sub_pkgs.${key}.selector`)
     )
@@ -1487,10 +1821,12 @@ function parsePikgMeta(value: Record<string, unknown>, app?: AppMeta): PikgMeta 
       subpackages[key] = {
         ...(selector ? { selector } : {}),
         required: subpackage.required === undefined ? true : subpackage.required,
+        ...(dir ? { format: 'dir' as const } : {}),
         source: { type: 'path', path: developmentString(source.path, `${key}.source.path`) },
       }
     } else if (source.type === 'docker-image') {
       rejectUnknown(source, ['type', 'image'], `pikg.json.sub_pkgs.${key}.source`)
+      if (dir) throw new UsageError('INVALID_SOURCE', `${key}: a dir sub package comes from a directory`)
       subpackages[key] = {
         ...(selector ? { selector } : {}),
         required: subpackage.required === undefined ? true : subpackage.required,

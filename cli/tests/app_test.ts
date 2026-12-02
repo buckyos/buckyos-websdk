@@ -32,7 +32,11 @@ Deno.test('app module exposes the frozen beta 2.2 command surface', () => {
     'stop',
     'restart',
     'status',
+    'rollback',
+    'reconfigure',
     'publish',
+    'published',
+    'unpublish',
   ])
   assert(module.commands.every((command) => command.requiresSession))
   assertEquals(module.commands.find((command) => command.verb === 'uninstall')?.access, {
@@ -65,41 +69,64 @@ Deno.test('app cancel forwards force to Installer and preserves cleanup status',
   }
 })
 
-Deno.test('app publish reports a Repo candidate, not an authoritative release', async () => {
-  const root = await Deno.makeTempDir()
-  try {
-    const appDocPath = join(root, 'demo.appdoc.json')
-    const template = { app_type: 'web', pkg_list: { web: { pkg_id: 'all.web.demo#0.1.0' } } }
-    await Deno.writeTextFile(appDocPath, JSON.stringify(template))
-    const calls: RecordedCall[] = []
-    const clients = clientsFor(calls, (method, params) => {
-      assertEquals(method, 'app.publish')
-      assertEquals(params, { local_dir: '/srv/demo', app_doc: template })
+Deno.test('app published and unpublish call the shelf of the Zone Repo', async () => {
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (method, params) => {
+    if (method === 'apps.shelf.list') return { entries: [], mine: params.mine }
+    if (method === 'apps.shelf.unpublish') return { ok: true, ...params }
+    throw new Error(`unexpected method ${method}`)
+  })
+  assertEquals(await run('published', {}, clients), { entries: [], mine: true })
+  assertEquals(await run('published', { all: true }, clients), { entries: [], mine: false })
+  await run('unpublish', { package: 'demo.alice.bns.did@1.0.0' }, clients, {}, true)
+  await run('unpublish', { package: `cyfile:${'2'.repeat(64)}` }, clients, {}, true)
+  assertEquals(calls.slice(2).map((call) => call.params), [
+    { app_id: 'demo.alice.bns.did', version: '1.0.0' },
+    { content_id: `cyfile:${'2'.repeat(64)}` },
+  ])
+  await assertRejects(
+    () => run('unpublish', { package: 'demo.alice.bns.did@1.0.0' }, clients),
+    'CONFIRMATION_REQUIRED',
+  )
+})
+
+Deno.test('app rollback shows the plan, then submits it bound to its fingerprint', async () => {
+  const planned = inspection('pikg', 'a'.repeat(64))
+  const plan = planned.plan as Record<string, unknown>
+  plan.plan_use = 'UPGRADE'
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (method, params) => {
+    assertEquals(method, 'apps.rollback')
+    if (params.approved_plan_fingerprint === undefined) {
       return {
-        ok: true,
-        app_did: 'did:bns:demo',
-        app_doc_id: `appdoc:${'1'.repeat(64)}`,
-        pikg_digest: 'f'.repeat(64),
-        publish_status: 'repo_stored_candidate',
+        ...planned,
+        rollback: { from_version: '1.1.0', to_version: '1.0.0', data_rolled_back: false },
       }
-    })
-    const result = await run(
-      'publish',
-      { local_dir: '/srv/demo', app_doc: appDocPath },
-      clients,
-    ) as Record<string, unknown>
-    assertEquals(result.ok, undefined)
-    assertEquals(result.publish_status, 'repo_stored_candidate')
-    assertEquals(result.app_doc_signature, 'not-signed')
-    assertEquals(result.app_did_publication, 'not-published')
-    await assertRejects(
-      () => run('publish', { local_dir: 'relative/demo', app_doc: appDocPath }, clients),
-      'INVALID_ARGUMENT',
-    )
-    assertEquals(calls.length, 1)
-  } finally {
-    await Deno.remove(root, { recursive: true })
-  }
+    }
+    assertEquals(params.plan, plan)
+    assertEquals(params.approved_plan_fingerprint, plan.plan_fingerprint)
+    return { action: 'upgrade', task_id: 'task-rollback', version_decision: 'rollback_to_previous' }
+  })
+  const dry = await run('rollback', { app_name: 'demo', dry_run: true }, clients) as Record<
+    string,
+    unknown
+  >
+  assertEquals(
+    ((dry.preflight as Record<string, unknown>).rollback as Record<string, unknown>).to_version,
+    '1.0.0',
+  )
+  const result = await run(
+    'rollback',
+    { app_name: 'demo', no_wait: true },
+    clients,
+    {},
+    true,
+  ) as Record<
+    string,
+    unknown
+  >
+  assertEquals(result.task_id, 'task-rollback')
+  assertEquals(calls.length, 3)
 })
 
 Deno.test('app fetch normalizes a BNS short name before calling Installer', async () => {
@@ -214,6 +241,110 @@ Deno.test('fetch writes a private v4 plan and does not silently overwrite it', a
   } finally {
     await Deno.remove(root, { recursive: true })
   }
+})
+
+Deno.test('install of an aiws package needs no plan file and prints the levels before confirming', async () => {
+  const aiws = inspection('catalog')
+  ;(aiws.plan as Record<string, unknown>).app_doc = { app_type: 'aiws' }
+  Object.assign(aiws, {
+    trust: {
+      security_level: 'unsigned',
+      content_class: 'sandboxed_code',
+      risk_level: 'medium',
+      source: 'cli',
+      risk_items: ['html_controls'],
+    },
+    landing: { kind: 'aiws', installed: null, version_decision: null, version_rejection: null },
+    high_risk_params: {},
+    standards: [],
+    caller_is_admin: true,
+    size: { bytes: 10, limit_bytes: 100, exceeded: false },
+    blockers: [],
+  })
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (method, params) => {
+    if (method === 'apps.inspect') {
+      assertEquals(params.options, {})
+      return aiws
+    }
+    if (method === 'apps.submit') {
+      assertEquals(
+        params.approved_plan_fingerprint,
+        (aiws.plan as Record<string, unknown>).plan_fingerprint,
+      )
+      return { action: 'installed', task_id: null, pkg_id: 'controls' }
+    }
+    throw new Error(`unexpected method ${method}`)
+  })
+  const result = await run('install', { source: 'demo' }, clients, {}, true) as Record<
+    string,
+    unknown
+  >
+  assertEquals(result.pkg_id, 'controls')
+  assertEquals(calls.map((call) => call.method), ['apps.inspect', 'apps.submit'])
+})
+
+Deno.test('install stops before confirming when the front door rejects the version', async () => {
+  const blocked = inspection('catalog')
+  Object.assign(blocked, {
+    landing: {
+      kind: 'app',
+      installed: null,
+      version_decision: null,
+      version_rejection: { code: 'same_version_different_content', version: '1.0.0' },
+    },
+    blockers: ['version_rejected'],
+  })
+  const clients = clientsFor([], (method) => {
+    if (method === 'apps.plan.recompute' || method === 'apps.inspect') return blocked
+    if (method === 'apps.details') throw new Error('RPC call error: APP_NOT_INSTALLED: demo')
+    throw new Error(`unexpected method ${method}`)
+  })
+  const root = await Deno.makeTempDir()
+  try {
+    const planPath = join(root, 'demo.install-plan.json')
+    await Deno.writeTextFile(planPath, JSON.stringify(samplePlan('catalog')))
+    await assertRejects(
+      () => run('install', { source: 'demo', plan: planPath }, clients, {}, true),
+      'VERSION_REJECTED',
+    )
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test('upgrade with --grant-new-permissions recomputes the plan with the new permissions', async () => {
+  const upgrade = inspection('catalog')
+  const plan = upgrade.plan as Record<string, unknown>
+  plan.plan_use = 'UPGRADE'
+  plan.install_params = { permissions: [{ scope_path: 'old', actions: ['read'], required: true }] }
+  const status = upgrade.status as Record<string, unknown>
+  status.new_permissions = [{ scope_path: 'new', actions: ['read'], required: true }]
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (method, params) => {
+    if (method === 'apps.upgrade.check') {
+      return { items: [{ app_did: 'did:bns:demo', state: 'PERMISSION_RECONFIRM_REQUIRED' }] }
+    }
+    if (method === 'apps.details') return installedDetails()
+    if (method === 'apps.inspect') return upgrade
+    if (method === 'apps.plan.recompute') {
+      assertEquals(
+        ((params.install_params as Record<string, unknown>).permissions as unknown[]).length,
+        2,
+      )
+      return upgrade
+    }
+    if (method === 'apps.submit') return { action: 'upgrade', task_id: 'task-1' }
+    throw new Error(`unexpected method ${method}`)
+  })
+  await run(
+    'upgrade',
+    { app_name: 'demo', grant_new_permissions: true, no_wait: true },
+    clients,
+    {},
+    true,
+  )
+  assert(calls.some((call) => call.method === 'apps.plan.recompute'))
 })
 
 Deno.test('install requires a plan when the App is not installed', async () => {

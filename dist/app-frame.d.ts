@@ -479,6 +479,18 @@ export declare class AppFrameClient {
         theme?: 'light' | 'dark';
         locale?: string;
     }): Promise<SelectDialogResult>;
+    /**
+     * Shows the system installer dialog (`sysdlg/app_installer`) for a `.pikg`: a Zone file (`zone_path`), or the system
+     * picker when there is none. The App never installs anything itself (PIKG §3.6): the dialog inspects the package,
+     * shows its security and risk levels and asks an administrator to confirm. Resolves with what was installed, or
+     * `{ action: 'closed' }`; in the shell the dialog is drawn over this App's window, in a standalone tab the
+     * installer page of the Zone's system entry is framed over this page.
+     */
+    openAppInstaller(params?: AppInstallerParams, options?: {
+        signal?: AbortSignal;
+        theme?: 'light' | 'dark';
+        locale?: string;
+    }): Promise<AppInstallerResult>;
     /** Whether the Shell takes offers from this document (`transfer.v1` on both sides, link connected). */
     get transferAvailable(): boolean;
     /** Once per document, after the first `frame.init` that lists `transfer.v1`: one port, to the exact Shell origin. */
@@ -581,18 +593,51 @@ export declare class PreviewEmbedHost {
     dispose(): void;
 }
 export declare const SELECT_EMBED_PATH = "/embed/sysdlg/select";
+export declare const APP_INSTALLER_EMBED_PATH = "/embed/sysdlg/app_installer";
+/** The system installer dialog; a shell that offers it lists this path among its capabilities. */
+export declare const APP_INSTALLER_DIALOG_PATH: "sysdlg/app_installer";
+/** Where a package lands; the installer warns when the package is another kind than the one expected. */
+export type PikgLandingKind = 'app' | 'agent_template' | 'aiws' | 'ext_tools' | 'agent_skills';
+/** What an App may ask the installer for: a Zone file (DFS path, `/home/alice/x.pikg`) or the picker, the kind it
+ * expects, and the Agent a skill package is meant for. Who installs and what is approved is the dialog's. */
+export interface AppInstallerParams {
+    zone_path?: string;
+    expect_kind?: PikgLandingKind;
+    agent_id?: string;
+}
+/** `detail`: an App's AppInstanceId, an Agent template's id, the Agent a skill package went onto, or the AI Workspace library package. */
+export type AppInstallerResult = {
+    action: 'installed';
+    kind: PikgLandingKind;
+    app_id: string;
+    version: string;
+    detail?: string;
+} | {
+    action: 'closed';
+};
+/** Checks a result that crossed a window boundary; undefined when its shape is not valid. */
+export declare function readAppInstallerResult(value: unknown): AppInstallerResult | undefined;
 export interface SelectEmbedInit {
     nonce: string;
     params: unknown;
     theme: 'light' | 'dark';
     locale: string;
 }
-/** App side of `buckyos.sysdlg-embed`: the full-page layer that frames the picker. One at a time per page. */
+/** App side of `buckyos.sysdlg-embed` for the file picker. One system dialog at a time per page. */
 export declare function openSelectEmbed(systemOrigin: string, params: SelectDialogParams, options?: {
     signal?: AbortSignal;
     theme?: 'light' | 'dark';
     locale?: string;
 }): Promise<SelectDialogResult>;
+/**
+ * The system installer dialog (`sysdlg/app_installer`) for a `.pikg`, framed from the Zone's system entry over a
+ * standalone App page (`APP_INSTALLER_EMBED_PATH`). Same protocol as the picker; see `AppFrameClient.openAppInstaller`.
+ */
+export declare function openAppInstallerEmbed(systemOrigin: string, params?: AppInstallerParams, options?: {
+    signal?: AbortSignal;
+    theme?: 'light' | 'dark';
+    locale?: string;
+}): Promise<AppInstallerResult>;
 /** System side: the picker page at `SELECT_EMBED_PATH`. Works only for an embedding page whose origin `accept` admits. */
 export declare class SelectEmbedHost {
     private options;

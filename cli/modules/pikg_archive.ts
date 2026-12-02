@@ -1,3 +1,4 @@
+import { pikg } from 'buckyos/node'
 import { ToolError, UsageError } from '../core/errors.ts'
 import {
   getHost,
@@ -17,15 +18,8 @@ const ZIP_CENTRAL_SIGNATURE = 0x02014b50
 const ZIP_EOCD_SIGNATURE = 0x06054b50
 const ZIP64_EOCD_SIGNATURE = 0x06064b50
 const ZIP64_LOCATOR_SIGNATURE = 0x07064b50
-const MAX_CENTRAL_DIRECTORY = 64 * 1024 * 1024
-export const MAX_PIKG_ENTRIES = 4096
-
-const CRC_TABLE = new Uint32Array(256)
-for (let index = 0; index < CRC_TABLE.length; index++) {
-  let value = index
-  for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0)
-  CRC_TABLE[index] = value >>> 0
-}
+export const MAX_PIKG_ENTRIES: number = pikg.MAX_PIKG_ENTRIES
+export const MAX_PIKG_DIR_ENTRIES: number = pikg.MAX_PIKG_DIR_ENTRIES
 
 export interface FileDigest {
   size: number
@@ -46,6 +40,7 @@ export interface ZipEntry {
   isDirectory: boolean
 }
 
+/** A ZIP on the host, its directory read and checked by the SDK reader. */
 export interface OpenZip {
   path: string
   size: number
@@ -67,21 +62,95 @@ interface ZipWriteSource {
   name: string
   bytes?: Uint8Array
   path?: string
+  /** Only these bytes of `path`. */
+  range?: { offset: number; length: number }
+  /** An entry of another package, copied stored. */
+  zip?: { archive: OpenZip; entry: ZipEntry }
 }
 
-export async function digestFile(path: string): Promise<FileDigest> {
+/** The SDK reader reports a package problem as `PikgError`; the CLI reports `INVALID_PACKAGE` (exit 6) or a usage
+ * error (exit 2). */
+export function toolError(error: unknown): unknown {
+  if (!(error instanceof Error) || error.name !== 'PikgError') return error
+  const failure = error as Error & { code: string; stage: string; entry?: string }
+  if (failure.code === 'INVALID_PACKAGE') {
+    return new ToolError('INVALID_PACKAGE', failure.message, 6, false, {
+      stage: failure.stage,
+      ...(failure.entry ? { entry: failure.entry } : {}),
+    })
+  }
+  return new UsageError(failure.code, failure.message)
+}
+
+export function mapErrors<A extends unknown[], R>(run: (...args: A) => R): (...args: A) => R {
+  return (...args: A): R => {
+    let result: R
+    try {
+      result = run(...args)
+    } catch (error) {
+      throw toolError(error)
+    }
+    if (result instanceof Promise) {
+      return result.catch((error: unknown) => {
+        throw toolError(error)
+      }) as R
+    }
+    return result
+  }
+}
+
+export const hostHash = (): { update(bytes: Uint8Array): void; digestHex(): string } => getHost().createHash('sha256')
+
+/** A host file as a random-access source for the SDK reader: one handle, reads in turn. */
+export async function hostFileSource(path: string): Promise<{ size: number; read(offset: number, length: number): Promise<Uint8Array>; close(): Promise<void> }> {
+  const stat = await getHost().stat(path)
+  if (!stat.isFile) throw new ToolError('INVALID_PACKAGE', 'PIKG is not a ZIP file', 6, false, { stage: 'container' })
+  let file: HostFile | undefined
+  let queue: Promise<unknown> = Promise.resolve()
+  const read = async (offset: number, length: number): Promise<Uint8Array> => {
+    file ??= await getHost().open(path, { read: true })
+    await file.seek(offset)
+    const output = new Uint8Array(length)
+    let position = 0
+    while (position < length) {
+      const count = await file.read(output.subarray(position))
+      if (count === null) throw new ToolError('INVALID_PACKAGE', 'ZIP file is truncated', 6, false, { stage: 'container' })
+      position += count
+    }
+    return output
+  }
+  return {
+    size: stat.size,
+    read(offset, length) {
+      const next = queue.then(() => read(offset, length))
+      queue = next.catch(() => undefined)
+      return next
+    },
+    async close() {
+      await queue
+      await file?.close()
+      file = undefined
+    },
+  }
+}
+
+export async function digestFile(path: string, range?: { offset: number; length: number }): Promise<FileDigest> {
   const file = await getHost().open(path, { read: true })
   const sha = getHost().createHash('sha256')
   let crc = 0xffffffff
   let size = 0
   try {
+    if (range) await file.seek(range.offset)
     const buffer = new Uint8Array(256 * 1024)
-    while (true) {
-      const read = await file.read(buffer)
-      if (read === null) break
+    while (!range || size < range.length) {
+      const read = await file.read(range ? buffer.subarray(0, Math.min(buffer.length, range.length - size)) : buffer)
+      if (read === null) {
+        if (range) throw new ToolError('SOURCE_CHANGED', `file is shorter than expected: ${path}`)
+        break
+      }
       const chunk = buffer.subarray(0, read)
       sha.update(chunk)
-      crc = updateCrc32(crc, chunk)
+      crc = pikg.updateCrc32(crc, chunk)
       size += read
       if (!Number.isSafeInteger(size)) throw new UsageError('FILE_TOO_LARGE', 'file is too large')
     }
@@ -95,6 +164,202 @@ export function sha256Bytes(bytes: Uint8Array): string {
   const sha = getHost().createHash('sha256')
   sha.update(bytes)
   return sha.digestHex()
+}
+
+export interface TarFileEntry {
+  path: string
+  executable: boolean
+  bytes: Uint8Array
+}
+
+export interface TarListing {
+  files: Map<string, { size: number; executable: boolean }>
+  directories: Set<string>
+  /** The contents of the files `capture` asked for. */
+  captured: Map<string, Uint8Array>
+  links: Map<string, string>
+}
+
+export const readTarGz: (bytes: Uint8Array, limit: number) => Promise<TarFileEntry[]> = mapErrors(pikg.readTarGz)
+
+/** List a tar.gz too large to hold: a package's payload is gigabytes, and only its few small files need reading. */
+export const listTarGzStream: (
+  gzip: ReadableStream<Uint8Array>,
+  limit: number,
+  capture: (path: string, size: number) => boolean,
+  options?: { links?: boolean },
+) => Promise<TarListing> = mapErrors(pikg.listTarGzStream)
+
+export function fileReadableStream(path: string): ReadableStream<Uint8Array> {
+  let file: HostFile | undefined
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      file ??= await getHost().open(path, { read: true })
+      const buffer = new Uint8Array(256 * 1024)
+      const read = await file.read(buffer)
+      if (read === null) {
+        await file.close()
+        controller.close()
+        return
+      }
+      controller.enqueue(buffer.subarray(0, read))
+    },
+    async cancel() {
+      await file?.close()
+    },
+  })
+}
+
+/** Open a package on the host and check its ZIP directory (no entry body is read). */
+export async function openZip(path: string, maxEntries = MAX_PIKG_ENTRIES): Promise<OpenZip> {
+  const source = await hostFileSource(path)
+  try {
+    const archive = await mapErrors(pikg.openZipSource)(pikg.cachedSource(source), maxEntries)
+    return { path: resolve(path), size: archive.size, entries: archive.entries, byName: archive.byName }
+  } finally {
+    await source.close()
+  }
+}
+
+async function withArchive<T>(archive: OpenZip, run: (open: unknown) => Promise<T>): Promise<T> {
+  const source = await hostFileSource(archive.path)
+  try {
+    return await mapErrors(run)({ source, size: archive.size, entries: archive.entries, byName: archive.byName })
+  } finally {
+    await source.close()
+  }
+}
+
+export async function readZipEntry(archive: OpenZip, entry: ZipEntry, limit: number): Promise<Uint8Array> {
+  return await withArchive(archive, (open) => pikg.readZipEntry(open, entry, limit, hostHash))
+}
+
+export async function verifyZipEntry(archive: OpenZip, entry: ZipEntry, expectedSha256?: string): Promise<FileDigest> {
+  return await withArchive(archive, (open) => pikg.verifyZipEntry(open, entry, expectedSha256, hostHash))
+}
+
+/** The uncompressed bytes of an entry; the file stays open until the stream ends or is cancelled. */
+export function zipEntryStream(path: string, entry: ZipEntry): ReadableStream<Uint8Array> {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  let source: Awaited<ReturnType<typeof hostFileSource>> | undefined
+  return new ReadableStream<Uint8Array>({
+    async start() {
+      source = await hostFileSource(path)
+      reader = (pikg.zipEntryStream({ source, size: source.size, entries: [], byName: new Map() }, entry) as ReadableStream<Uint8Array>).getReader()
+    },
+    async pull(controller) {
+      try {
+        const { done, value } = await reader!.read()
+        if (done) {
+          await source?.close()
+          controller.close()
+        } else controller.enqueue(value)
+      } catch (error) {
+        await source?.close()
+        controller.error(toolError(error))
+      }
+    },
+    async cancel() {
+      await reader?.cancel()
+      await source?.close()
+    },
+  })
+}
+
+/** A `dir` sub package from a directory: every file cut into 32 MiB `mix256` chunks, written once each to
+ * `chunksPath`, and the closure (`pikg.buildDirClosure`) with where each chunk sits written to `jsonPath`. */
+export async function createDirSnapshot(
+  sourceDir: string,
+  rootName: string,
+  jsonPath: string,
+  chunksPath: string,
+): Promise<{ root: string; totalSize: number; objects: number; chunks: number }> {
+  const before = await snapshotTree(sourceDir)
+  const placed = new Map<string, [number, number]>()
+  const files: Array<{ path: string; size: number; chunks: string[] }> = []
+  const directories: string[] = []
+  let offset = 0
+  const output = await getHost().open(chunksPath, { createNew: true, write: true, mode: 0o600 })
+  try {
+    for (const source of before.sources) {
+      if (source.kind === 'directory') {
+        directories.push(source.path)
+        continue
+      }
+      const chunks: string[] = []
+      const input = await getHost().open(source.physicalPath, { read: true })
+      try {
+        let remaining = source.size
+        while (remaining > 0) {
+          const piece = new Uint8Array(Math.min(pikg.DIR_CHUNK_SIZE, remaining))
+          let filled = 0
+          while (filled < piece.length) {
+            const read = await input.read(piece.subarray(filled))
+            if (read === null) throw new ToolError('SOURCE_CHANGED', `subpackage source changed while it was read: ${source.path}`)
+            filled += read
+          }
+          const id: string = pikg.mixChunkId(piece.length, sha256Bytes(piece))
+          if (!placed.has(id)) {
+            await writeAll(output, piece)
+            placed.set(id, [offset, piece.length])
+            offset += piece.length
+          }
+          chunks.push(id)
+          remaining -= piece.length
+        }
+      } finally {
+        await input.close()
+      }
+      files.push({ path: source.path, size: source.size, chunks })
+    }
+    await output.sync()
+  } finally {
+    await output.close()
+  }
+  const after = await snapshotTree(sourceDir)
+  if (after.identity !== before.identity) throw new ToolError('SOURCE_CHANGED', 'subpackage source changed while it was read')
+  const closure = mapErrors(pikg.buildDirClosure)(rootName, files, directories) as {
+    root: string
+    totalSize: number
+    objects: Map<string, unknown>
+  }
+  const snapshot = {
+    root: closure.root,
+    objects: Object.fromEntries([...closure.objects].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)),
+    chunks: [...placed].map(([id, [at, length]]) => [id, at, length]),
+  }
+  await getHost().writeTextFile(jsonPath, `${JSON.stringify(snapshot, null, 2)}\n`, { createNew: true, mode: 0o600 })
+  return { root: closure.root, totalSize: closure.totalSize, objects: closure.objects.size, chunks: placed.size }
+}
+
+async function copyZipEntryToWriter(archive: OpenZip, entry: ZipEntry, output: HostFile): Promise<void> {
+  const reader = zipEntryStream(archive.path, entry).getReader()
+  const crc = { value: 0xffffffff, size: 0 }
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    crc.value = pikg.updateCrc32(crc.value, value)
+    crc.size += value.length
+    await writeAll(output, value)
+  }
+  if (crc.size !== entry.size || ((crc.value ^ 0xffffffff) >>> 0) !== entry.crc32) {
+    throw new ToolError('INVALID_PACKAGE', `entry changed while copied: ${entry.name}`, 6, false, { stage: 'content' })
+  }
+}
+
+/** Every regular file and directory under `root`, links followed while they stay inside, as `pikg build` archives
+ * them; `before`/`after` of the same tree let a build notice a source changing under it. */
+export async function snapshotTree(root: string): Promise<{ sources: Array<{ path: string; physicalPath: string; kind: 'file' | 'directory'; size: number }>; identity: string }> {
+  const sources = await collectTarSources(await getHost().realPath(root))
+  return {
+    sources: sources.map((source) => ({
+      path: source.archivePath.replace(/\/$/, ''),
+      physicalPath: source.physicalPath,
+      kind: source.kind,
+      size: source.size,
+    })),
+    identity: JSON.stringify(sources.map(sourceIdentity)),
+  }
 }
 
 export async function createDeterministicTarGz(
@@ -136,207 +401,12 @@ export async function gzipFile(source: string, destination: string): Promise<voi
   await getHost().gzipFile(source, destination)
 }
 
-export interface TarFileEntry {
-  path: string
-  executable: boolean
-  bytes: Uint8Array
-}
-
-export async function readTarGz(bytes: Uint8Array, limit: number): Promise<TarFileEntry[]> {
-  const tar = await gunzipBytes(bytes, limit)
-  const files: TarFileEntry[] = []
-  const seen = new Set<string>()
-  let offset = 0
-  while (
-    offset + BLOCK_SIZE <= tar.length && tar.subarray(offset, offset + BLOCK_SIZE).some(Boolean)
-  ) {
-    const header = parseTarHeader(tar.subarray(offset, offset + BLOCK_SIZE))
-    const start = offset + BLOCK_SIZE
-    if (start + header.size > tar.length) {
-      throw invalidZip('payload', `tar entry is truncated: ${header.path}`)
-    }
-    offset = start + Math.ceil(header.size / BLOCK_SIZE) * BLOCK_SIZE
-    if (header.kind !== 'file') continue
-    if (seen.has(header.path)) throw invalidZip('payload', `duplicate tar entry: ${header.path}`)
-    seen.add(header.path)
-    files.push({ path: header.path, executable: header.executable, bytes: tar.slice(start, start + header.size) })
-  }
-  return files
-}
-
-interface TarHeader {
-  path: string
-  kind: 'file' | 'directory' | 'root'
-  size: number
-  executable: boolean
-}
-
-function parseTarHeader(block: Uint8Array): TarHeader {
-  const decoder = new TextDecoder('utf-8', { fatal: true })
-  const text = (offset: number, length: number) =>
-    decoder.decode(block.subarray(offset, offset + length)).replace(/\0.*$/s, '')
-  let raw: string
-  let size: number
-  let mode: number
-  try {
-    const prefix = text(257, 6) === 'ustar' ? text(345, 155) : ''
-    raw = prefix ? `${prefix}/${text(0, 100)}` : text(0, 100)
-    size = Number.parseInt(text(124, 12).trim() || '0', 8)
-    mode = Number.parseInt(text(100, 8).trim() || '0', 8)
-  } catch {
-    throw invalidZip('payload', 'tar header is not valid UTF-8')
-  }
-  if (!Number.isSafeInteger(size) || size < 0) {
-    throw invalidZip('payload', `tar entry is truncated: ${raw}`)
-  }
-  const type = String.fromCharCode(block[156] || 0x30)
-  const path = raw.replace(/^(?:\.\/)+/, '').replace(/\/$/, '')
-  if (type === '5' && (path === '' || path === '.')) {
-    return { path, kind: 'root', size, executable: false }
-  }
-  if (
-    !path || path.startsWith('/') || /^[A-Za-z]:/.test(path) || path.includes('\\') ||
-    path.split('/').some((segment) => !segment || segment === '.' || segment === '..')
-  ) {
-    throw invalidZip('payload', `unsafe tar entry path: ${JSON.stringify(raw)}`)
-  }
-  if (type !== '5' && type !== '0') {
-    throw invalidZip('payload', `tar entry is not a regular file or directory: ${path}`)
-  }
-  return { path, kind: type === '5' ? 'directory' : 'file', size, executable: (mode & 0o111) !== 0 }
-}
-
-export interface TarListing {
-  files: Map<string, { size: number; executable: boolean }>
-  directories: Set<string>
-  /** The contents of the files `capture` asked for. */
-  captured: Map<string, Uint8Array>
-}
-
-/** List a tar.gz too large to hold: a package's payload is gigabytes, and only its few small files need reading. */
-export async function listTarGzStream(
-  gzip: ReadableStream<Uint8Array>,
-  limit: number,
-  capture: (path: string, size: number) => boolean,
-): Promise<TarListing> {
-  const listing: TarListing = { files: new Map(), directories: new Set(), captured: new Map() }
-  const header = new Uint8Array(BLOCK_SIZE)
-  let headerFill = 0
-  let skip = 0
-  let body: { path: string; bytes: Uint8Array; fill: number } | undefined
-  let ended = false
-  let total = 0
-  try {
-    const stream = gzip.pipeThrough(
-      new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>,
-    )
-    for await (const chunk of stream) {
-      total += chunk.length
-      if (total > limit) throw invalidZip('limits', 'payload expands beyond the size limit')
-      let offset = 0
-      while (offset < chunk.length && !ended) {
-        if (skip > 0) {
-          const take = Math.min(skip, chunk.length - offset)
-          if (body && body.fill < body.bytes.length) {
-            const part = Math.min(take, body.bytes.length - body.fill)
-            body.bytes.set(chunk.subarray(offset, offset + part), body.fill)
-            body.fill += part
-            if (body.fill === body.bytes.length) {
-              listing.captured.set(body.path, body.bytes)
-              body = undefined
-            }
-          }
-          skip -= take
-          offset += take
-          continue
-        }
-        const take = Math.min(BLOCK_SIZE - headerFill, chunk.length - offset)
-        header.set(chunk.subarray(offset, offset + take), headerFill)
-        headerFill += take
-        offset += take
-        if (headerFill < BLOCK_SIZE) break
-        headerFill = 0
-        if (!header.some(Boolean)) {
-          ended = true
-          break
-        }
-        const entry = parseTarHeader(header)
-        skip = Math.ceil(entry.size / BLOCK_SIZE) * BLOCK_SIZE
-        if (entry.kind === 'directory') listing.directories.add(entry.path)
-        if (entry.kind !== 'file') continue
-        if (listing.files.has(entry.path)) {
-          throw invalidZip('payload', `duplicate tar entry: ${entry.path}`)
-        }
-        listing.files.set(entry.path, { size: entry.size, executable: entry.executable })
-        if (capture(entry.path, entry.size)) {
-          if (entry.size === 0) listing.captured.set(entry.path, new Uint8Array())
-          else body = { path: entry.path, bytes: new Uint8Array(entry.size), fill: 0 }
-        }
-      }
-    }
-  } catch (error) {
-    if (error instanceof ToolError) throw error
-    throw invalidZip('compression', 'payload is not a valid gzip stream')
-  }
-  if (skip > 0 || headerFill > 0 || body) throw invalidZip('payload', 'tar stream is truncated')
-  return listing
-}
-
-export function fileReadableStream(path: string): ReadableStream<Uint8Array> {
-  let file: HostFile | undefined
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      file ??= await getHost().open(path, { read: true })
-      const buffer = new Uint8Array(256 * 1024)
-      const read = await file.read(buffer)
-      if (read === null) {
-        await file.close()
-        controller.close()
-        return
-      }
-      controller.enqueue(buffer.subarray(0, read))
-    },
-    async cancel() {
-      await file?.close()
-    },
-  })
-}
-
-async function gunzipBytes(bytes: Uint8Array, limit: number): Promise<Uint8Array> {
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(bytes)
-      controller.close()
-    },
-  }).pipeThrough(
-    new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>,
-  )
-  const chunks: Uint8Array[] = []
-  let size = 0
-  try {
-    for await (const chunk of stream) {
-      size += chunk.length
-      if (size > limit) throw invalidZip('limits', 'payload expands beyond the size limit')
-      chunks.push(chunk)
-    }
-  } catch (error) {
-    if (error instanceof ToolError) throw error
-    throw invalidZip('compression', 'payload is not a valid gzip stream')
-  }
-  const result = new Uint8Array(size)
-  let position = 0
-  for (const chunk of chunks) {
-    result.set(chunk, position)
-    position += chunk.length
-  }
-  return result
-}
-
 export async function writeStoredZip(
   destination: string,
   sources: ZipWriteSource[],
+  maxEntries = MAX_PIKG_ENTRIES,
 ): Promise<void> {
-  if (sources.length > MAX_PIKG_ENTRIES) {
+  if (sources.length > maxEntries) {
     throw new UsageError('TOO_MANY_ENTRIES', 'PIKG contains too many entries')
   }
   const names = new Set<string>()
@@ -347,16 +417,14 @@ export async function writeStoredZip(
     validateZipEntryName(source.name)
     if (names.has(source.name)) throw invalidZip('structure', `duplicate entry: ${source.name}`)
     names.add(source.name)
-    if ((source.bytes === undefined) === (source.path === undefined)) {
+    if ([source.bytes, source.path, source.zip].filter((body) => body !== undefined).length !== 1) {
       throw new Error(`zip source ${source.name} must provide exactly one body`)
     }
     const digest = source.bytes
-      ? {
-        size: source.bytes.byteLength,
-        sha256: sha256Bytes(source.bytes),
-        crc32: crc32(source.bytes),
-      }
-      : await digestFile(source.path!)
+      ? { size: source.bytes.byteLength, sha256: '', crc32: pikg.crc32(source.bytes) }
+      : source.zip
+      ? { size: source.zip.entry.size, sha256: '', crc32: source.zip.entry.crc32 }
+      : await digestFile(source.path!, source.range)
     prepared.push({
       ...source,
       nameBytes: new TextEncoder().encode(source.name),
@@ -392,8 +460,10 @@ export async function writeStoredZip(
       offset += local.length
       if (source.bytes) {
         await writeAll(output, source.bytes)
+      } else if (source.zip) {
+        await copyZipEntryToWriter(source.zip.archive, source.zip.entry, output)
       } else {
-        await copyFileToWriter(source.path!, output)
+        await copyFileToWriter(source.path!, output, source.range)
       }
       offset += source.digest.size
 
@@ -461,321 +531,6 @@ export async function writeStoredZip(
   } finally {
     await output.close()
   }
-}
-
-export async function openZip(path: string): Promise<OpenZip> {
-  const stat = await getHost().stat(path)
-  if (!stat.isFile || stat.size < 22) throw invalidZip('container', 'PIKG is not a ZIP file')
-  const file = await getHost().open(path, { read: true })
-  try {
-    const magic = await readAt(file, 0, 4)
-    if (
-      new DataView(magic.buffer, magic.byteOffset, magic.byteLength).getUint32(0, true) !==
-        ZIP_LOCAL_SIGNATURE
-    ) {
-      throw invalidZip('container', 'PIKG magic mismatch')
-    }
-    const tailLength = Math.min(stat.size, 22 + 65535)
-    const tail = await readAt(file, stat.size - tailLength, tailLength)
-    const eocdPosition = findLastSignature(tail, ZIP_EOCD_SIGNATURE)
-    if (eocdPosition < 0 || eocdPosition + 22 > tail.length) {
-      throw invalidZip('container', 'ZIP end-of-central-directory record is missing')
-    }
-    const eocd = new DataView(
-      tail.buffer,
-      tail.byteOffset + eocdPosition,
-      tail.length - eocdPosition,
-    )
-    const commentLength = eocd.getUint16(20, true)
-    if (eocdPosition + 22 + commentLength !== tail.length) {
-      throw invalidZip('container', 'ZIP has trailing data or a truncated comment')
-    }
-    if (eocd.getUint16(4, true) !== 0 || eocd.getUint16(6, true) !== 0) {
-      throw invalidZip('container', 'multi-disk ZIP files are not supported')
-    }
-    let count = eocd.getUint16(10, true)
-    if (eocd.getUint16(8, true) !== count) {
-      throw invalidZip('container', 'ZIP entry counts disagree')
-    }
-    let centralSize = eocd.getUint32(12, true)
-    let centralOffset = eocd.getUint32(16, true)
-    if (count === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff) {
-      const eocdAbsolute = stat.size - tailLength + eocdPosition
-      if (eocdAbsolute < 20) throw invalidZip('container', 'ZIP64 locator is missing')
-      const locatorBytes = await readAt(file, eocdAbsolute - 20, 20)
-      const locator = new DataView(locatorBytes.buffer, locatorBytes.byteOffset, 20)
-      if (locator.getUint32(0, true) !== ZIP64_LOCATOR_SIGNATURE) {
-        throw invalidZip('container', 'ZIP64 locator signature mismatch')
-      }
-      if (locator.getUint32(4, true) !== 0 || locator.getUint32(16, true) !== 1) {
-        throw invalidZip('container', 'multi-disk ZIP64 files are not supported')
-      }
-      const recordOffset = uint64(locator, 8)
-      const recordBytes = await readAt(file, recordOffset, 56)
-      const record = new DataView(recordBytes.buffer, recordBytes.byteOffset, 56)
-      if (record.getUint32(0, true) !== ZIP64_EOCD_SIGNATURE) {
-        throw invalidZip('container', 'ZIP64 end record signature mismatch')
-      }
-      if (record.getUint32(16, true) !== 0 || record.getUint32(20, true) !== 0) {
-        throw invalidZip('container', 'multi-disk ZIP64 files are not supported')
-      }
-      if (uint64(record, 24) !== uint64(record, 32)) {
-        throw invalidZip('container', 'ZIP64 entry counts disagree')
-      }
-      count = uint64(record, 32)
-      centralSize = uint64(record, 40)
-      centralOffset = uint64(record, 48)
-    }
-    if (count > MAX_PIKG_ENTRIES) throw invalidZip('structure', 'PIKG has too many entries')
-    if (centralSize > MAX_CENTRAL_DIRECTORY) {
-      throw invalidZip('structure', 'PIKG central directory exceeds the size limit')
-    }
-    if (centralOffset + centralSize > stat.size) {
-      throw invalidZip('container', 'ZIP central directory is out of bounds')
-    }
-    const central = await readAt(file, centralOffset, centralSize)
-    const decoder = new TextDecoder('utf-8', { fatal: true })
-    const entries: ZipEntry[] = []
-    const byName = new Map<string, ZipEntry>()
-    const fileNames = new Set<string>()
-    const directories = new Set<string>()
-    let position = 0
-    for (let index = 0; index < count; index++) {
-      if (position + 46 > central.length || u32(central, position) !== ZIP_CENTRAL_SIGNATURE) {
-        throw invalidZip('structure', `central directory entry #${index} is truncated`)
-      }
-      const flags = u16(central, position + 8)
-      const compression = u16(central, position + 10)
-      const crc = u32(central, position + 16)
-      let compressedSize = u32(central, position + 20)
-      let size = u32(central, position + 24)
-      const nameLength = u16(central, position + 28)
-      const extraLength = u16(central, position + 30)
-      const commentLength = u16(central, position + 32)
-      const externalAttributes = u32(central, position + 38)
-      let localOffset = u32(central, position + 42)
-      const end = position + 46 + nameLength + extraLength + commentLength
-      if (end > central.length) throw invalidZip('structure', 'central directory is truncated')
-      let name: string
-      try {
-        name = decoder.decode(central.subarray(position + 46, position + 46 + nameLength))
-      } catch {
-        throw invalidZip('structure', `entry #${index} name is not UTF-8`)
-      }
-      validateZipEntryName(name)
-      if (byName.has(name)) throw invalidZip('structure', `duplicate entry: ${name}`)
-      if (flags & 0x0001) throw invalidZip('structure', `encrypted entry is not allowed: ${name}`)
-      if (![0, 8].includes(compression)) {
-        throw invalidZip('structure', `unsupported compression method for ${name}`)
-      }
-      const extra = central.subarray(
-        position + 46 + nameLength,
-        position + 46 + nameLength + extraLength,
-      )
-      if (size === 0xffffffff || compressedSize === 0xffffffff || localOffset === 0xffffffff) {
-        const values = parseZip64Extra(extra)
-        let valueIndex = 0
-        if (size === 0xffffffff) size = requiredZip64(values, valueIndex++, name)
-        if (compressedSize === 0xffffffff) {
-          compressedSize = requiredZip64(values, valueIndex++, name)
-        }
-        if (localOffset === 0xffffffff) localOffset = requiredZip64(values, valueIndex++, name)
-      }
-      const mode = (externalAttributes >>> 16) & 0xffff
-      if ((mode & 0xf000) === 0xa000) {
-        throw invalidZip('structure', `symlink entry is not allowed: ${name}`)
-      }
-      const isDirectory = name.endsWith('/')
-      const normalized = name.replace(/\/$/, '')
-      if (isDirectory) directories.add(normalized)
-      else fileNames.add(name)
-      const entry: ZipEntry = {
-        name,
-        compressedSize,
-        size,
-        crc32: crc,
-        compression,
-        flags,
-        localOffset,
-        dataOffset: 0,
-        externalAttributes,
-        isDirectory,
-      }
-      entries.push(entry)
-      byName.set(name, entry)
-      position = end
-    }
-    if (position !== central.length) {
-      throw invalidZip('structure', 'central directory size mismatch')
-    }
-    for (const fileName of fileNames) {
-      const parts = fileName.split('/')
-      let prefix = ''
-      for (const part of parts.slice(0, -1)) {
-        prefix = prefix ? `${prefix}/${part}` : part
-        directories.add(prefix)
-      }
-    }
-    const conflict = [...fileNames].find((name) => directories.has(name))
-    if (conflict) throw invalidZip('structure', `path is both file and directory: ${conflict}`)
-
-    const intervals: Array<[number, number, string]> = []
-    for (const entry of entries) {
-      const local = await readAt(file, entry.localOffset, 30)
-      if (u32(local, 0) !== ZIP_LOCAL_SIGNATURE) {
-        throw invalidZip('structure', `local header is missing for ${entry.name}`)
-      }
-      const localFlags = u16(local, 6)
-      const localCompression = u16(local, 8)
-      const localNameLength = u16(local, 26)
-      const localExtraLength = u16(local, 28)
-      if (localFlags !== entry.flags || localCompression !== entry.compression) {
-        throw invalidZip('structure', `local header disagrees for ${entry.name}`)
-      }
-      const localName = await readAt(file, entry.localOffset + 30, localNameLength)
-      let decodedLocalName: string
-      try {
-        decodedLocalName = decoder.decode(localName)
-      } catch {
-        throw invalidZip('structure', `local entry name is not UTF-8: ${entry.name}`)
-      }
-      if (decodedLocalName !== entry.name) {
-        throw invalidZip('structure', `local entry name disagrees for ${entry.name}`)
-      }
-      entry.dataOffset = entry.localOffset + 30 + localNameLength + localExtraLength
-      const end = entry.dataOffset + entry.compressedSize
-      if (end > centralOffset) {
-        throw invalidZip('structure', `entry data is out of bounds: ${entry.name}`)
-      }
-      intervals.push([entry.localOffset, end, entry.name])
-    }
-    intervals.sort((left, right) => left[0] - right[0])
-    for (let index = 1; index < intervals.length; index++) {
-      if (intervals[index][0] < intervals[index - 1][1]) {
-        throw invalidZip('structure', `overlapping ZIP entries: ${intervals[index][2]}`)
-      }
-    }
-    return { path: resolve(path), size: stat.size, entries, byName }
-  } finally {
-    await file.close()
-  }
-}
-
-export async function readZipEntry(
-  archive: OpenZip,
-  entry: ZipEntry,
-  limit: number,
-): Promise<Uint8Array> {
-  if (entry.size > limit) throw invalidZip('limits', `entry exceeds size limit: ${entry.name}`)
-  const chunks: Uint8Array[] = []
-  let size = 0
-  const verification = createEntryVerification(entry)
-  try {
-    for await (const chunk of zipEntryStream(archive.path, entry)) {
-      size += chunk.byteLength
-      if (size > limit || size > entry.size) {
-        throw invalidZip('limits', `entry expands beyond its declared size: ${entry.name}`)
-      }
-      verification.update(chunk)
-      chunks.push(chunk.slice())
-    }
-  } catch (error) {
-    if (error instanceof ToolError) throw error
-    throw invalidZip('compression', `failed to read entry ${entry.name}`)
-  }
-  verification.finish(size)
-  const result = new Uint8Array(size)
-  let offset = 0
-  for (const chunk of chunks) {
-    result.set(chunk, offset)
-    offset += chunk.length
-  }
-  return result
-}
-
-export async function verifyZipEntry(
-  archive: OpenZip,
-  entry: ZipEntry,
-  expectedSha256?: string,
-): Promise<FileDigest> {
-  const verification = createEntryVerification(entry)
-  try {
-    for await (const chunk of zipEntryStream(archive.path, entry)) verification.update(chunk)
-  } catch (error) {
-    if (error instanceof ToolError) throw error
-    throw invalidZip('compression', `failed to read entry ${entry.name}`)
-  }
-  const result = verification.finish()
-  if (expectedSha256 && result.sha256 !== expectedSha256.toLowerCase()) {
-    throw invalidZip('content', `content digest mismatch: ${entry.name}`, entry.name)
-  }
-  return result
-}
-
-function createEntryVerification(entry: ZipEntry): {
-  update(chunk: Uint8Array): void
-  finish(actualSize?: number): FileDigest
-} {
-  const sha = getHost().createHash('sha256')
-  let crc = 0xffffffff
-  let size = 0
-  return {
-    update(chunk) {
-      size += chunk.length
-      if (size > entry.size) {
-        throw invalidZip('limits', `entry is larger than declared: ${entry.name}`)
-      }
-      sha.update(chunk)
-      crc = updateCrc32(crc, chunk)
-    },
-    finish(actualSize = size) {
-      if (actualSize !== entry.size || size !== entry.size) {
-        throw invalidZip('content', `entry size mismatch: ${entry.name}`, entry.name)
-      }
-      const actualCrc = (crc ^ 0xffffffff) >>> 0
-      if (actualCrc !== entry.crc32) {
-        throw invalidZip('content', `entry CRC mismatch: ${entry.name}`, entry.name)
-      }
-      return { size, sha256: sha.digestHex(), crc32: actualCrc }
-    },
-  }
-}
-
-export function zipEntryStream(path: string, entry: ZipEntry): ReadableStream<Uint8Array> {
-  let file: HostFile | undefined
-  let remaining = entry.compressedSize
-  const compressed = new ReadableStream<Uint8Array>({
-    async start() {
-      file = await getHost().open(path, { read: true })
-      await file.seek(entry.dataOffset)
-    },
-    async pull(controller) {
-      if (!file || remaining === 0) {
-        void file?.close()
-        controller.close()
-        return
-      }
-      const buffer = new Uint8Array(Math.min(256 * 1024, remaining))
-      const read = await file.read(buffer)
-      if (read === null) {
-        void file.close()
-        controller.error(invalidZip('container', `truncated entry: ${entry.name}`))
-        return
-      }
-      remaining -= read
-      controller.enqueue(buffer.subarray(0, read))
-    },
-    cancel() {
-      void file?.close()
-    },
-  })
-  if (entry.compression === 0) return compressed
-  return compressed.pipeThrough(
-    new DecompressionStream('deflate-raw') as unknown as ReadableWritablePair<
-      Uint8Array,
-      Uint8Array
-    >,
-  )
 }
 
 async function collectTarSources(root: string): Promise<TarSource[]> {
@@ -925,24 +680,6 @@ function writeChecksum(target: Uint8Array, value: number): void {
   writeString(target, 148, 8, `${text}\0 `)
 }
 
-function validateZipEntryName(name: string): void {
-  if (!name || name.includes('\0') || name.includes('\\') || name.startsWith('/')) {
-    throw invalidZip('structure', `unsafe entry name: ${JSON.stringify(name)}`)
-  }
-  if (/^[A-Za-z]:/.test(name)) throw invalidZip('structure', `absolute entry name: ${name}`)
-  const directory = name.endsWith('/')
-  const segments = name.split('/')
-  for (let index = 0; index < segments.length; index++) {
-    const segment = segments[index]
-    if (
-      segment === '.' || segment === '..' ||
-      (!segment && !(directory && index === segments.length - 1))
-    ) {
-      throw invalidZip('structure', `unsafe entry name: ${name}`)
-    }
-  }
-}
-
 function invalidZip(stage: string, message: string, entry?: string): ToolError {
   return new ToolError('INVALID_PACKAGE', message, 6, false, {
     stage,
@@ -950,14 +687,12 @@ function invalidZip(stage: string, message: string, entry?: string): ToolError {
   })
 }
 
-function crc32(bytes: Uint8Array): number {
-  return (updateCrc32(0xffffffff, bytes) ^ 0xffffffff) >>> 0
-}
-
-function updateCrc32(crc: number, bytes: Uint8Array): number {
-  let value = crc
-  for (const byte of bytes) value = CRC_TABLE[(value ^ byte) & 0xff] ^ (value >>> 8)
-  return value >>> 0
+function validateZipEntryName(name: string): void {
+  try {
+    pikg.validateZipEntryName(name)
+  } catch (error) {
+    throw toolError(error)
+  }
 }
 
 async function writeAll(file: HostFile, bytes: Uint8Array): Promise<void> {
@@ -965,65 +700,21 @@ async function writeAll(file: HostFile, bytes: Uint8Array): Promise<void> {
   while (offset < bytes.length) offset += await file.write(bytes.subarray(offset))
 }
 
-async function copyFileToWriter(path: string, output: HostFile): Promise<void> {
+async function copyFileToWriter(path: string, output: HostFile, range?: { offset: number; length: number }): Promise<void> {
   const input = await getHost().open(path, { read: true })
   try {
+    if (range) await input.seek(range.offset)
     const buffer = new Uint8Array(256 * 1024)
-    while (true) {
-      const read = await input.read(buffer)
+    let copied = 0
+    while (!range || copied < range.length) {
+      const read = await input.read(range ? buffer.subarray(0, Math.min(buffer.length, range.length - copied)) : buffer)
       if (read === null) break
       await writeAll(output, buffer.subarray(0, read))
+      copied += read
     }
   } finally {
     await input.close()
   }
-}
-
-async function readAt(file: HostFile, offset: number, length: number): Promise<Uint8Array> {
-  if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 0) {
-    throw invalidZip('container', 'ZIP offset is invalid')
-  }
-  await file.seek(offset)
-  const output = new Uint8Array(length)
-  let position = 0
-  while (position < length) {
-    const read = await file.read(output.subarray(position))
-    if (read === null) throw invalidZip('container', 'ZIP file is truncated')
-    position += read
-  }
-  return output
-}
-
-function findLastSignature(bytes: Uint8Array, signature: number): number {
-  for (let index = bytes.length - 4; index >= 0; index--) {
-    if (u32(bytes, index) === signature) return index
-  }
-  return -1
-}
-
-function parseZip64Extra(extra: Uint8Array): number[] {
-  let position = 0
-  while (position + 4 <= extra.length) {
-    const id = u16(extra, position)
-    const length = u16(extra, position + 2)
-    const end = position + 4 + length
-    if (end > extra.length) throw invalidZip('structure', 'ZIP extra field is truncated')
-    if (id === 0x0001) {
-      if (length % 8 !== 0) throw invalidZip('structure', 'ZIP64 extra field is malformed')
-      const view = new DataView(extra.buffer, extra.byteOffset + position + 4, length)
-      const values: number[] = []
-      for (let offset = 0; offset < length; offset += 8) values.push(uint64(view, offset))
-      return values
-    }
-    position = end
-  }
-  throw invalidZip('structure', 'ZIP64 extra field is missing')
-}
-
-function requiredZip64(values: number[], index: number, name: string): number {
-  const value = values[index]
-  if (value === undefined) throw invalidZip('structure', `ZIP64 values are missing for ${name}`)
-  return value
 }
 
 function zip64Extra(values: number[]): Uint8Array {
@@ -1038,22 +729,6 @@ function zip64Extra(values: number[]): Uint8Array {
 function setUint64(view: DataView, offset: number, value: number): void {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error('uint64 value is unsafe')
   view.setBigUint64(offset, BigInt(value), true)
-}
-
-function uint64(view: DataView, offset: number): number {
-  const value = view.getBigUint64(offset, true)
-  if (value > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw invalidZip('limits', 'ZIP64 value is too large')
-  }
-  return Number(value)
-}
-
-function u16(bytes: Uint8Array, offset: number): number {
-  return new DataView(bytes.buffer, bytes.byteOffset + offset, 2).getUint16(0, true)
-}
-
-function u32(bytes: Uint8Array, offset: number): number {
-  return new DataView(bytes.buffer, bytes.byteOffset + offset, 4).getUint32(0, true)
 }
 
 async function removeIfExists(path: string): Promise<void> {

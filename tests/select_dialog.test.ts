@@ -1,5 +1,5 @@
 import { readSelectDialogResult, SystemDialogError } from '../src/content'
-import { AppFrameClient, AppFrameHost } from '../src/app-frame'
+import { AppFrameClient, AppFrameHost, readAppInstallerResult } from '../src/app-frame'
 
 /** A fake window: what is posted to it is delivered to its listeners with its peer as the sender. */
 class FakeWindow {
@@ -125,6 +125,39 @@ describe('sysdlg.open over the App Frame', () => {
     client.dispose()
     await expect(pending).rejects.toMatchObject({ code: 'closed' })
     host.dispose()
+  })
+})
+
+describe('installer dialog over the App Frame', () => {
+  const original = (globalThis as { window?: unknown }).window
+  afterEach(() => { (globalThis as { window?: unknown }).window = original })
+  const setWindow = (win: unknown) => { (globalThis as { window?: unknown }).window = win }
+
+  it('reads only the installed or closed shapes', () => {
+    expect(readAppInstallerResult({ action: 'closed', token: 'x' })).toEqual({ action: 'closed' })
+    expect(readAppInstallerResult({ action: 'installed', kind: 'agent_skills', app_id: 'a.b.bns.did', version: '1.0.0', detail: 'agent-1', handle: 'pikg-stage-x' }))
+      .toEqual({ action: 'installed', kind: 'agent_skills', app_id: 'a.b.bns.did', version: '1.0.0', detail: 'agent-1' })
+    expect(readAppInstallerResult({ action: 'installed', kind: 'service', app_id: 'a', version: '1' })).toBeUndefined()
+    expect(readAppInstallerResult({ action: 'installed', kind: 'aiws', app_id: 1, version: '1' })).toBeUndefined()
+    expect(readAppInstallerResult(null)).toBeUndefined()
+  })
+  it('asks the shell when it offers the installer, and is unsupported when it does not', async () => {
+    const { shell, app } = wire()
+    setWindow(shell)
+    const calls: unknown[] = []
+    const host = new AppFrameHost({
+      target: () => app as unknown as Window, origin: app.origin,
+      init: { nonce: 'nonce-1', windowId: 'w1', formFactor: 'desktop', theme: { mode: 'light' }, locale: 'en', shellCapabilities: ['sysdlg/app_installer'] },
+      onSystemDialog: async (path, params) => { calls.push([path, params]); return { ok: true, result: { action: 'installed', kind: 'agent_skills', app_id: 's.bns.did', version: '2.0.0', detail: 'jarvis' } } },
+    })
+    setWindow(app)
+    const client = new AppFrameClient({ shellOrigin: shell.origin })
+    await flush()
+    await expect(client.openAppInstaller({ zone_path: '/home/a/s.pikg', expect_kind: 'agent_skills', agent_id: 'jarvis' }))
+      .resolves.toEqual({ action: 'installed', kind: 'agent_skills', app_id: 's.bns.did', version: '2.0.0', detail: 'jarvis' })
+    expect(calls).toEqual([['sysdlg/app_installer', { zone_path: '/home/a/s.pikg', expect_kind: 'agent_skills', agent_id: 'jarvis' }]])
+    await expect(client.selectContent()).rejects.toMatchObject({ code: 'unsupported' })
+    client.dispose(); host.dispose()
   })
 })
 

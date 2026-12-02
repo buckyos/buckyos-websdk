@@ -77,6 +77,8 @@ export interface RepoListFilter {
   origin?: string
   content_name?: string
   owner_did?: string
+  /** Only what this Zone user stored (`published_by` on the record's meta). */
+  publisher?: string
 }
 
 export interface RepoStat {
@@ -166,9 +168,10 @@ export class RepoClient {
     this.rpcClient.setSeq(seq)
   }
 
-  async store(contentId: string): Promise<ObjId> {
-    const result = await this.rpcClient.call<unknown, { content_id: string }>('store', {
+  async store(contentId: string, publisher?: string): Promise<ObjId> {
+    const result = await this.rpcClient.call<unknown, { content_id: string; publisher?: string }>('store', {
       content_id: contentId,
+      ...(publisher ? { publisher } : {}),
     })
     return asString(result, 'ObjId')
   }
