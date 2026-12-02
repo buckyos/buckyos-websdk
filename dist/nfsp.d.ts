@@ -294,6 +294,8 @@ export type ReprCapability = {
     h264_encoder: boolean;
     heif: boolean;
     profiles: string[];
+    /** The long edges `thumbnail` comes in; present when the node accepts `ReprArgs.max_edge`. */
+    thumbnail_edges?: number[];
 } | {
     available: false;
     missing?: string[];
@@ -324,7 +326,17 @@ export interface ReprRuntime {
     pdf_inline?: boolean;
 }
 export interface ReprArgs {
-    purpose?: 'preview' | 'thumbnail';
+    /**
+     * `preview`: for a viewer. `thumbnail`: a still (JPEG) for lists, cards and bubbles, `max_edge` choosing its size.
+     * `inline`: a small MP4 (≤720p, ≤30 fps, ~1.5 Mbps) that plays in a feed, a canvas or a bubble; for a video or an
+     * animated GIF (profile `inline-video`).
+     */
+    purpose?: 'preview' | 'thumbnail' | 'inline';
+    /**
+     * `thumbnail` only, and only to a node whose `hello.repr.thumbnail_edges` lists sizes: the smallest of them not
+     * below this long edge (the largest above it); 640 when left out.
+     */
+    max_edge?: number;
     source?: ReprSource;
     runtime?: ReprRuntime;
     /** Explicit Retry: a new attempt only if `expected_attempt_id` is still the current one. */
