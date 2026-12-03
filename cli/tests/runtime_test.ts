@@ -28,12 +28,14 @@ Deno.test('local cancellation does not mutate a remote operation', async () => {
 
 Deno.test('distribution policy grants Docker only to pikg and excludes the system root', () => {
   const host = getHost()
+  const buckyosRoot = host.path.resolve(host.homeDir(), 'test-buckyos-root')
   const common = {
     distribution: 'developer' as const,
     cwd: host.cwd(),
     packageRoot: host.cwd(),
     homeDir: host.homeDir(),
-    environment: { HOME: host.homeDir(), BUCKYOS_ROOT: '/opt/buckyos' },
+    environment: { HOME: host.homeDir(), BUCKYOS_ROOT: buckyosRoot },
+    runtimeExecutable: host.runtimeExecutable,
     path: host.path,
   }
   const pikg = buildDistributionPolicy({ ...common, argv: ['pikg', 'build', './dapp_meta'] })
@@ -67,11 +69,11 @@ Deno.test('distribution policy grants Docker only to pikg and excludes the syste
   const online = buildDistributionPolicy({ ...common, argv: ['system', 'status'] })
   assertEquals(pikg.subprocesses, ['docker'])
   // a wish macro runs with the tool's own Deno, and only for the verbs that run one
-  const runExec = buildDistributionPolicy({ ...common, runtimeExecutable: '/opt/buckyos/deno', argv: ['aiws', 'run-exec', '--dir', 'work'] })
-  const runGet = buildDistributionPolicy({ ...common, runtimeExecutable: '/opt/buckyos/deno', argv: ['aiws', 'run-get'] })
-  assertEquals(runExec.subprocesses, ['/opt/buckyos/deno'])
+  const runExec = buildDistributionPolicy({ ...common, argv: ['aiws', 'run-exec', '--dir', 'work'] })
+  const runGet = buildDistributionPolicy({ ...common, argv: ['aiws', 'run-get'] })
+  assertEquals(runExec.subprocesses, [host.runtimeExecutable])
   assertEquals(runGet.subprocesses, [])
-  assertEquals(doctor.subprocesses, [host.path.join('/opt/buckyos', 'bin', 'opendan', host.path.sep === '\\' ? 'opendan.exe' : 'opendan')])
+  assertEquals(doctor.subprocesses, [host.path.join(buckyosRoot, 'bin', 'opendan', host.path.sep === '\\' ? 'opendan.exe' : 'opendan')])
   assertEquals(online.subprocesses, [])
   assertEquals(pikg.network, false)
   assertEquals(topLevel.network, false)
@@ -80,7 +82,7 @@ Deno.test('distribution policy grants Docker only to pikg and excludes the syste
     externalBuild.writePaths.includes(getHost().path.dirname(externalMeta)),
     true,
   )
-  assertEquals(pikg.readPaths.includes('/opt/buckyos'), false)
+  assertEquals(pikg.readPaths.includes(buckyosRoot), false)
   assertEquals(pikg.environment.includes('BUCKYOS_ROOT'), false)
   const buckyosIdentityHome = host.path.resolve(host.path.join(host.homeDir(), '.buckyos'))
   const buckycliIdentityHome = host.path.resolve(host.path.join(host.homeDir(), '.buckycli'))
