@@ -29,7 +29,7 @@ npx buckyos pikg info ./dapp_dist/demo-0.1.0.pikg
 | `pikg build [meta_dir]` | `./dapp_meta` | write | 读取已构建的 source，生成完整受管理快照 |
 | `pikg pack [dist_dir]` | `./dapp_dist` | write | 只消费快照，封装 PIKG 并回读验证 |
 | `pikg info <pikg_path>` | 必填 | read | 离线验证容器、签名、AppDoc 和内容图，输出摘要 |
-| `pikg sign <pikg_path> [--out <path>] [--key <pem> --did <did>]` | 必填 | write | 验证后用身份的私钥签 AppDoc，写入 `APPDOC.jwt` |
+| `pikg sign <pikg_path> [--out <path>] [--key <pem> --did <did> \| --as-agent]` | 必填 | write | 验证后用身份的私钥签 AppDoc，写入 `APPDOC.jwt`；Agent 里用 `--as-agent` 由 Zone 用这个 Agent 的私钥签 |
 | `pikg clean [meta_dir]` | `./dapp_meta` | destructive | 核对所有权后删除整个输出目录，包括已封装 PIKG |
 
 七个命令均为 local/sync，不要求 session、不申请网络。`doctor` 会读取本机 profile/identity candidate 摘要，其余命令不依赖线上身份。实际参数与 JSON schema 可用 `buckyos command describe pikg <verb>` 查询。
@@ -200,11 +200,14 @@ pack 不重新读取 `dapp_meta`、源目录或 Docker tag。它核对快照所�
 npx buckyos pikg sign ./dapp_dist/demo-0.1.0.pikg                       # 当前身份
 npx buckyos --identity did:bns:alice pikg sign ./demo-0.1.0.pikg --out ./demo-0.1.0.signed.pikg
 npx buckyos pikg sign ./demo-0.1.0.pikg --key ./publisher.pem --did did:bns:alice
+buckyos pikg sign ./dapp_dist/garden-0.1.0.pikg --as-agent                 # Agent 容器里：用这个 Agent 的私钥
 ```
 
 先按 `info` 验证整个包，再签 AppDoc，写回 `APPDOC.jwt`（保留 `APPDOC.json`，形式为 `both`；已有签名时替换），回读验证后替换原文件或写到 `--out`。`APPDOC.jwt` 是 compact JWS：header `{"alg":"EdDSA","kid":"<签名人 DID>","jwk":{"kty":"OKP","crv":"Ed25519","x":"<公钥>"}}`，claims 就是 AppDoc。签名不改 AppDoc 的 Object ID，只改整包的 `pikg_digest`（结果里有新旧两个 digest）。
 
 用哪把钥匙：`--key`（PKCS#8 PEM 的 Ed25519 私钥）要同时给 `--did`；否则用 `--identity` 选的身份，没有选时用找到的唯一身份（`~/.buckyos` 下带 `authentication.private.pem` 的身份，在节点上是本机设备身份），找到多个时要用 `--identity` 指定。只存在钱包里的私钥（BuckyOS App）在这里签不了；用 `authentication.keyref.json` 的身份同样不支持。
+
+Agent 签自己做的包：`--as-agent`（不能和 `--key`、`--did` 一起用）用环境里的会话（Agent 容器的 `BUCKYOS_APPCLIENT_SESSION_TOKEN` 和 `BUCKYOS_TOOL_ENDPOINT`）调 control-panel 的 `agent.sign_app_doc { app_doc }`，由 Zone 用调用的这个 Agent 自己的私钥签（私钥不离开 Zone，只读 Agent 和不是 Agent 的会话被拒，退出码 4），回读验证签名人和公钥后写回；结果的 `signer_source` 是 `agent`。不带 `--as-agent` 时，本机找不到身份而环境里有会话，也这样签。在那个 Zone 里，本 Zone 的 Agent 签的包算自签；Agent 来装没人签的包按“从外面来”算（buckyos `doc/pikg/types.md` §7），所以 Agent 做的花园、App、skill 包先签再装。这一步要连 Zone（命令的 `network_access` 因此为 true），其余 `pikg` 命令仍然离线。
 
 ## 7. AI Workspace 包（`aiws`）：控件与模板
 

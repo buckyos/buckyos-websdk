@@ -449,9 +449,12 @@ const INSTALL_REFUSALS: Record<string, string> = {
  * what the owner runs signed in as themselves (or does in Files / the Skills page).
  */
 function installRefusal(reason: string, message: string, ownerCommand: string, details: Record<string, unknown> = {}): ToolError {
-  const text = reason === 'password_required'
-    ? `${message}\nHand it to your owner: tell them what it is and why it needs them, and ask them to confirm it with their password (in Files or on the Agent's Skills page, or by running \`${ownerCommand}\` signed in as themselves). Do not look for another way to do it.`
-    : message
+  const handOver = `Hand it to your owner: tell them what it is and why it needs them, and ask them to confirm it with their password (in Files or on the Agent's Skills page, or by running \`${ownerCommand}\` signed in as themselves).`
+  const text = reason !== 'password_required'
+    ? message
+    : message.includes('buckyos pikg sign')
+    ? `${message}\nIf you wrote this package, sign it with your own key (\`buckyos pikg sign <pikg> --as-agent\`) and install the signed file. If you did not, do not sign it: ${handOver}`
+    : `${message}\n${handOver} Do not look for another way to do it.`
   return new ToolError(INSTALL_REFUSALS[reason] ?? 'PERMISSION_DENIED', text, EXIT_PERMISSION, false, { reason, owner_command: ownerCommand, ...details })
 }
 

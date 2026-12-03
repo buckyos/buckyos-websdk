@@ -1983,7 +1983,14 @@ async function packageAction(ctx: CommandContext, method: string, params: Record
     const reason = /^\[install:([a-z_]+)\]/.exec(error.message.slice(at))?.[1]
     const data = (error.details.data ?? {}) as Record<string, unknown>
     const owner = typeof data.owner === 'string' ? data.owner : 'your owner'
-    if (reason === 'password_required') throw new ToolError('PASSWORD_REQUIRED', `${error.message.slice(at)} — ${handOver(owner)}`, EXIT_PERMISSION, false, error.details)
+    if (reason === 'password_required') {
+      const text = error.message.slice(at)
+      // nobody signed it, so an Agent counts it as from outside: a package the Agent packed itself it signs first
+      const next = text.includes('buckyos pikg sign')
+        ? `if you packed it yourself, sign it (\`buckyos pikg sign <file.pikg> --as-agent\`) and install the signed file; if not, do not sign it: ${handOver(owner)}`
+        : handOver(owner)
+      throw new ToolError('PASSWORD_REQUIRED', `${text} — ${next}`, EXIT_PERMISSION, false, error.details)
+    }
     throw new ToolError('PERMISSION_DENIED', error.message.slice(at), EXIT_PERMISSION, false, error.details)
   }
 }
@@ -1991,7 +1998,7 @@ async function packageAction(ctx: CommandContext, method: string, params: Record
 const libraryCommand: CommandDefinition = {
   verb: 'library',
   summary: 'Your AI Workspace control library: `list` (each package with its version, origin, security and risk level, who approved it and the Agent that acted, each control with the identities it depends on, `deps`, and the package’s templates with their category), `install <file.pikg>` (an aiws package: a Zone administrator, or an administrator’s Agent below high risk), `remove <pkg_id>`, `bundle <pkg_id> --out <file.json>` (the controls with their bytes, for `ext-import --bundle` in another Zone)',
-  description: 'An Agent has no library of its own: it uses its owner\'s (`owner` in the `list` answer), as the Workspaces it creates are its owner\'s — the owner\'s packages and templates are there for it, and the packages the product preinstalls (origin `system`, e.g. `paper.buckyos.bns.did`) are in every user\'s library. Installing a package file is a Zone administrator\'s, from this command line or the system installer dialog — and a read-write Agent of an administrator installs one into its owner\'s library when the package is not high risk (`approved_by` the owner, `acting_agent` the Agent). Say where the file came from with --source (a message or a link makes an unsigned package with HTML controls high risk). A high-risk package fails with PASSWORD_REQUIRED and installs nothing: hand it to the owner, who confirms with their password. An Agent removes a package file only when it was recorded below high risk; entries saved from a Workspace are anyone\'s who may change the library. Versions follow the semantic version: the same version with other content and a lower version are refused (LIBRARY_PACKAGE_INVALID with data.version_rejection), a higher one is `upgraded`. A read-only Agent only lists.',
+  description: 'An Agent has no library of its own: it uses its owner\'s (`owner` in the `list` answer), as the Workspaces it creates are its owner\'s — the owner\'s packages and templates are there for it, and the packages the product preinstalls (origin `system`, e.g. `paper.buckyos.bns.did`) are in every user\'s library. Installing a package file is a Zone administrator\'s, from this command line or the system installer dialog — and a read-write Agent of an administrator installs one into its owner\'s library when the package is not high risk (`approved_by` the owner, `acting_agent` the Agent). Say where the file came from with --source (a message or a link makes an unsigned package with HTML controls high risk; for an Agent, a package nobody in the Zone signed counts as from outside whatever it says, so it signs what it packed with `buckyos pikg sign <file.pikg> --as-agent` first). A high-risk package fails with PASSWORD_REQUIRED and installs nothing: hand it to the owner, who confirms with their password. An Agent removes a package file only when it was recorded below high risk; entries saved from a Workspace are anyone\'s who may change the library. Versions follow the semantic version: the same version with other content and a lower version are refused (LIBRARY_PACKAGE_INVALID with data.version_rejection), a higher one is `upgraded`. A read-only Agent only lists.',
   positionals: [{ name: 'action', description: 'list | install | remove | bundle', required: true }, { name: 'target', description: 'install: local .pikg path; remove, bundle: package id', required: false }],
   options: [
     { name: 'out', property: 'out', description: 'bundle: the JSON file to write', type: 'string' },

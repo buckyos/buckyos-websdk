@@ -408,6 +408,21 @@ Deno.test('skill install run by an Agent: what it may not install itself is hand
     assert(refusal.details.plan, 'the plan goes with it: what it is and its levels')
     assertEquals(calls.map((call) => call.method), ['skills.install_plan'])
 
+    // R7: nobody signed it, so for an Agent it counts as coming from outside: the way out is the Agent's own signature
+    // of what it wrote, and only of that.
+    const outside = `${note}. Nobody this Zone knows signed it, so a skill package an Agent installs counts as coming from outside. If you wrote it, sign it first (\`buckyos pikg sign <pikg> --as-agent\`) and install the signed file`
+    refused = undefined
+    try {
+      await run('install', { source: path, agent_id: AGENT }, installClients([], { blockers: [{ code: 'password_required', level: 'error', where: 'hello-skills.root.bns.did', note: outside }] }), { dependencies })
+    } catch (error) {
+      refused = error
+    }
+    const unsigned = refused as { code: string; message: string }
+    assertEquals(unsigned.code, 'PASSWORD_REQUIRED')
+    assert(unsigned.message.includes('If you wrote this package, sign it with your own key'), unsigned.message)
+    assert(unsigned.message.includes('If you did not, do not sign it'), unsigned.message)
+    assert(!unsigned.message.includes('Do not look for another way'), unsigned.message)
+
     // A read-only Agent is told no, without a hand-over.
     calls = []
     await assertRejects(
