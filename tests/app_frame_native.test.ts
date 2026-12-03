@@ -1,5 +1,5 @@
 import { SystemDialogError } from '../src/content'
-import { AppFrameClient, AppFrameHost, embedderOrigin, originInZone, HEADER_V2_CAPABILITY, type AppFrameHostCallbacks, type AppFrameMessage, type AppFrameTransport, type FrameInit, type FrameInsets, type FrameScroll, type HeaderEvent, type HeaderState } from '../src/app-frame'
+import { AppFrameClient, AppFrameHost, embedderOrigin, originInZone, HEADER_V2_CAPABILITY, HEADER_V3_CAPABILITY, type AppFrameHostCallbacks, type AppFrameMessage, type AppFrameTransport, type FrameInit, type FrameInsets, type FrameScroll, type HeaderEvent, type HeaderState } from '../src/app-frame'
 import { UserPreferencesStore } from '../src/user_preferences'
 
 const globals = globalThis as { window?: unknown; document?: unknown }
@@ -277,6 +277,8 @@ describe('the header of a mobile container', () => {
     host.headerEvent({ kind: 'title', id: 'pages' })
     host.headerEvent({ kind: 'list' })
     host.headerEvent({ kind: 'address', value: 'https://a.example/' })
+    host.headerEvent({ kind: 'title' })
+    host.headerEvent({ kind: 'address_action', id: 'add' })
     host.send('header.event', { kind: 'swipe', id: 'mine' })
     await flush()
     expect(headers).toEqual([
@@ -284,7 +286,10 @@ describe('the header of a mobile container', () => {
       { title: 'Notes', search: { placeholder: 'Search' }, second_row: tabs, menu: [{ id: 'del', label: 'Delete', icon: 'trash', danger: true }], back: true },
       { title: 'Notes', search: null, second_row: tabs, menu: [{ id: 'del', label: 'Delete', icon: 'trash', danger: true }], back: true },
     ])
-    expect(events).toEqual([{ kind: 'search', value: 'x' }, { kind: 'item', id: 'mine' }, { kind: 'title', id: 'pages' }, { kind: 'list' }, { kind: 'address', value: 'https://a.example/' }])
+    expect(events).toEqual([
+      { kind: 'search', value: 'x' }, { kind: 'item', id: 'mine' }, { kind: 'title', id: 'pages' }, { kind: 'list' }, { kind: 'address', value: 'https://a.example/' },
+      { kind: 'title' }, { kind: 'address_action', id: 'add' },
+    ])
     host.dispose(); client.dispose()
   })
 
@@ -304,6 +309,23 @@ describe('the header of a mobile container', () => {
     host.dispose(); client.dispose()
   })
 
+  it('carries the title panel and the action of the address row (header.v3)', async () => {
+    const headers: HeaderState[] = []
+    const { client, host } = native({ init: { shellCapabilities: [HEADER_V2_CAPABILITY, HEADER_V3_CAPABILITY] }, host: { onHeader: header => headers.push(header) } })
+    await flush()
+    client.setHeader({ title: 'Agent', title_menu: [{ id: 'home', label: 'Home' }], title_panel: {}, second_row: { kind: 'address', value: 'a.example', action: { id: 'add', label: 'Add', icon: 'plus' } } })
+    client.setHeader({ title_panel: { open: true } })
+    client.setHeader({ title_panel: null, second_row: { kind: 'address', value: 'a.example', action: null } })
+    await flush()
+    expect(client.init?.shellCapabilities).toContain(HEADER_V3_CAPABILITY)
+    expect(headers).toEqual([
+      { title: 'Agent', title_menu: [{ id: 'home', label: 'Home' }], title_panel: {}, second_row: { kind: 'address', value: 'a.example', action: { id: 'add', label: 'Add', icon: 'plus' } } },
+      { title: 'Agent', title_menu: [{ id: 'home', label: 'Home' }], title_panel: { open: true }, second_row: { kind: 'address', value: 'a.example', action: { id: 'add', label: 'Add', icon: 'plus' } } },
+      { title: 'Agent', title_menu: [{ id: 'home', label: 'Home' }], title_panel: null, second_row: { kind: 'address', value: 'a.example' } },
+    ])
+    host.dispose(); client.dispose()
+  })
+
   it('drops what is not valid', async () => {
     const headers: HeaderState[] = []
     const { view, host, client } = native({ host: { onHeader: header => headers.push(header) } })
@@ -317,7 +339,10 @@ describe('the header of a mobile container', () => {
     view.toHost.forEach(cb => cb(envelope('header.set', { second_row: [{ id: 'a', label: 'A' }] })))
     view.toHost.forEach(cb => cb(envelope('header.set', { second_row: { kind: 'html', value: '<b>' } })))
     view.toHost.forEach(cb => cb(envelope('header.set', { second_row: { kind: 'address', value: 'u'.repeat(3000), placeholder: 7, loading: 'yes' } })))
-    expect(headers).toHaveLength(4)
+    view.toHost.forEach(cb => cb(envelope('header.set', { title_panel: 'open', second_row: { kind: 'address', value: 'a', action: { id: '', label: 'Add' } } })))
+    view.toHost.forEach(cb => cb(envelope('header.set', { title_panel: { open: 1, html: '<b>' }, second_row: { kind: 'address', value: 'a', action: { id: 'add', label: 'L'.repeat(300), icon: 7, danger: true } } })))
+    view.toHost.forEach(cb => cb(envelope('header.set', { second_row: { kind: 'address', value: 'a', action: { id: 'x'.repeat(129), label: 'Add' } } })))
+    expect(headers).toHaveLength(7)
     expect(headers[0].title).toHaveLength(256)
     expect(headers[0].subtitle).toHaveLength(256)
     expect(headers[0].second_row).toEqual({ kind: 'tabs', items: [{ id: 'a', label: 'A' }] })
@@ -327,6 +352,11 @@ describe('the header of a mobile container', () => {
     expect(Object.keys(headers[0]).sort()).toEqual(['menu', 'second_row', 'subtitle', 'title', 'title_menu'])
     expect(headers[2].second_row).toEqual({ kind: 'tabs', items: [{ id: 'a', label: 'A' }] })
     expect(headers[3].second_row).toEqual({ kind: 'address', value: 'u'.repeat(2048) })
+    expect(headers[4].title_panel).toBeUndefined()
+    expect(headers[4].second_row).toEqual({ kind: 'address', value: 'a' })
+    expect(headers[5].title_panel).toEqual({})
+    expect(headers[5].second_row).toEqual({ kind: 'address', value: 'a', action: { id: 'add', label: 'L'.repeat(128) } })
+    expect(headers[6].second_row).toEqual({ kind: 'address', value: 'a' })
     host.dispose(); client.dispose()
   })
 

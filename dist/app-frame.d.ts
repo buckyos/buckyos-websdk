@@ -54,8 +54,15 @@ export interface HeaderMenuItem {
     danger?: boolean;
     active?: boolean;
 }
+/** A button at the end of the address row (`header.v3`): only the icon shows when there is one, `label` names it. */
+export interface HeaderAction {
+    id: string;
+    label: string;
+    icon?: string;
+}
 /** The row below the title: tabs, the path to where the App is (root first, the last item is the current place), or an
- * address the user can edit and submit. */
+ * address the user can edit and submit, with an optional button after it (`action`, pressing it arrives as
+ * `{ kind: 'address_action', id }`). */
 export type HeaderSecondRow = {
     kind: 'tabs';
     items: HeaderItem[];
@@ -68,6 +75,7 @@ export type HeaderSecondRow = {
     placeholder?: string;
     loading?: boolean;
     secure?: boolean;
+    action?: HeaderAction | null;
 };
 /**
  * What an App puts into the header the host draws above it (mobile hosts; elsewhere it is ignored). A field left
@@ -79,6 +87,11 @@ export interface HeaderState {
     subtitle?: string | null;
     /** When it has items, the title opens a menu of them; the choice arrives as `{ kind: 'title', id }`. */
     title_menu?: HeaderMenuItem[];
+    /** The title pulls down a panel the App draws itself (`header.v3`): it shows an arrow (pointing up while `open`) and
+     * pressing it arrives as `{ kind: 'title' }`, with no `id`; the host opens no menu. It wins over `title_menu`. */
+    title_panel?: {
+        open?: boolean;
+    } | null;
     /** A button for the App's own list or sidebar; pressing it arrives as `{ kind: 'list' }`. */
     list?: {
         active?: boolean;
@@ -93,15 +106,19 @@ export interface HeaderState {
     /** Whether the back button applies inside the App; pressing it arrives as `frame.back`. */
     back?: boolean;
 }
-/** `search`: `value` is the text; `item` (tabs, path), `menu` and `title`: `id` is the entry that was chosen;
- * `address`: `value` is the address the user submitted; `list`: the list button was pressed. */
+/** `search`: `value` is the text; `item` (tabs, path), `menu` and `title`: `id` is the entry that was chosen (a `title`
+ * without `id`: the title of `title_panel` was pressed); `address`: `value` is the address the user submitted;
+ * `address_action`: `id` is the address row's action; `list`: the list button was pressed. */
 export interface HeaderEvent {
-    kind: 'search' | 'item' | 'menu' | 'title' | 'list' | 'address';
+    kind: 'search' | 'item' | 'menu' | 'title' | 'list' | 'address' | 'address_action';
     id?: string;
     value?: string;
 }
 /** The capability of a host that draws the mobile header of this version and takes `frame.insets` / `frame.scroll`. */
 export declare const HEADER_V2_CAPABILITY = "header.v2";
+/** The capability of a host that also draws `title_panel` and the address row's `action`; it lists `header.v2` too. A
+ * host without it ignores both. */
+export declare const HEADER_V3_CAPABILITY = "header.v3";
 /** How much of the App's page the host's header (top) and floating bars (bottom) cover, in CSS px. */
 export interface FrameInsets {
     top: number;

@@ -234,9 +234,21 @@ frame.setHeader({
 frame.setHeader({ search: null, second_row: null })
 ```
 
-第二行有三种：`{ kind: 'tabs', items }`、`{ kind: 'path', items }`（从根到当前位置，最后一项是当前位置）、`{ kind: 'address', value, placeholder?, loading?, secure? }`（可编辑的地址栏）。两种标题类型都显示第二行。
+第二行有三种：`{ kind: 'tabs', items }`、`{ kind: 'path', items }`（从根到当前位置，最后一项是当前位置）、`{ kind: 'address', value, placeholder?, loading?, secure?, action? }`（可编辑的地址栏）。两种标题类型都显示第二行。
 
-用户的操作从 `onHeaderEvent` 回来：`{ kind: 'search', value }`（每次输入变化）、`{ kind: 'item', id }`（tabs / path 的一项）、`{ kind: 'menu', id }`、`{ kind: 'title', id }`（标题下拉）、`{ kind: 'list' }`、`{ kind: 'address', value }`（提交的地址）。返回键走 `onBack`。“更多”菜单里宿主的系统项排在应用的项之后，“最小化”是宿主的按钮。
+标题和地址行各有一处交给应用自己画的入口：
+
+```ts
+frame.setHeader({
+  title_panel: { open: false },                                // 标题带下拉箭头，按下只发事件，面板由应用自己画；open 时箭头朝上
+  second_row: { kind: 'address', value: 'example.com', action: { id: 'add', label: 'Add', icon: 'plus' } }, // 地址行尾的按钮
+})
+frame.setHeader({ title_panel: null })                         // 去掉
+```
+
+`title_panel` 和 `title_menu` 同时给时以 `title_panel` 为准，宿主不弹菜单。`action` 有 `icon`（图标名，同菜单项的 `icon`）时只画图标，`label` 作无障碍名称；没有 `icon` 时画文字。
+
+用户的操作从 `onHeaderEvent` 回来：`{ kind: 'search', value }`（每次输入变化）、`{ kind: 'item', id }`（tabs / path 的一项）、`{ kind: 'menu', id }`、`{ kind: 'title', id }`（标题下拉菜单的一项）、`{ kind: 'title' }`（没有 `id`：按了 `title_panel` 的标题）、`{ kind: 'list' }`、`{ kind: 'address', value }`（提交的地址）、`{ kind: 'address_action', id }`（地址行尾的按钮）。返回键走 `onBack`。“更多”菜单里宿主的系统项排在应用的项之后，“最小化”是宿主的按钮。
 
 标题类型由窗口声明的 `mobile_header` 决定：`immersive`（全面屏，缺省）的标题行浮在页面上，页面从屏幕顶边开始画；`standard` 的标题行有整条底色，页面从它下方开始。宿主用两个 CSS 变量告诉页面被盖住了多少，页面用它们给首屏顶部和底部留白：
 
@@ -251,7 +263,7 @@ frame.observeScroll()               // 观察文档滚动
 frame.observeScroll(listElement)    // SPA 的内部滚动容器；再次调用改为观察新的元素
 ```
 
-这些由能力 `header.v2` 表示（`FrameInit.shellCapabilities`）；没有这项能力的宿主不发 `frame.insets`、不处理滚动上报，应用不需要分支。
+这些由能力 `header.v2` 表示（`FrameInit.shellCapabilities`）；没有这项能力的宿主不发 `frame.insets`、不处理滚动上报，应用不需要分支。`title_panel` 和地址行的 `action` 由能力 `header.v3`（`HEADER_V3_CAPABILITY`，列出它的宿主也列出 `header.v2`）表示；没有它的宿主忽略这两个字段：标题不带箭头、按了没有反应（同时给了 `title_menu` 时仍弹菜单），地址行尾没有按钮。
 
 ## 音频
 

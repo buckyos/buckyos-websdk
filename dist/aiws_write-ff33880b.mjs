@@ -30925,7 +30925,6 @@ const EXT_TOOLS_RESERVED_COMMANDS = [
   "llm_understand_media",
   "materialize_resource",
   "ocr_image",
-  "reflow",
   "remove_bg",
   "resume_aicc_task",
   "segment_image",
@@ -35089,4 +35088,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-3a5912ce.mjs.map
+//# sourceMappingURL=aiws_write-ff33880b.mjs.map

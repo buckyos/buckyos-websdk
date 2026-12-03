@@ -5,8 +5,9 @@ import { MAX_CONTENT_REFS, CONTENT_REFS_FORMAT, readContentRefs, newOfferId } fr
 import "./object_url-04c39b66.mjs";
 import "./ndn_types-57784535.mjs";
 const dialogErrorCode = (value) => SYSTEM_DIALOG_ERROR_CODES.includes(value) ? value : "protocol";
-const HEADER_EVENTS = ["search", "item", "menu", "title", "list", "address"];
+const HEADER_EVENTS = ["search", "item", "menu", "title", "list", "address", "address_action"];
 const HEADER_V2_CAPABILITY = "header.v2";
+const HEADER_V3_CAPABILITY = "header.v3";
 const text = (value, max) => typeof value === "string" ? value.slice(0, max) : void 0;
 function readHeaderList(value, read) {
   if (!Array.isArray(value))
@@ -25,6 +26,10 @@ const readMenu = (value) => readHeaderList(value, (v, base) => ({
   ...v.danger === true ? { danger: true } : {},
   ...v.active === true ? { active: true } : {}
 }));
+function readAction(value) {
+  const [action] = readHeaderList([value], (v, base) => ({ ...base, ...typeof v.icon === "string" ? { icon: v.icon.slice(0, 2048) } : {} }));
+  return action;
+}
 function readSecondRow(value) {
   if (value === null)
     return null;
@@ -36,12 +41,14 @@ function readSecondRow(value) {
   if (v.kind !== "address")
     return void 0;
   const placeholder = text(v.placeholder, 128);
+  const action = readAction(v.action);
   return {
     kind: "address",
     value: text(v.value, 2048) ?? "",
     ...placeholder !== void 0 ? { placeholder } : {},
     ...v.loading === true ? { loading: true } : {},
-    ...v.secure === true ? { secure: true } : {}
+    ...v.secure === true ? { secure: true } : {},
+    ...action ? { action } : {}
   };
 }
 function readHeader(p) {
@@ -55,6 +62,10 @@ function readHeader(p) {
     header.subtitle = p.subtitle.slice(0, 256);
   if (Array.isArray(p.title_menu))
     header.title_menu = readMenu(p.title_menu);
+  if (p.title_panel === null)
+    header.title_panel = null;
+  else if (p.title_panel && typeof p.title_panel === "object")
+    header.title_panel = p.title_panel.open === true ? { open: true } : {};
   if (p.list === null)
     header.list = null;
   else if (p.list && typeof p.list === "object")
@@ -1664,6 +1675,7 @@ export {
   ConversationEmbed,
   ConversationEmbedHost,
   HEADER_V2_CAPABILITY,
+  HEADER_V3_CAPABILITY,
   PREVIEW_EMBED_PATH,
   PreviewEmbed,
   PreviewEmbedHost,
