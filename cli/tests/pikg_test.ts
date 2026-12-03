@@ -1609,3 +1609,220 @@ Deno.test('M8: pikg doctor runs the Agent Loader checks on an Agent package, and
     await Deno.remove(root, { recursive: true })
   }
 })
+
+// A model App (buckyos local-model-runtime-todo §4.6, L3-3): fixed weights, metadata and clock, so the ids are golden.
+const MODEL_WEIGHTS: Record<string, string> = {
+  'tiny-q4_k_m.gguf': `GGUF${'tiny weights '.repeat(300)}`,
+  'mmproj-f16.gguf': 'mmproj '.repeat(50),
+}
+const MODEL_BASE_URL = 'http://127.0.0.1:3180/ndn/models'
+
+async function sha256Text(text: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+  return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+async function modelSection(): Promise<Record<string, unknown>> {
+  const weights = MODEL_WEIGHTS['tiny-q4_k_m.gguf']
+  return {
+    schema: 'buckyos.model/1',
+    catalog: { driver: 'qwen', id: 'tiny.model' },
+    variant: 'q4_k_m',
+    format: 'gguf',
+    mode: 'chat',
+    files: [{ role: 'model', name: 'tiny-q4_k_m.gguf' }, { role: 'mmproj', name: 'mmproj-f16.gguf' }],
+    mem_mb: { base: 100, per_1k_ctx: 4 },
+    defaults: { ctx_size: 4096, parallel: 1 },
+    license: { name: 'Apache-2.0', url: 'https://www.apache.org/licenses/LICENSE-2.0' },
+    upstream: [{
+      name: 'tiny-q4_k_m.gguf',
+      url: 'https://huggingface.co/example/tiny/resolve/0123abc/tiny-q4_k_m.gguf',
+      sha256: await sha256Text(weights),
+      size: weights.length,
+    }],
+    origin: 'websdk test fixture',
+  }
+}
+
+/** A model project (init + the filled-in `model` section) and its weight folder. */
+async function modelProject(root: string, io: CaptureStdio) {
+  const project = join(root, 'tiny-model')
+  const weights = join(root, 'weights')
+  await Deno.mkdir(project)
+  await Deno.mkdir(weights)
+  for (const [name, text] of Object.entries(MODEL_WEIGHTS)) await Deno.writeTextFile(join(weights, name), text)
+  const app = pikgApp(root, project, io)
+  assertEquals(
+    await app.run([
+      '--non-interactive', 'pikg', 'init', '.', '--name', 'tiny-model-q4-k-m', '--owner', 'did:bns:buckyos', '--kind', 'model',
+      '--source', `${MODEL_BASE_URL}/`,
+    ]),
+    0,
+    io.stdoutText,
+  )
+  const init = io.takeEnvelope().data
+  assertEquals(init.app.did, 'did:bns:tiny-model-q4-k-m.buckyos')
+  assertEquals(init.subpackage, { key: 'model', kind: 'model', source: { type: 'ndn', base_url: MODEL_BASE_URL }, required: true, selector: {} })
+  assertEquals(await app.run(['pikg', 'doctor']), 0)
+  const unfilled = io.takeEnvelope().data
+  assertEquals(unfilled.healthy, false)
+  assert(unfilled.checks.some((check: Record<string, unknown>) => check.name === 'model_metadata' && check.status === 'error'))
+  const metaPath = join(project, 'dapp_meta', 'pikg.json')
+  const meta = JSON.parse(await Deno.readTextFile(metaPath))
+  assertEquals(meta.pikg_file, undefined)
+  meta.sub_pkgs.model.model = await modelSection()
+  await Deno.writeTextFile(metaPath, JSON.stringify(meta, null, 2))
+  const appPath = join(project, 'dapp_meta', 'app.json')
+  await Deno.writeTextFile(appPath, JSON.stringify({ ...JSON.parse(await Deno.readTextFile(appPath)), show_name: 'Tiny Model Q4_K_M' }, null, 2))
+  assertEquals(await app.run(['pikg', 'doctor']), 0)
+  const filled = io.takeEnvelope().data
+  assertEquals(filled.checks.find((check: Record<string, unknown>) => check.name === 'model_metadata'), { name: 'model_metadata', status: 'ok' })
+  assertEquals(filled.healthy, true)
+  return { app, project, weights, metaPath, meta }
+}
+
+Deno.test('L3-3: pikg build of a model App makes the AppDoc, PackageMeta, .cyobj and feed item, no .pikg, with golden ids', async () => {
+  const root = await Deno.makeTempDir()
+  try {
+    const io = new CaptureStdio()
+    const { app, project, weights, metaPath, meta } = await modelProject(root, io)
+    assertEquals(await app.run(['pikg', 'build', '--content-dir', weights]), 0, io.stdoutText)
+    const built = io.takeEnvelope().data
+    const dist = join(project, 'dapp_dist')
+    const feedFile = 'tiny-model-q4-k-m.model_app.json'
+    assertEquals(
+      [...Deno.readDirSync(dist)].map((entry) => entry.name).sort(),
+      ['.buckyos-pikg-dist.json', 'APPDOC.json', 'model.closure.json', 'model.package_meta.json', `${built.package_meta_id}.cyobj`, feedFile].sort(),
+    )
+    const read = async (name: string) => JSON.parse(await Deno.readTextFile(join(dist, name)))
+    const appDoc = await read('APPDOC.json')
+    const packageMeta = await read('model.package_meta.json')
+    validateAppDocShape(appDoc)
+    assertEquals(appDoc.app_type, 'model')
+    assertEquals(appDoc.permissions, undefined)
+    assertEquals(appDoc.service_config_tips, {})
+    // the PackageMeta the AppDoc pins is this one, served at <prefix>/<its id>
+    assertEquals(pikg.namedObjectId('pkg', packageMeta), built.package_meta_id)
+    assertEquals(appDoc.pkg_list, {
+      model: {
+        pkg_id: 'all.model.tiny-model-q4-k-m.buckyos.bns.did#0.1.0',
+        pkg_objid: built.package_meta_id,
+        source_url: `${MODEL_BASE_URL}/${built.package_meta_id}`,
+        selector: {},
+        required: true,
+      },
+    })
+    assertEquals(packageMeta.model, await modelSection())
+    assertEquals([packageMeta.content, packageMeta.size], [built.content, built.size])
+    assertEquals(appDocObjectId(appDoc), built.app_doc_object_id)
+    assertEquals(await read(`${built.package_meta_id}.cyobj`), { obj_type: 'pkg', obj_id: built.package_meta_id, obj_json: packageMeta })
+    const item = await read(feedFile)
+    assertEquals(item, { schema_version: 1, app_did: 'did:bns:tiny-model-q4-k-m.buckyos', app_doc: appDoc, package_meta: packageMeta })
+    assertEquals(pikg.validateModelAppFeedItem(item).package_meta_id, built.package_meta_id)
+    // the same item the Rust feed parser (local_models::feed::parse_model_app) was run on
+    assertEquals(item, JSON.parse(await Deno.readTextFile(new URL('../fixtures/model-app-v1.model_app.json', import.meta.url))))
+
+    // the cydir is the PIKG dir form of the folder, root named `model`: computed again from the bytes, and walked
+    const files = await Promise.all(Object.entries(MODEL_WEIGHTS).map(async ([path, text]) => ({
+      path,
+      size: text.length,
+      chunks: [pikg.mixChunkId(text.length, await sha256Text(text))],
+    })))
+    assertEquals(pikg.buildDirClosure('model', files).root, built.content)
+    const closure = await read('model.closure.json')
+    assertEquals([closure.root, closure.total_size], [built.content, built.size])
+    const walk = pikg.walkDirClosure(built.content, new Map(Object.entries(closure.objects)))
+    assertEquals(walk.totalSize, built.size)
+    assertEquals(walk.files.map((file: { path: string }) => file.path).sort(), Object.keys(MODEL_WEIGHTS).sort())
+    assertEquals(pikg.validateModelApp(appDoc, packageMeta, new Map(Object.entries(closure.objects))).dir?.files.length, 2)
+
+    // same inputs, same ids; the weights by reference (--content/--size) give the same App without the closure file
+    assertEquals(await app.run(['pikg', 'build', '--content-dir', weights]), 0, io.stdoutText)
+    const again = io.takeEnvelope().data
+    assertEquals([again.app_doc_object_id, again.package_meta_id, again.content], [built.app_doc_object_id, built.package_meta_id, built.content])
+    assertEquals(await app.run(['pikg', 'build', '--content', built.content, '--size', String(built.size)]), 0, io.stdoutText)
+    const byReference = io.takeEnvelope().data
+    assertEquals([byReference.app_doc_object_id, byReference.package_meta_id], [built.app_doc_object_id, built.package_meta_id])
+    assert(![...Deno.readDirSync(dist)].some((entry) => entry.name === 'model.closure.json'))
+
+    // a model App never has a .pikg
+    assertEquals(await app.run(['pikg', 'pack']), 2)
+    assertEquals(io.takeEnvelope().error.code, 'MODEL_APP_HAS_NO_PIKG')
+    assertEquals(await app.run(['pikg', 'build']), 2)
+    assertEquals(io.takeEnvelope().error.code, 'MISSING_REQUIRED_INPUT')
+    assertEquals(await app.run(['pikg', 'build', '--content-dir', weights, '--size', '3']), 2)
+    assertEquals(io.takeEnvelope().error.code, 'MISSING_REQUIRED_INPUT')
+
+    // the files the model section names are at the top of the folder, and they are the upstream files
+    const wrongSha = structuredClone(meta)
+    wrongSha.sub_pkgs.model.model = { ...(await modelSection()), upstream: [{ ...(await modelSection() as { upstream: Record<string, unknown>[] }).upstream[0], sha256: 'f'.repeat(64) }] }
+    await Deno.writeTextFile(metaPath, JSON.stringify(wrongSha))
+    assertEquals(await app.run(['pikg', 'build', '--content-dir', weights]), 6)
+    assertEquals(io.takeEnvelope().error.code, 'UPSTREAM_MISMATCH')
+    const missing = structuredClone(meta)
+    missing.sub_pkgs.model.model = { ...(await modelSection()), files: [{ role: 'model', name: 'other.gguf' }] }
+    await Deno.writeTextFile(metaPath, JSON.stringify(missing))
+    assertEquals(await app.run(['pikg', 'build', '--content-dir', weights]), 6)
+    assertEquals(io.takeEnvelope().error.details.stage, 'dir')
+    const extra = structuredClone(meta)
+    extra.sub_pkgs.model.model = { ...(await modelSection()), ctx_size: 8192 }
+    await Deno.writeTextFile(metaPath, JSON.stringify(extra))
+    assertEquals(await app.run(['pikg', 'build', '--content-dir', weights]), 2)
+    assertEquals(io.takeEnvelope().error.code, 'SCHEMA_VALIDATION_FAILED')
+
+    assertEquals(await app.run(['--non-interactive', '--yes', 'pikg', 'clean']), 0)
+    assertEquals(io.takeEnvelope().data.removed, true)
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test('L3-3: a model AppDoc holds only pkg_list.model by reference, runs nothing, and is refused in a .pikg', async () => {
+  const pkgObjid = `pkg:${'1'.repeat(64)}`
+  const appDoc: Record<string, unknown> = {
+    schema_version: 1, doc_type: 'app', did: 'did:bns:qwen3-5-4b-q4-k-m.buckyos', name: 'qwen3-5-4b-q4-k-m', version: '0.1.0',
+    app_type: 'model', owner: 'did:bns:buckyos', controller: 'did:bns:buckyos', author: 'did:bns:buckyos', show_name: 'Qwen3.5 4B',
+    selector_type: 'single', categories: ['model'], create_time: 1, last_update_time: 1, exp: 2, service_config_tips: {},
+    pkg_list: {
+      model: { pkg_id: 'all.model.qwen3-5-4b-q4-k-m.buckyos.bns.did#0.1.0', pkg_objid: pkgObjid, source_url: `https://dl.example.org/m/${pkgObjid}`, selector: {} },
+    },
+  }
+  validateAppDocShape(appDoc)
+  const desc = (appDoc.pkg_list as Record<string, Record<string, unknown>>).model
+  const refused = (change: Record<string, unknown>) => {
+    try {
+      validateAppDocShape({ ...appDoc, ...change })
+    } catch {
+      return true
+    }
+    return false
+  }
+  assert(refused({ pkg_list: { model: desc, web: { pkg_objid: pkgObjid } } }), 'another sub package')
+  assert(refused({ pkg_list: { model: { ...desc, source_url: undefined } } }), 'no source_url')
+  assert(refused({ pkg_list: { model: { ...desc, source_url: 'https://dl.example.org/m/other' } } }), 'a source_url that is not <prefix>/<pkg_objid>')
+  assert(refused({ pkg_list: { model: { ...desc, selector: { os: 'linux' } } } }), 'a platform selector')
+  assert(refused({ pkg_list: { model: { ...desc, selector: undefined } } }), 'no selector')
+  assert(refused({ permissions: [{ scope_path: 'fs.data', required: true }] }), 'permissions')
+  assert(refused({ service_config_tips: { service_endpoints: { www: { protocol: 'http', inner_port: 80 } } } }), 'an endpoint')
+  assert(refused({ app_type: 'web', categories: ['web'], pkg_list: { web: { pkg_objid: pkgObjid }, model: desc } }), 'model weights in another App')
+
+  let failure: unknown
+  try {
+    pikg.validateObjectGraph(appDoc, { '@schema': 'buckyos.pikg.package-meta.v1', app_doc_id: appDocObjectId(appDoc), package_objects: {}, content_index: {} }, {
+      payload: () => undefined,
+      objects: new Map(),
+    })
+  } catch (error) {
+    failure = error
+  }
+  assertEquals((failure as { stage?: string }).stage, 'appdoc')
+  assert(String((failure as Error).message).includes('no .pikg'))
+
+  assertEquals(pikg.modelAppName('qwen3.5-4b', 'q4_k_m'), 'qwen3-5-4b-q4-k-m')
+  assertEquals(pikg.modelAppName('Qwen3.6-35B-A3B', 'UD_Q4_K_XL'), 'qwen3-6-35b-a3b-ud-q4-k-xl')
+  const section = await modelSection()
+  assertEquals(pikg.modelPackageInfoErrors(section), [])
+  assertEquals(pikg.modelPackageInfoErrors({ ...section, files: [{ role: 'mmproj', name: 'x.gguf' }] }), ['model.files needs a file with role `model`'])
+  assertEquals(pikg.modelPackageInfoErrors({ ...section, files: [{ role: 'model', name: '../x.gguf' }] }).length, 1)
+  assertEquals(pikg.modelPackageInfoErrors({ ...section, schema: 'buckyos.model/2', defaults: { ctx_size: 0 } }).length, 2)
+})

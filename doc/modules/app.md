@@ -194,7 +194,9 @@ AppDoc Object ID 视为已满足；只重新封装 ZIP 或签名不改 Object ID
 
 Agent 模板（`app_type: agent`）和 aiws 包装进库，不是 App：`app install <pikg>` 直接检查、确认、提交，
 不需要也不接受计划文件。扩展工具包和 skill 包不经过 `app install`，分别返回 `EXT_TOOLS_NOT_AN_APP`
-（用 `buckyos ext-tools import`）和 `SKILLS_NOT_AN_APP`（用 `buckyos skill install --agent`）。
+（用 `buckyos ext-tools import`）和 `SKILLS_NOT_AN_APP`（用 `buckyos skill install --agent`）。模型 App
+（`app_type: model`）没有 `.pikg`：Zone 从 `local-models` 订阅源登记它的 AppDoc，再按 App 的 DID 安装，`landing.kind`
+是 `app`（[pikg 模块](pikg.md) §10）。
 
 示例：
 

@@ -26,7 +26,7 @@ npx buckyos pikg info ./dapp_dist/demo-0.1.0.pikg
 | --- | --- | --- | --- |
 | `pikg doctor [meta_dir] [--catalog <dir>]` | `./dapp_meta` | read | 诊断本机 Tool/SDK、策略、元数据、path source 与目标配置；扩展工具包还校验清单（不能提供标准层命令）与每个平台的 payload |
 | `pikg init [project_dir]` | `.` | write | 只创建 `dapp_meta/app.json` 和 `pikg.json` |
-| `pikg build [meta_dir]` | `./dapp_meta` | write | 读取已构建的 source，生成完整受管理快照 |
+| `pikg build [meta_dir] [--content-dir <dir> \| --content <cydir> --size <bytes>]` | `./dapp_meta` | write | 读取已构建的 source，生成完整受管理快照；模型 App 只生成 AppDoc、PackageMeta 和订阅条目，不打包（§10） |
 | `pikg pack [dist_dir]` | `./dapp_dist` | write | 只消费快照，封装 PIKG 并回读验证 |
 | `pikg info <pikg_path>` | 必填 | read | 离线验证容器、签名、AppDoc 和内容图，输出摘要 |
 | `pikg sign <pikg_path> [--out <path>] [--key <pem> --did <did> \| --as-agent]` | 必填 | write | 验证后用身份的私钥签 AppDoc，写入 `APPDOC.jwt`；Agent 里用 `--as-agent` 由 Zone 用这个 Agent 的私钥签 |
@@ -53,6 +53,7 @@ npx buckyos pikg info ./dapp_dist/demo-0.1.0.pikg
 | `agent-skills` | `agent_skills` | `agent_skills` | skill 内容目录或 `.tar.gz`（布局见 §8）；目录不存在时写一份 `cmd_skills/<name>/SKILL.md` 骨架 |
 | `aiws-controls` | `aiws` | `aiws` | AIWS bundle 目录（`aiws-manifest.json` + `controls/<dir>/`，可加 `templates/<id>/`）；不存在时写一个 declarative 控件骨架（`--composite` 时是 composite 控件） |
 | `ext-tools` | `ext_tools` | `ext_tools_<os>_<arch>`，初始是本机平台 | 扩展包工程目录（`ext-manifest.json` + `payload/<platform>/{bin,smoke,store/<id>}`）；没有 `ext-manifest.json` 时写一个能打包的骨架 |
+| `model` | `model` | `model`（`selector: {}`、`format: "dir"`） | 下载服务上权重所在的前缀（`http(s)://…`），写成 `source: {"type": "ndn", "base_url": …}`；`pikg.json` 里多一段待填的 `model`，见 §10 |
 
 扩展工具包的格式见 [PIKG 格式 §5.1](https://github.com/buckyos/buckyos/blob/main/doc/pikg/format.md)，包括在线项（清单的 `online` 与 `provides[].needs`：包只声明、节点装好以后从上游下载的东西；`ext_tools_manifest` 按同一套规则检查它，`url` 必须是 https）。在线项下载失败后的重试是 `buckyos ext-tools download <包> <在线项> [--node <节点>]`，状态在 `buckyos ext-tools status` 里每个包的 `nodes.<节点>.online` 下。`--name` 就是清单的 `id`。加平台：放好 `payload/<platform>/`，把平台写进 `ext-manifest.json` 的 `platforms`，在 `pikg.json` 加对应子包；工程根的 `ext-manifest.json` 是唯一来源，每个 payload 根上放一份相同的副本。
 
@@ -152,9 +153,11 @@ Desktop 使用 `links.app_icon_url`，支持 HTTPS 地址、小图片 data URL�
 | `sub_pkgs` | 非空对象；key 使用 `[A-Za-z0-9._-]+`，不能是 `.` 或 `..` |
 | `sub_pkgs.*.selector` | 可选；与已知 key 的默认 OS/arch 冲突时拒绝 |
 | `sub_pkgs.*.required` | 缺省 `true` |
-| `sub_pkgs.*.format` | 缺省 `tar.gz`；`dir` 只用于 `aiws` 包的目录 source，见下文 |
+| `sub_pkgs.*.format` | 缺省 `tar.gz`；`dir` 只用于 `aiws` 包的目录 source 和模型 App，见下文 |
 | `source.type=path` | `path` 为目录或已完成 `.tar.gz`；相对路径以 `dapp_meta` 为基准 |
 | `source.type=docker-image` | `image` 为本地 Docker image name/tag/ID |
+| `source.type=ndn` | 只用于模型 App 的 `model` 子包：`base_url` 是下载服务的前缀，内容在 build 时用 `--content-dir` 或 `--content`/`--size` 给出（§10） |
+| `sub_pkgs.model.model` | 只用于模型 App：PackageMeta 的 `model` 段（§10） |
 
 多子包、组合包或多架构包直接编辑 `sub_pkgs`；init 只生成一个主子包。当前不提供部分 PIKG、独立子包发布或第三方 package 下载工作流。
 
@@ -271,3 +274,64 @@ const quick = await pikg.inspectPikgBlob(file, { contents: false })  // 只验�
 所有命令使用统一 JSON envelope；参数/schema 错误为 usage error，容器/对象图错误为 `INVALID_PACKAGE`，不安全清理为 `UNSAFE_CLEAN_TARGET`，失败不会生成伪 Task ID。诊断写 stderr，错误码和退出码以 [errors.ts](../../cli/core/errors.ts) 为准。
 
 本页不重复 App 安装命令。普通 App 首装、本地新包升级、Catalog 升级、回到上一个版本及 `app publish` 上架见 [App 模块](app.md)；完整应用教程见 [快速入门](https://github.com/buckyos/buckyos/blob/main/doc/sdk/app-dev-quickstart.md)。
+
+## 10. 模型 App（`model`）
+
+一个权重模型（某个模型的一个量化档）在 BuckyOS 里是一个类型为 `model` 的 App（buckyos `notepads/local-model-runtime-todo.md` §4.3、§4.6，格式定义在 `kernel/buckyos-api/src/local_models.rs`）。它没有 `.pikg`：权重放在下载服务（cyfs-ndn-dir）上，App 只按引用给出它们。`pikg build` 产出 AppDoc 和权重子包的 PackageMeta，`pack` 拒绝这种快照（`MODEL_APP_HAS_NO_PIKG`），`.pikg` 的 reader、`build`/`pack` 的对象图校验遇到 `app_type: model` 一律拒绝（`stage: appdoc`）。
+
+```bash
+npx buckyos --non-interactive pikg init . --name qwen3-5-4b-q4-k-m --owner did:bns:buckyos --kind model \
+  --source https://dl.example.org/ndn/models
+# 填 dapp_meta/pikg.json 的 sub_pkgs.model.model，app.json 的 show_name
+npx buckyos pikg doctor ./dapp_meta
+SOURCE_DATE_EPOCH=1800000000 npx buckyos pikg build ./dapp_meta --content-dir /srv/ndn/models/qwen3.5-4b-q4_k_m
+# 权重已经对象化过：npx buckyos pikg build ./dapp_meta --content cydir:<hex> --size <总字节数>
+```
+
+官方模型 App 的名字是 `<目录里的模型 id>-<量化档>`，`.`、`_` 等换成 `-`（`pikg.modelAppName('qwen3.5-4b', 'q4_k_m')` 是 `qwen3-5-4b-q4-k-m`），所有者和作者是 `did:bns:buckyos`，DID 是 `did:bns:<名字>.buckyos`；`doctor` 在名字不符时给出 `official_name`。`app.json` 的 `categories` 是 `["model"]`，不申请权限、不挂载数据、不声明端点、窗口或内容处理器（引擎由 node_daemon 按调度器分配的端口启动），`service_config_tips` 为 `{}`。
+
+`pikg.json`：
+
+```json
+{
+  "schema_version": 1,
+  "output_dir": "../dapp_dist",
+  "sub_pkgs": {
+    "model": {
+      "selector": {},
+      "required": true,
+      "format": "dir",
+      "source": { "type": "ndn", "base_url": "https://dl.example.org/ndn/models" },
+      "model": {
+        "schema": "buckyos.model/1",
+        "catalog": { "driver": "qwen", "id": "qwen3.5-4b" },
+        "variant": "q4_k_m",
+        "format": "gguf",
+        "mode": "chat",
+        "files": [{ "role": "model", "name": "Qwen3.5-4B-Q4_K_M.gguf" }],
+        "mem_mb": { "base": 3200, "per_1k_ctx": 40 },
+        "defaults": { "ctx_size": 16384, "parallel": 1 },
+        "license": { "name": "Apache-2.0", "url": "https://…/LICENSE" },
+        "upstream": [{ "name": "Qwen3.5-4B-Q4_K_M.gguf", "url": "https://huggingface.co/<org>/<repo>/resolve/<commit>/<file>", "sha256": "<64 位小写十六进制>", "size": 2740000000 }],
+        "origin": "上游官方仓库，或社区量化（写明是谁、哪次提交）"
+      }
+    }
+  }
+}
+```
+
+只能有 `model` 这一个子包，没有 `pikg_file`。`model` 段的字段和 Rust 的 `ModelPackageInfo` 一一对应（`mode` 是 `chat`/`embedding`/`rerank`；`files` 至少有一个 `role: "model"`，`name` 是权重目录顶层的文件名；`mem_mb`、`upstream`、`origin` 可选），不认识的字段拒绝：它原样进入 PackageMeta，是对象 ID 的一部分。`doctor` 的 `model_metadata` 一项列出还缺什么。
+
+`build` 的输入二选一：`--content-dir <dir>` 就地读权重目录（不拷贝），按 PIKG `dir` 形式算出 `cydir`（根目录名为 `model`，与 buckyos `PikgDirContent::from_local_dir(dir, "model")` 逐对象一致），并在同一遍读取里核对 `upstream` 每个文件的 sha256 和大小（不符：`UPSTREAM_MISMATCH`）；`files` 和 `upstream` 里的文件必须在目录顶层。`--content cydir:<hex> --size <bytes>` 直接给出已经对象化的结果。PackageMeta 是 FileObject 的形态：`name` 是 `all.model.<AppId>`，`content` 是 `cydir`，`size` 是总字节数，外加 `version` 和 `model` 段；`pkg_list.model` 是 `{pkg_id: "all.model.<AppId>#<版本>", pkg_objid: <PackageMeta ID>, source_url: "<base_url>/<PackageMeta ID>", selector: {}, required: true}`。
+
+`dapp_dist` 里的产物：
+
+| 文件 | 内容 |
+| --- | --- |
+| `APPDOC.json` | AppDoc（明文 JSON，不签名：它随订阅源发布，可信来自订阅源的签名） |
+| `model.package_meta.json` | 权重子包的 PackageMeta |
+| `pkg:<PackageMeta ID>.cyobj` | 同一个 PackageMeta，cyfs-ndn-dir 的 `.cyobj` 记录（`{obj_type, obj_id, obj_json}`），放到下载服务上权重旁边，`<base_url>/<PackageMeta ID>` 取到它；文件名带冒号，所以 build 不在 Windows 上做 |
+| `<App 名>.model_app.json` | config_feed `local-models` 命名空间的条目 `{schema_version: 1, app_did, app_doc, package_meta}`，放进 buckyos `src/frame/local_models/model_apps/apps/` 后要重新 `config-feed lock` |
+| `model.closure.json` | 只在 `--content-dir` 时：`cydir` 的闭包（`root`、`total_size`、每个对象），用来和下载服务对象化的结果逐个比对 |
+
+同样的输入（含 `SOURCE_DATE_EPOCH`）得到同样的对象 ID。SDK 里对应的是 `pikg.validateModelApp(appDoc, packageMeta, objects?)`（AppDoc 规则、`pkg_objid` 等于 PackageMeta 的 ID、内容是 `cydir`、`model` 段合法，给了闭包时再走一遍 `walkDirClosure`）、`pikg.validateModelAppFeedItem`、`pikg.modelPackageInfoErrors` 和 `pikg.modelAppName`。离线回归在 [pikg_test.ts](../../cli/tests/pikg_test.ts)（`L3-3`），样例条目是 [model-app-v1.model_app.json](../../cli/fixtures/model-app-v1.model_app.json)。

@@ -9,7 +9,8 @@ export { listTarGzStream, readTarGz, type TarFileEntry, type TarListing, type Ta
 export * from './appdoc';
 export * from './ext_tools';
 export * from './dir';
-export { type GraphContents, type ValidatedPikg, type ValidatedSubpackage, validateObjectGraph } from './graph';
+export { checkPinnedPackage, type GraphContents, type ValidatedPikg, type ValidatedSubpackage, validateObjectGraph } from './graph';
+export * from './model';
 export { type PikgSignature, signAppDoc, verifyAppDocJwt } from './signature';
 export { inspectPikgBlob, inspectPikgBytes, inspectPikgSource, type PikgInspection, type PikgInspectOptions, PIKG_MEDIA_TYPE, type PikgSubpackageView, verifyAiwsFiles, verifyAiwsTarGz, } from './reader';
 //# sourceMappingURL=index.d.ts.map

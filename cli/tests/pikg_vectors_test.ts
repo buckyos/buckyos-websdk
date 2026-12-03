@@ -128,3 +128,47 @@ async function hostAnswers(copies: string): Promise<void> {
   assertEquals(quick.offline_content_validation, 'skipped')
   assertEquals(quick.app.app_doc_object_id, dir.app_doc_object_id)
 }
+
+interface ModelSample {
+  feed_item: string
+  closure: string
+  app_did: string
+  app_doc_object_id: string
+  package_meta_id: string
+  content: string
+  size: number
+  weights_dir: string
+}
+
+function readModelSamples(): ModelSample[] | undefined {
+  try {
+    return JSON.parse(Deno.readTextFileSync(join(VECTORS, 'model_apps.json')))
+  } catch {
+    return undefined
+  }
+}
+
+const modelSamples = readModelSamples()
+
+Deno.test({
+  name: 'shared PIKG vectors: model App samples (no .pikg) validate with their cydir closure',
+  ignore: !modelSamples,
+  async fn() {
+    assert(modelSamples!.length > 0)
+    for (const sample of modelSamples!) {
+      const item = JSON.parse(await Deno.readTextFile(join(VECTORS, sample.feed_item)))
+      const closure = JSON.parse(await Deno.readTextFile(join(VECTORS, sample.closure)))
+      const fromItem = pikg.validateModelAppFeedItem(item)
+      const objects = new Map<string, unknown>(Object.entries(closure.objects))
+      const checked = pikg.validateModelApp(item.app_doc, item.package_meta, objects)
+      for (const validated of [fromItem, checked]) {
+        assertEquals(
+          [validated.app_did, validated.app_doc_object_id, validated.package_meta_id, validated.content, validated.size],
+          [sample.app_did, sample.app_doc_object_id, sample.package_meta_id, sample.content, sample.size],
+          sample.feed_item,
+        )
+      }
+      assertEquals(closure.root, sample.content)
+    }
+  },
+})

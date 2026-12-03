@@ -7,6 +7,11 @@ import { EXT_TOOLS_APP_TYPE, extToolsPlatformOfKey } from './ext_tools'
  * manifest_version 3, Workspace templates under templates/<id>/). */
 export const AIWS_SUB_PACKAGE = 'aiws'
 
+/** A model App (buckyos `local_models.rs`): one weight model, its only sub package `model` a `dir` given by reference
+ * (`pkg_objid` + `source_url`), never carried in a `.pikg`. */
+export const MODEL_APP_TYPE = 'model'
+export const MODEL_SUB_PACKAGE = 'model'
+
 export const PACKAGE_META_SCHEMA = 'buckyos.pikg.package-meta.v1'
 export const DIST_MANIFEST_NAME = '.buckyos-pikg-dist.json'
 export const APPDOC_ENTRY = 'APPDOC.json'
@@ -87,6 +92,7 @@ export function derivedSelector(key: string): Record<string, string> | undefined
     agent: {},
     agent_skills: {},
     aiws: {},
+    model: {},
     script: {},
   }
   return selectors[key] ?? extToolsPlatformOfKey(key)?.selector
@@ -166,6 +172,8 @@ export function createPackageMeta(
   owner: string,
   payload: { size: number; sha256: string } | { size: number; content: string },
   timestamp: number,
+  /** More fields, part of the Object ID (a model App's `model` section). */
+  extra: Record<string, unknown> = {},
 ): { value: Record<string, unknown>; objectId: string } {
   const content = 'content' in payload
     ? payload.content
@@ -179,6 +187,7 @@ export function createPackageMeta(
     size: payload.size,
     content,
     version,
+    ...extra,
   }
   const objectId = ndn.buildNamedObjectByJson(ndn.OBJ_TYPE_PKG, value)[0].toString()
   return { value, objectId }
@@ -567,7 +576,7 @@ export function validateAppDocShape(appDoc: Record<string, unknown>): void {
     expectNonEmptyString(appDoc[field], `APPDOC.${field}`)
   }
   if (appDoc.doc_type !== 'app') throw invalid('appdoc', 'APPDOC.doc_type must be app')
-  if (!['service', 'dapp', 'web', 'agent', 'agent_skills', 'aiws', EXT_TOOLS_APP_TYPE].includes(String(appDoc.app_type))) {
+  if (!['service', 'dapp', 'web', 'agent', 'agent_skills', 'aiws', EXT_TOOLS_APP_TYPE, MODEL_APP_TYPE].includes(String(appDoc.app_type))) {
     throw invalid('appdoc', 'APPDOC.app_type is invalid')
   }
   if (appDoc.name !== undefined) expectNonEmptyString(appDoc.name, 'APPDOC.name')
@@ -634,6 +643,23 @@ export function validateAppDocShape(appDoc: Record<string, unknown>): void {
   if (appDoc.app_type === 'aiws' && Object.keys(pkgList).join() !== AIWS_SUB_PACKAGE) {
     throw invalid('appdoc', 'an aiws package must contain only the aiws sub package')
   }
+  if (appDoc.app_type !== MODEL_APP_TYPE && pkgList[MODEL_SUB_PACKAGE] !== undefined) {
+    throw invalid('appdoc', 'pkg_list.model belongs to a model App')
+  }
+  if (appDoc.app_type === MODEL_APP_TYPE) {
+    if (Object.keys(pkgList).join() !== MODEL_SUB_PACKAGE) {
+      throw invalid('appdoc', 'a model App must contain only the model sub package')
+    }
+    validateModelReference(expectObject(pkgList[MODEL_SUB_PACKAGE], 'APPDOC.pkg_list.model'))
+    // the engine is started by node_daemon with the scheduler's port; the App itself runs nothing
+    const tips = expectObject(appDoc.service_config_tips, 'APPDOC.service_config_tips')
+    if (
+      (appDoc.permissions as unknown[] | undefined)?.length || appDoc.content_handlers !== undefined ||
+      appDoc.window !== undefined || Object.keys(tips).length > 0
+    ) {
+      throw invalid('appdoc', 'a model App declares no permissions, service config, content handlers or window')
+    }
+  }
   // Extension tools: one payload per platform, nothing to run
   if (appDoc.app_type === EXT_TOOLS_APP_TYPE) {
     expectNonEmptyString(appDoc.name, 'APPDOC.name')
@@ -644,6 +670,34 @@ export function validateAppDocShape(appDoc: Record<string, unknown>): void {
     if (stray) throw invalid('appdoc', `${stray} belongs to an ext_tools package`)
   }
   deriveNamespaceForPackage(appDoc)
+}
+
+/** `pkg_list.model`: the PackageMeta pinned by id, fetched from `source_url` (`<download prefix>/<pkg_objid>`), for
+ * any platform. */
+function validateModelReference(desc: Record<string, unknown>): void {
+  const pkgObjid = desc.pkg_objid
+  if (typeof pkgObjid !== 'string' || !OBJECT_ID.test(pkgObjid) || !pkgObjid.startsWith('pkg:')) {
+    throw invalid('appdoc', 'APPDOC.pkg_list.model.pkg_objid must pin the PackageMeta')
+  }
+  let url: URL | undefined
+  try {
+    url = typeof desc.source_url === 'string' ? new URL(desc.source_url) : undefined
+  } catch {
+    url = undefined
+  }
+  if (
+    !url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.search || url.hash ||
+    !String(desc.source_url).endsWith(`/${pkgObjid}`)
+  ) {
+    throw invalid('appdoc', 'APPDOC.pkg_list.model.source_url must be <download prefix>/<pkg_objid> over http(s)')
+  }
+  const selector = desc.selector
+  if (!selector || typeof selector !== 'object' || Array.isArray(selector) || Object.keys(selector).length > 0) {
+    throw invalid('appdoc', 'APPDOC.pkg_list.model.selector must be {} (any platform)')
+  }
+  if (desc.required === false || desc.docker_image_name !== undefined || desc.docker_image_digest !== undefined) {
+    throw invalid('appdoc', 'APPDOC.pkg_list.model is required and has no Docker image')
+  }
 }
 
 export function deriveNamespaceForPackage(appDoc: Record<string, unknown>): string {

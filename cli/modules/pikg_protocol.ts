@@ -180,7 +180,36 @@ export const createPackageMeta: (
   owner: string,
   payload: { size: number; sha256: string } | { size: number; content: string },
   timestamp: number,
+  extra?: Record<string, unknown>,
 ) => { value: Record<string, unknown>; objectId: string } = mapErrors(pikg.createPackageMeta)
+export const MODEL_APP_TYPE: string = pikg.MODEL_APP_TYPE
+export const MODEL_SUB_PACKAGE: string = pikg.MODEL_SUB_PACKAGE
+export const MODEL_PACKAGE_SCHEMA: string = pikg.MODEL_PACKAGE_SCHEMA
+export const MODEL_APP_FEED_SUFFIX: string = pikg.MODEL_APP_FEED_SUFFIX
+/** A checked model App (SDK `pikg.validateModelApp`). */
+export interface ValidatedModelApp {
+  app_did: string
+  app_id: string
+  app_doc_object_id: string
+  pkg_id: string
+  package_meta_id: string
+  content: string
+  size: number
+  source_url: string
+  model: { catalog: { driver: string; id: string }; variant: string; files: Array<{ role: string; name: string }>; upstream?: Array<{ name: string; sha256: string; size?: number }> }
+  dir?: DirWalk
+}
+export const validateModelApp: (
+  appDoc: Record<string, unknown>,
+  packageMeta: Record<string, unknown>,
+  objects?: Map<string, unknown>,
+) => ValidatedModelApp = mapErrors(pikg.validateModelApp)
+export const modelAppFeedItem: (appDoc: Record<string, unknown>, packageMeta: Record<string, unknown>) => Record<string, unknown> = mapErrors(
+  pikg.modelAppFeedItem,
+)
+export const modelPackageInfoErrors: (value: unknown) => string[] = pikg.modelPackageInfoErrors
+export const modelAppName: (catalogId: string, variant: string) => string = pikg.modelAppName
+export const packageMetaCyobj: (packageMeta: Record<string, unknown>) => Record<string, unknown> & { obj_id: string } = pikg.packageMetaCyobj
 export const validatePermissions: (value: unknown, label: string) => unknown[] = mapErrors(pikg.validatePermissions)
 export const validateServiceConfigTips: (value: unknown, label: string) => Record<string, unknown> = mapErrors(
   pikg.validateServiceConfigTips,

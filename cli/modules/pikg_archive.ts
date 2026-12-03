@@ -274,54 +274,20 @@ export async function createDirSnapshot(
   jsonPath: string,
   chunksPath: string,
 ): Promise<{ root: string; totalSize: number; objects: number; chunks: number }> {
-  const before = await snapshotTree(sourceDir)
   const placed = new Map<string, [number, number]>()
-  const files: Array<{ path: string; size: number; chunks: string[] }> = []
-  const directories: string[] = []
   let offset = 0
   const output = await getHost().open(chunksPath, { createNew: true, write: true, mode: 0o600 })
+  let closure: DirClosure
   try {
-    for (const source of before.sources) {
-      if (source.kind === 'directory') {
-        directories.push(source.path)
-        continue
-      }
-      const chunks: string[] = []
-      const input = await getHost().open(source.physicalPath, { read: true })
-      try {
-        let remaining = source.size
-        while (remaining > 0) {
-          const piece = new Uint8Array(Math.min(pikg.DIR_CHUNK_SIZE, remaining))
-          let filled = 0
-          while (filled < piece.length) {
-            const read = await input.read(piece.subarray(filled))
-            if (read === null) throw new ToolError('SOURCE_CHANGED', `subpackage source changed while it was read: ${source.path}`)
-            filled += read
-          }
-          const id: string = pikg.mixChunkId(piece.length, sha256Bytes(piece))
-          if (!placed.has(id)) {
-            await writeAll(output, piece)
-            placed.set(id, [offset, piece.length])
-            offset += piece.length
-          }
-          chunks.push(id)
-          remaining -= piece.length
-        }
-      } finally {
-        await input.close()
-      }
-      files.push({ path: source.path, size: source.size, chunks })
-    }
+    closure = await chunkTree(sourceDir, rootName, true, async (id, piece) => {
+      if (placed.has(id)) return
+      await writeAll(output, piece)
+      placed.set(id, [offset, piece.length])
+      offset += piece.length
+    })
     await output.sync()
   } finally {
     await output.close()
-  }
-  const after = await snapshotTree(sourceDir)
-  if (after.identity !== before.identity) throw new ToolError('SOURCE_CHANGED', 'subpackage source changed while it was read')
-  const closure = mapErrors(pikg.buildDirClosure)(rootName, files, directories) as {
-    root: string
-    totalSize: number
-    objects: Map<string, unknown>
   }
   const snapshot = {
     root: closure.root,
@@ -330,6 +296,69 @@ export async function createDirSnapshot(
   }
   await getHost().writeTextFile(jsonPath, `${JSON.stringify(snapshot, null, 2)}\n`, { createNew: true, mode: 0o600 })
   return { root: closure.root, totalSize: closure.totalSize, objects: closure.objects.size, chunks: placed.size }
+}
+
+export interface DirClosure {
+  root: string
+  totalSize: number
+  objects: Map<string, unknown>
+  /** sha256 hex of every whole file, by its path in the tree. */
+  sha256: Map<string, string>
+}
+
+/** The `dir` closure of a directory read where it is (a model's weights: gigabytes, nothing copied), with the sha256 of
+ * every whole file from the same read. A file that changes while it is read fails the build. */
+export async function dirClosureInPlace(sourceDir: string, rootName: string): Promise<DirClosure> {
+  return await chunkTree(sourceDir, rootName, false)
+}
+
+/** Cut every file of a tree into 32 MiB `mix256` chunks (`piece` sees each one) and build its closure
+ * (`pikg.buildDirClosure`). `digest`: whether the before/after check of the tree hashes the contents too, or only
+ * compares what `stat` reports. */
+async function chunkTree(
+  sourceDir: string,
+  rootName: string,
+  digest: boolean,
+  piece?: (id: string, bytes: Uint8Array) => Promise<void>,
+): Promise<DirClosure> {
+  const before = await snapshotTree(sourceDir, { digest })
+  const files: Array<{ path: string; size: number; chunks: string[] }> = []
+  const directories: string[] = []
+  const sha256 = new Map<string, string>()
+  for (const source of before.sources) {
+    if (source.kind === 'directory') {
+      directories.push(source.path)
+      continue
+    }
+    const chunks: string[] = []
+    const whole = getHost().createHash('sha256')
+    const input = await getHost().open(source.physicalPath, { read: true })
+    try {
+      let remaining = source.size
+      while (remaining > 0) {
+        const bytes = new Uint8Array(Math.min(pikg.DIR_CHUNK_SIZE, remaining))
+        let filled = 0
+        while (filled < bytes.length) {
+          const read = await input.read(bytes.subarray(filled))
+          if (read === null) throw new ToolError('SOURCE_CHANGED', `subpackage source changed while it was read: ${source.path}`)
+          filled += read
+        }
+        whole.update(bytes)
+        const id: string = pikg.mixChunkId(bytes.length, sha256Bytes(bytes))
+        if (piece) await piece(id, bytes)
+        chunks.push(id)
+        remaining -= bytes.length
+      }
+    } finally {
+      await input.close()
+    }
+    files.push({ path: source.path, size: source.size, chunks })
+    sha256.set(source.path, whole.digestHex())
+  }
+  const after = await snapshotTree(sourceDir, { digest })
+  if (after.identity !== before.identity) throw new ToolError('SOURCE_CHANGED', 'subpackage source changed while it was read')
+  const closure = mapErrors(pikg.buildDirClosure)(rootName, files, directories) as Omit<DirClosure, 'sha256'>
+  return { ...closure, sha256 }
 }
 
 async function copyZipEntryToWriter(archive: OpenZip, entry: ZipEntry, output: HostFile): Promise<void> {
@@ -349,8 +378,11 @@ async function copyZipEntryToWriter(archive: OpenZip, entry: ZipEntry, output: H
 
 /** Every regular file and directory under `root`, links followed while they stay inside, as `pikg build` archives
  * them; `before`/`after` of the same tree let a build notice a source changing under it. */
-export async function snapshotTree(root: string): Promise<{ sources: Array<{ path: string; physicalPath: string; kind: 'file' | 'directory'; size: number }>; identity: string }> {
-  const sources = await collectTarSources(await getHost().realPath(root))
+export async function snapshotTree(
+  root: string,
+  options: { digest?: boolean } = {},
+): Promise<{ sources: Array<{ path: string; physicalPath: string; kind: 'file' | 'directory'; size: number }>; identity: string }> {
+  const sources = await collectTarSources(await getHost().realPath(root), options.digest ?? true)
   return {
     sources: sources.map((source) => ({
       path: source.archivePath.replace(/\/$/, ''),
@@ -533,7 +565,7 @@ export async function writeStoredZip(
   }
 }
 
-async function collectTarSources(root: string): Promise<TarSource[]> {
+async function collectTarSources(root: string, digest = true): Promise<TarSource[]> {
   const output: TarSource[] = []
   const activeDirectories = new Set<string>()
   async function walk(physicalDirectory: string, archivePrefix: string): Promise<void> {
@@ -575,7 +607,7 @@ async function collectTarSources(root: string): Promise<TarSource[]> {
             size: target.size,
             executable: ((target.mode ?? 0) & 0o111) !== 0,
             identity: fileIdentity(info, physical, target),
-            contentDigest: (await digestFile(physical)).sha256,
+            ...(digest ? { contentDigest: (await digestFile(physical)).sha256 } : {}),
           })
         } else {
           throw new UsageError('INVALID_SOURCE', `unsupported special file: ${archivePath}`)

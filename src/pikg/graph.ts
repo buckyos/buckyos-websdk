@@ -11,6 +11,7 @@ import {
   expectSafeInteger,
   invalid,
   isUsageError,
+  MODEL_APP_TYPE,
   OBJECT_ID,
   optionalNonEmptyString,
   type PackageMetaFile,
@@ -62,12 +63,13 @@ export function validateObjectGraph(
   contents: GraphContents,
 ): ValidatedPikg {
   validateAppDocShape(appDoc)
+  if (appDoc.app_type === MODEL_APP_TYPE) {
+    throw invalid('appdoc', 'a model App has no .pikg: its weights are fetched by reference (pkg_list.model.source_url)')
+  }
   const appId = appDocObjectId(appDoc)
   if (packageMeta.app_doc_id !== appId) {
     throw invalid('object-graph', 'PACKAGE_META.json app_doc_id does not match APPDOC')
   }
-  const appVersion = String(appDoc.version)
-  const namespace = deriveNamespaceForPackage(appDoc)
   const pkgList = appDoc.pkg_list as Record<string, unknown>
   const referenced = new Set<string>()
   const subpackages: ValidatedSubpackage[] = []
@@ -106,39 +108,12 @@ export function validateObjectGraph(
     if (desc.source_url !== undefined) {
       throw invalid('self-contained', `source_url is not allowed for bundled App: ${key}`)
     }
-    const pkgId = expectNonEmptyString(desc.pkg_id, `APPDOC.pkg_list.${key}.pkg_id`)
-    const parsedId = parsePackageId(pkgId, key)
-    if (parsedId.version !== appVersion) {
-      throw invalid('namespace', `subpackage ${key} must use App version ${appVersion}`)
-    }
-    const uniqueName = packageUniqueName(parsedId.name, key)
-    const namespacePrefix = uniqueName.endsWith(`.${namespace}`) ? uniqueName.slice(0, -namespace.length - 1) : undefined
-    if (
-      uniqueName !== namespace &&
-      (!namespacePrefix || namespacePrefix.includes('.') || !/^[a-z0-9][a-z0-9_-]*$/.test(namespacePrefix))
-    ) {
-      throw invalid('namespace', `subpackage ${key} is outside App package namespace`)
-    }
-    const pkgObjid = expectNonEmptyString(desc.pkg_objid, `APPDOC.pkg_list.${key}.pkg_objid`)
-    if (!OBJECT_ID.test(pkgObjid) || !pkgObjid.startsWith('pkg:')) {
-      throw invalid('object-graph', `subpackage ${key} has an invalid pkg_objid`)
-    }
-    const packageObject = packageMeta.package_objects[pkgObjid]
-    if (!packageObject) throw invalid('object-graph', `PackageMeta is missing for ${key}`)
-    const computed = buildNamedObjectByJson(OBJ_TYPE_PKG, packageObject)[0].toString()
-    if (computed !== pkgObjid) throw invalid('object-graph', `PackageMeta Object ID mismatch: ${key}`)
-    const metaName = expectNonEmptyString(packageObject.name, `PackageMeta(${key}).name`)
-    const metaVersion = expectNonEmptyString(packageObject.version, `PackageMeta(${key}).version`)
-    if (metaName !== parsedId.name || metaVersion !== parsedId.version) {
-      throw invalid('namespace', `PackageMeta identity does not match pkg_id: ${key}`)
-    }
-    if (packageObject.owner !== appDoc.owner || packageObject.author !== appDoc.author) {
-      throw invalid('namespace', `PackageMeta owner/author does not match AppDoc: ${key}`)
-    }
-    const metaDeps = packageObject.deps
-    if (metaDeps !== undefined && Object.keys(expectObject(metaDeps, `PackageMeta(${key}).deps`)).length) {
-      throw invalid('self-contained', `third-party PackageMeta dependencies are not allowed: ${key}`)
-    }
+    const { pkgId, pkgObjid, name: metaName, packageObject } = checkPinnedPackage(
+      appDoc,
+      key,
+      desc,
+      (id) => packageMeta.package_objects[id],
+    )
     const entry = contentBySubpackage.get(key)
     if (!entry) throw invalid('content-index', `content index is missing for ${key}`)
     const metaSize = expectSafeInteger(packageObject.size, `PackageMeta(${key}).size`)
@@ -191,6 +166,52 @@ export function validateObjectGraph(
     throw invalid('self-contained', 'AppDoc package identities are not unique')
   }
   return { appDoc, appDocObjectId: appId, packageMeta, subpackages }
+}
+
+/** One `pkg_list` entry and the PackageMeta it pins: an exact App version, a name inside the App's namespace, the
+ * PackageMeta's own Object ID, identity, owner and author, no third-party dependencies. */
+export function checkPinnedPackage(
+  appDoc: Record<string, unknown>,
+  key: string,
+  desc: Record<string, unknown>,
+  packageObjectOf: (pkgObjid: string) => Record<string, unknown> | undefined,
+): { pkgId: string; pkgObjid: string; name: string; packageObject: Record<string, unknown> } {
+  const appVersion = String(appDoc.version)
+  const namespace = deriveNamespaceForPackage(appDoc)
+  const pkgId = expectNonEmptyString(desc.pkg_id, `APPDOC.pkg_list.${key}.pkg_id`)
+  const parsedId = parsePackageId(pkgId, key)
+  if (parsedId.version !== appVersion) {
+    throw invalid('namespace', `subpackage ${key} must use App version ${appVersion}`)
+  }
+  const uniqueName = packageUniqueName(parsedId.name, key)
+  const namespacePrefix = uniqueName.endsWith(`.${namespace}`) ? uniqueName.slice(0, -namespace.length - 1) : undefined
+  if (
+    uniqueName !== namespace &&
+    (!namespacePrefix || namespacePrefix.includes('.') || !/^[a-z0-9][a-z0-9_-]*$/.test(namespacePrefix))
+  ) {
+    throw invalid('namespace', `subpackage ${key} is outside App package namespace`)
+  }
+  const pkgObjid = expectNonEmptyString(desc.pkg_objid, `APPDOC.pkg_list.${key}.pkg_objid`)
+  if (!OBJECT_ID.test(pkgObjid) || !pkgObjid.startsWith('pkg:')) {
+    throw invalid('object-graph', `subpackage ${key} has an invalid pkg_objid`)
+  }
+  const packageObject = packageObjectOf(pkgObjid)
+  if (!packageObject) throw invalid('object-graph', `PackageMeta is missing for ${key}`)
+  const computed = buildNamedObjectByJson(OBJ_TYPE_PKG, packageObject)[0].toString()
+  if (computed !== pkgObjid) throw invalid('object-graph', `PackageMeta Object ID mismatch: ${key}`)
+  const metaName = expectNonEmptyString(packageObject.name, `PackageMeta(${key}).name`)
+  const metaVersion = expectNonEmptyString(packageObject.version, `PackageMeta(${key}).version`)
+  if (metaName !== parsedId.name || metaVersion !== parsedId.version) {
+    throw invalid('namespace', `PackageMeta identity does not match pkg_id: ${key}`)
+  }
+  if (packageObject.owner !== appDoc.owner || packageObject.author !== appDoc.author) {
+    throw invalid('namespace', `PackageMeta owner/author does not match AppDoc: ${key}`)
+  }
+  const metaDeps = packageObject.deps
+  if (metaDeps !== undefined && Object.keys(expectObject(metaDeps, `PackageMeta(${key}).deps`)).length) {
+    throw invalid('self-contained', `third-party PackageMeta dependencies are not allowed: ${key}`)
+  }
+  return { pkgId, pkgObjid, name: metaName, packageObject }
 }
 
 function validateContentIndexEntry(value: unknown, label: string): ContentIndexEntry {

@@ -79,15 +79,15 @@ const DENY_REASONS = [
   "authorization_unavailable"
 ];
 const ACCESS_DENIED_ERROR_CODE = "access_denied";
-function isRecord$2(value) {
+function isRecord$3(value) {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 function parseAccessDenial(value) {
-  if (!isRecord$2(value) || typeof value.reason !== "string")
+  if (!isRecord$3(value) || typeof value.reason !== "string")
     return null;
   if (!DENY_REASONS.includes(value.reason))
     return null;
-  const adjust = isRecord$2(value.adjust) && typeof value.adjust.party === "string" ? value.adjust : null;
+  const adjust = isRecord$3(value.adjust) && typeof value.adjust.party === "string" ? value.adjust : null;
   if (!adjust)
     return null;
   return value;
@@ -99,7 +99,7 @@ function accessDenialOf(error) {
 }
 const ANONYMOUS_IDENTITY = { kind: "anonymous" };
 function parseCurrentIdentity(value) {
-  if (!isRecord$2(value))
+  if (!isRecord$3(value))
     return null;
   if (value.kind === "anonymous")
     return ANONYMOUS_IDENTITY;
@@ -4276,12 +4276,12 @@ const APP_LOGIN_ISSUE_METHOD = "user.app_login.issue";
 const APP_LOGIN_EXCHANGE_METHOD = "auth.app_login.exchange";
 const APP_LOGIN_SETTINGS_GET_METHOD = "apps.app_login.get";
 const APP_LOGIN_SETTINGS_SET_METHOD = "apps.app_login.set";
-function isRecord$1(value) {
+function isRecord$2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 async function issue(client, params, kind) {
   const result = await client.call(APP_LOGIN_ISSUE_METHOD, { ...params, kind });
-  if (!isRecord$1(result) || typeof result[kind] !== "string" || typeof result.user_id !== "string") {
+  if (!isRecord$2(result) || typeof result[kind] !== "string" || typeof result.user_id !== "string") {
     throw new Error(`invalid ${APP_LOGIN_ISSUE_METHOD} response`);
   }
   return result;
@@ -4293,7 +4293,7 @@ async function issueAppLoginCode(client, params) {
     code: result.code,
     expires_at: Number(result.expires_at ?? 0),
     new_account: result.new_account === true,
-    invite: isRecord$1(result.invite) ? result.invite : {}
+    invite: isRecord$2(result.invite) ? result.invite : {}
   };
 }
 async function issueAppCustomerLink(client, params) {
@@ -4303,11 +4303,11 @@ async function issueAppCustomerLink(client, params) {
     link: result.link,
     expires_at: Number(result.expires_at ?? 0),
     new_account: result.new_account === true,
-    invite: isRecord$1(result.invite) ? result.invite : {}
+    invite: isRecord$2(result.invite) ? result.invite : {}
   };
 }
 function parseAppLoginExchangeResult(value) {
-  if (!isRecord$1(value))
+  if (!isRecord$2(value))
     return null;
   if (value.status === "ready") {
     if (typeof value.callback_url !== "string" || typeof value.user_id !== "string")
@@ -31220,6 +31220,8 @@ async function verifyExtToolsPayload(gzip, key, appDoc) {
   return manifest;
 }
 const AIWS_SUB_PACKAGE = "aiws";
+const MODEL_APP_TYPE = "model";
+const MODEL_SUB_PACKAGE = "model";
 const PACKAGE_META_SCHEMA = "buckyos.pikg.package-meta.v1";
 const DIST_MANIFEST_NAME = ".buckyos-pikg-dist.json";
 const APPDOC_ENTRY = "APPDOC.json";
@@ -31280,6 +31282,7 @@ function derivedSelector(key) {
     agent: {},
     agent_skills: {},
     aiws: {},
+    model: {},
     script: {}
   };
   return selectors[key] ?? ((_a2 = extToolsPlatformOfKey(key)) == null ? void 0 : _a2.selector);
@@ -31340,7 +31343,7 @@ function appIdFromDid(appDid) {
   }
   return `${app.id}.${app.method}.did`;
 }
-function createPackageMeta(packageName, version2, author, owner, payload, timestamp) {
+function createPackageMeta(packageName, version2, author, owner, payload, timestamp, extra = {}) {
   const content = "content" in payload ? payload.content : ChunkId.fromMix256Result(payload.size, hexToBytes$1(payload.sha256)).toString();
   const value = {
     name: packageName,
@@ -31350,7 +31353,8 @@ function createPackageMeta(packageName, version2, author, owner, payload, timest
     last_update_time: timestamp,
     size: payload.size,
     content,
-    version: version2
+    version: version2,
+    ...extra
   };
   const objectId = buildNamedObjectByJson(OBJ_TYPE_PKG, value)[0].toString();
   return { value, objectId };
@@ -31651,6 +31655,7 @@ function validateAppPresentation(value, label) {
   return presentation;
 }
 function validateAppDocShape(appDoc) {
+  var _a2;
   if (appDoc.presentation !== void 0 && appDoc.presentation !== null) {
     validateAppPresentation(appDoc.presentation, "APPDOC.presentation");
   }
@@ -31706,7 +31711,7 @@ function validateAppDocShape(appDoc) {
   }
   if (appDoc.doc_type !== "app")
     throw invalid("appdoc", "APPDOC.doc_type must be app");
-  if (!["service", "dapp", "web", "agent", "agent_skills", "aiws", EXT_TOOLS_APP_TYPE].includes(String(appDoc.app_type))) {
+  if (!["service", "dapp", "web", "agent", "agent_skills", "aiws", EXT_TOOLS_APP_TYPE, MODEL_APP_TYPE].includes(String(appDoc.app_type))) {
     throw invalid("appdoc", "APPDOC.app_type is invalid");
   }
   if (appDoc.name !== void 0)
@@ -31773,6 +31778,19 @@ function validateAppDocShape(appDoc) {
   if (appDoc.app_type === "aiws" && Object.keys(pkgList).join() !== AIWS_SUB_PACKAGE) {
     throw invalid("appdoc", "an aiws package must contain only the aiws sub package");
   }
+  if (appDoc.app_type !== MODEL_APP_TYPE && pkgList[MODEL_SUB_PACKAGE] !== void 0) {
+    throw invalid("appdoc", "pkg_list.model belongs to a model App");
+  }
+  if (appDoc.app_type === MODEL_APP_TYPE) {
+    if (Object.keys(pkgList).join() !== MODEL_SUB_PACKAGE) {
+      throw invalid("appdoc", "a model App must contain only the model sub package");
+    }
+    validateModelReference(expectObject(pkgList[MODEL_SUB_PACKAGE], "APPDOC.pkg_list.model"));
+    const tips = expectObject(appDoc.service_config_tips, "APPDOC.service_config_tips");
+    if (((_a2 = appDoc.permissions) == null ? void 0 : _a2.length) || appDoc.content_handlers !== void 0 || appDoc.window !== void 0 || Object.keys(tips).length > 0) {
+      throw invalid("appdoc", "a model App declares no permissions, service config, content handlers or window");
+    }
+  }
   if (appDoc.app_type === EXT_TOOLS_APP_TYPE) {
     expectNonEmptyString(appDoc.name, "APPDOC.name");
     const unknown = Object.keys(pkgList).find((key) => !extToolsPlatformOfKey(key));
@@ -31784,6 +31802,28 @@ function validateAppDocShape(appDoc) {
       throw invalid("appdoc", `${stray} belongs to an ext_tools package`);
   }
   deriveNamespaceForPackage(appDoc);
+}
+function validateModelReference(desc) {
+  const pkgObjid = desc.pkg_objid;
+  if (typeof pkgObjid !== "string" || !OBJECT_ID.test(pkgObjid) || !pkgObjid.startsWith("pkg:")) {
+    throw invalid("appdoc", "APPDOC.pkg_list.model.pkg_objid must pin the PackageMeta");
+  }
+  let url;
+  try {
+    url = typeof desc.source_url === "string" ? new URL(desc.source_url) : void 0;
+  } catch {
+    url = void 0;
+  }
+  if (!url || url.protocol !== "https:" && url.protocol !== "http:" || url.search || url.hash || !String(desc.source_url).endsWith(`/${pkgObjid}`)) {
+    throw invalid("appdoc", "APPDOC.pkg_list.model.source_url must be <download prefix>/<pkg_objid> over http(s)");
+  }
+  const selector = desc.selector;
+  if (!selector || typeof selector !== "object" || Array.isArray(selector) || Object.keys(selector).length > 0) {
+    throw invalid("appdoc", "APPDOC.pkg_list.model.selector must be {} (any platform)");
+  }
+  if (desc.required === false || desc.docker_image_name !== void 0 || desc.docker_image_digest !== void 0) {
+    throw invalid("appdoc", "APPDOC.pkg_list.model is required and has no Docker image");
+  }
 }
 function deriveNamespaceForPackage(appDoc) {
   try {
@@ -32286,12 +32326,13 @@ function checkName(name) {
 function validateObjectGraph(appDoc, packageMeta, contents) {
   var _a2;
   validateAppDocShape(appDoc);
+  if (appDoc.app_type === MODEL_APP_TYPE) {
+    throw invalid("appdoc", "a model App has no .pikg: its weights are fetched by reference (pkg_list.model.source_url)");
+  }
   const appId = appDocObjectId(appDoc);
   if (packageMeta.app_doc_id !== appId) {
     throw invalid("object-graph", "PACKAGE_META.json app_doc_id does not match APPDOC");
   }
-  const appVersion = String(appDoc.version);
-  const namespace = deriveNamespaceForPackage(appDoc);
   const pkgList = appDoc.pkg_list;
   const referenced = /* @__PURE__ */ new Set();
   const subpackages = [];
@@ -32332,38 +32373,12 @@ function validateObjectGraph(appDoc, packageMeta, contents) {
     if (desc.source_url !== void 0) {
       throw invalid("self-contained", `source_url is not allowed for bundled App: ${key}`);
     }
-    const pkgId = expectNonEmptyString(desc.pkg_id, `APPDOC.pkg_list.${key}.pkg_id`);
-    const parsedId = parsePackageId(pkgId, key);
-    if (parsedId.version !== appVersion) {
-      throw invalid("namespace", `subpackage ${key} must use App version ${appVersion}`);
-    }
-    const uniqueName = packageUniqueName(parsedId.name, key);
-    const namespacePrefix = uniqueName.endsWith(`.${namespace}`) ? uniqueName.slice(0, -namespace.length - 1) : void 0;
-    if (uniqueName !== namespace && (!namespacePrefix || namespacePrefix.includes(".") || !/^[a-z0-9][a-z0-9_-]*$/.test(namespacePrefix))) {
-      throw invalid("namespace", `subpackage ${key} is outside App package namespace`);
-    }
-    const pkgObjid = expectNonEmptyString(desc.pkg_objid, `APPDOC.pkg_list.${key}.pkg_objid`);
-    if (!OBJECT_ID.test(pkgObjid) || !pkgObjid.startsWith("pkg:")) {
-      throw invalid("object-graph", `subpackage ${key} has an invalid pkg_objid`);
-    }
-    const packageObject = packageMeta.package_objects[pkgObjid];
-    if (!packageObject)
-      throw invalid("object-graph", `PackageMeta is missing for ${key}`);
-    const computed = buildNamedObjectByJson(OBJ_TYPE_PKG, packageObject)[0].toString();
-    if (computed !== pkgObjid)
-      throw invalid("object-graph", `PackageMeta Object ID mismatch: ${key}`);
-    const metaName = expectNonEmptyString(packageObject.name, `PackageMeta(${key}).name`);
-    const metaVersion = expectNonEmptyString(packageObject.version, `PackageMeta(${key}).version`);
-    if (metaName !== parsedId.name || metaVersion !== parsedId.version) {
-      throw invalid("namespace", `PackageMeta identity does not match pkg_id: ${key}`);
-    }
-    if (packageObject.owner !== appDoc.owner || packageObject.author !== appDoc.author) {
-      throw invalid("namespace", `PackageMeta owner/author does not match AppDoc: ${key}`);
-    }
-    const metaDeps = packageObject.deps;
-    if (metaDeps !== void 0 && Object.keys(expectObject(metaDeps, `PackageMeta(${key}).deps`)).length) {
-      throw invalid("self-contained", `third-party PackageMeta dependencies are not allowed: ${key}`);
-    }
+    const { pkgId, pkgObjid, name: metaName, packageObject } = checkPinnedPackage(
+      appDoc,
+      key,
+      desc,
+      (id2) => packageMeta.package_objects[id2]
+    );
     const entry = contentBySubpackage.get(key);
     if (!entry)
       throw invalid("content-index", `content index is missing for ${key}`);
@@ -32423,6 +32438,43 @@ function validateObjectGraph(appDoc, packageMeta, contents) {
   }
   return { appDoc, appDocObjectId: appId, packageMeta, subpackages };
 }
+function checkPinnedPackage(appDoc, key, desc, packageObjectOf) {
+  const appVersion = String(appDoc.version);
+  const namespace = deriveNamespaceForPackage(appDoc);
+  const pkgId = expectNonEmptyString(desc.pkg_id, `APPDOC.pkg_list.${key}.pkg_id`);
+  const parsedId = parsePackageId(pkgId, key);
+  if (parsedId.version !== appVersion) {
+    throw invalid("namespace", `subpackage ${key} must use App version ${appVersion}`);
+  }
+  const uniqueName = packageUniqueName(parsedId.name, key);
+  const namespacePrefix = uniqueName.endsWith(`.${namespace}`) ? uniqueName.slice(0, -namespace.length - 1) : void 0;
+  if (uniqueName !== namespace && (!namespacePrefix || namespacePrefix.includes(".") || !/^[a-z0-9][a-z0-9_-]*$/.test(namespacePrefix))) {
+    throw invalid("namespace", `subpackage ${key} is outside App package namespace`);
+  }
+  const pkgObjid = expectNonEmptyString(desc.pkg_objid, `APPDOC.pkg_list.${key}.pkg_objid`);
+  if (!OBJECT_ID.test(pkgObjid) || !pkgObjid.startsWith("pkg:")) {
+    throw invalid("object-graph", `subpackage ${key} has an invalid pkg_objid`);
+  }
+  const packageObject = packageObjectOf(pkgObjid);
+  if (!packageObject)
+    throw invalid("object-graph", `PackageMeta is missing for ${key}`);
+  const computed = buildNamedObjectByJson(OBJ_TYPE_PKG, packageObject)[0].toString();
+  if (computed !== pkgObjid)
+    throw invalid("object-graph", `PackageMeta Object ID mismatch: ${key}`);
+  const metaName = expectNonEmptyString(packageObject.name, `PackageMeta(${key}).name`);
+  const metaVersion = expectNonEmptyString(packageObject.version, `PackageMeta(${key}).version`);
+  if (metaName !== parsedId.name || metaVersion !== parsedId.version) {
+    throw invalid("namespace", `PackageMeta identity does not match pkg_id: ${key}`);
+  }
+  if (packageObject.owner !== appDoc.owner || packageObject.author !== appDoc.author) {
+    throw invalid("namespace", `PackageMeta owner/author does not match AppDoc: ${key}`);
+  }
+  const metaDeps = packageObject.deps;
+  if (metaDeps !== void 0 && Object.keys(expectObject(metaDeps, `PackageMeta(${key}).deps`)).length) {
+    throw invalid("self-contained", `third-party PackageMeta dependencies are not allowed: ${key}`);
+  }
+  return { pkgId, pkgObjid, name: metaName, packageObject };
+}
 function validateContentIndexEntry(value, label) {
   const entry = expectObject(value, label);
   asInvalid("content-index", () => rejectUnknown(entry, ["sub_pkg_name", "path", "format", "size", "digest"], label));
@@ -32477,6 +32529,156 @@ function asInvalid(stage, check2) {
       throw invalid(stage, error.message);
     throw error;
   }
+}
+const MODEL_PACKAGE_SCHEMA = "buckyos.model/1";
+const MODEL_APP_FEED_SCHEMA_VERSION = 1;
+const MODEL_APP_FEED_SUFFIX = ".model_app.json";
+const MODEL_MODES = ["chat", "embedding", "rerank"];
+const MODEL_FILE_ROLE_MODEL = "model";
+const PACKAGE_META_FIELDS = ["name", "author", "owner", "create_time", "last_update_time", "size", "content", "version", "model"];
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+function modelAppName(catalogId, variant) {
+  return `${catalogId}-${variant}`.replace(/[A-Z]/g, (c) => c.toLowerCase()).replace(/[^a-z0-9]/g, "-").split("-").filter(Boolean).join("-");
+}
+function modelPackageInfoErrors(value) {
+  const errors = [];
+  if (!isRecord$1(value))
+    return ["model must be an object"];
+  const unknown = Object.keys(value).filter(
+    (key) => !["schema", "catalog", "variant", "format", "mode", "files", "mem_mb", "defaults", "license", "upstream", "origin"].includes(key)
+  );
+  if (unknown.length)
+    errors.push(`model has unknown fields: ${unknown.join(", ")}`);
+  if (value.schema !== MODEL_PACKAGE_SCHEMA)
+    errors.push(`model.schema must be ${MODEL_PACKAGE_SCHEMA}`);
+  const catalog = value.catalog;
+  if (!isRecord$1(catalog) || !nonEmpty(catalog.driver) || !nonEmpty(catalog.id) || Object.keys(catalog).length !== 2) {
+    errors.push("model.catalog is {driver, id}");
+  }
+  if (!nonEmpty(value.variant) || !nonEmpty(value.format))
+    errors.push("model.variant and model.format are required");
+  if (value.mode !== void 0 && !MODEL_MODES.includes(value.mode)) {
+    errors.push(`model.mode is one of ${MODEL_MODES.join(", ")}`);
+  }
+  const files = Array.isArray(value.files) ? value.files : [];
+  if (!Array.isArray(value.files) || files.some((file) => !isRecord$1(file) || !nonEmpty(file.role) || !safeName(file.name) || Object.keys(file).length !== 2)) {
+    errors.push("model.files is a list of {role, name}, each name a file at the top of the weight directory");
+  } else {
+    if (!files.some((file) => file.role === MODEL_FILE_ROLE_MODEL))
+      errors.push("model.files needs a file with role `model`");
+    if (new Set(files.map((file) => file.name)).size !== files.length)
+      errors.push("model.files names a file twice");
+  }
+  if (value.mem_mb !== void 0) {
+    const mem = value.mem_mb;
+    if (!isRecord$1(mem) || !uint(mem.base) || mem.per_1k_ctx !== void 0 && !uint(mem.per_1k_ctx) || Object.keys(mem).some((key) => key !== "base" && key !== "per_1k_ctx")) {
+      errors.push("model.mem_mb is {base, per_1k_ctx?} in MiB");
+    }
+  }
+  if (value.defaults !== void 0) {
+    const defaults = value.defaults;
+    const positive = (field) => field === void 0 || uint(field) && Number(field) > 0 && Number(field) <= 4294967295;
+    if (!isRecord$1(defaults) || !positive(defaults.ctx_size) || !positive(defaults.parallel) || Object.keys(defaults).some((key) => key !== "ctx_size" && key !== "parallel")) {
+      errors.push("model.defaults is {ctx_size, parallel}, both positive");
+    }
+  }
+  const license = value.license;
+  if (!isRecord$1(license) || !nonEmpty(license.name) || license.url !== void 0 && typeof license.url !== "string" || Object.keys(license).some((key) => key !== "name" && key !== "url")) {
+    errors.push("model.license is {name, url?}");
+  }
+  if (value.upstream !== void 0) {
+    const upstream = value.upstream;
+    if (!Array.isArray(upstream) || upstream.some(
+      (item) => !isRecord$1(item) || !safeName(item.name) || !nonEmpty(item.url) || typeof item.sha256 !== "string" || !SHA256_HEX.test(item.sha256) || item.size !== void 0 && !uint(item.size) || Object.keys(item).some((key) => !["name", "url", "sha256", "size"].includes(key))
+    )) {
+      errors.push("model.upstream is a list of {name, url, sha256 (64 lower-case hex), size?}");
+    }
+  }
+  if (value.origin !== void 0 && typeof value.origin !== "string")
+    errors.push("model.origin must be a string");
+  return errors;
+}
+function validateModelApp(appDoc, packageMeta, objects) {
+  validateAppDocShape(appDoc);
+  if (appDoc.app_type !== MODEL_APP_TYPE)
+    throw invalid("appdoc", "APPDOC.app_type must be model");
+  const desc = appDoc.pkg_list[MODEL_SUB_PACKAGE];
+  const pinned = checkPinnedPackage(appDoc, MODEL_SUB_PACKAGE, desc, () => packageMeta);
+  try {
+    rejectUnknown(packageMeta, PACKAGE_META_FIELDS, "PackageMeta(model)");
+  } catch (error) {
+    if (isUsageError(error))
+      throw invalid("package-meta", error.message);
+    throw error;
+  }
+  const content = packageMeta.content;
+  let contentId;
+  try {
+    contentId = typeof content === "string" ? ObjId.fromString(content) : void 0;
+  } catch {
+    contentId = void 0;
+  }
+  if (!contentId || contentId.objType !== OBJ_TYPE_DIR || contentId.toString() !== content) {
+    throw invalid("content", "PackageMeta(model).content must be the cydir of the weight directory");
+  }
+  const size = expectSafeInteger(packageMeta.size, "PackageMeta(model).size");
+  if (size === 0)
+    throw invalid("content", "PackageMeta(model).size must be the total size of the weights");
+  const modelErrors = modelPackageInfoErrors(packageMeta.model);
+  if (modelErrors.length)
+    throw invalid("model", modelErrors.join("; "));
+  const model = packageMeta.model;
+  let dir;
+  if (objects) {
+    dir = walkDirClosure(content, objects);
+    if (dir.totalSize !== size)
+      throw invalid("dir", "the weight directory is not the size the PackageMeta gives");
+    const top = new Set(dir.files.map((file) => file.path));
+    const missing = [...model.files, ...model.upstream ?? []].map((file) => file.name).filter((name) => !top.has(name));
+    if (missing.length)
+      throw invalid("dir", `the weight directory has no ${[...new Set(missing)].join(", ")} at its top`);
+  }
+  const appDid = String(appDoc.did);
+  return {
+    app_did: appDid,
+    app_id: appIdFromDid(appDid),
+    app_doc_object_id: appDocObjectId(appDoc),
+    pkg_id: pinned.pkgId,
+    package_meta_id: pinned.pkgObjid,
+    content,
+    size,
+    source_url: String(desc.source_url),
+    model,
+    ...dir ? { dir } : {}
+  };
+}
+function modelAppFeedItem(appDoc, packageMeta) {
+  const validated = validateModelApp(appDoc, packageMeta);
+  return { schema_version: MODEL_APP_FEED_SCHEMA_VERSION, app_did: validated.app_did, app_doc: appDoc, package_meta: packageMeta };
+}
+function validateModelAppFeedItem(value) {
+  if (!isRecord$1(value) || value.schema_version !== MODEL_APP_FEED_SCHEMA_VERSION || !isRecord$1(value.app_doc) || !isRecord$1(value.package_meta)) {
+    throw invalid("feed", `a model_app item is {schema_version: ${MODEL_APP_FEED_SCHEMA_VERSION}, app_did, app_doc, package_meta}`);
+  }
+  const validated = validateModelApp(value.app_doc, value.package_meta);
+  if (value.app_did !== validated.app_did)
+    throw invalid("feed", "the item app_did is not the AppDoc DID");
+  return validated;
+}
+function packageMetaCyobj(packageMeta) {
+  return { obj_type: OBJ_TYPE_PKG, obj_id: buildNamedObjectByJson(OBJ_TYPE_PKG, packageMeta)[0].toString(), obj_json: packageMeta };
+}
+function isRecord$1(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+function nonEmpty(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+function uint(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+function safeName(value) {
+  return typeof value === "string" && value.length > 0 && value !== "." && value !== ".." && !/[/\\\0]/.test(value);
 }
 const DID = /^did:[a-z0-9]+:[^\s]+$/;
 async function signAppDoc(appDoc, privateKeyPem, signerDid) {
@@ -32807,6 +33009,13 @@ const index = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.definePropert
   MAX_METADATA_TOTAL_BYTES,
   MAX_PIKG_DIR_ENTRIES,
   MAX_PIKG_ENTRIES,
+  MODEL_APP_FEED_SCHEMA_VERSION,
+  MODEL_APP_FEED_SUFFIX,
+  MODEL_APP_TYPE,
+  MODEL_FILE_ROLE_MODEL,
+  MODEL_MODES,
+  MODEL_PACKAGE_SCHEMA,
+  MODEL_SUB_PACKAGE,
   OBJECTS_PREFIX,
   OBJECT_ID,
   PACKAGE_META_ENTRY,
@@ -32825,6 +33034,7 @@ const index = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.definePropert
   canonicalObjectJson,
   canonicalSelector,
   canonicalSelectorForPackage,
+  checkPinnedPackage,
   chunkEntryName,
   concat,
   crc32,
@@ -32847,12 +33057,16 @@ const index = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.definePropert
   listTarGzStream,
   mixChunkId,
   mixChunkLength,
+  modelAppFeedItem,
+  modelAppName,
+  modelPackageInfoErrors,
   namedObjectId,
   normalizeArch,
   normalizeOs,
   objectEntryName,
   openZipSource,
   optionalNonEmptyString,
+  packageMetaCyobj,
   packageUniqueName,
   parseExtToolsManifest,
   parseJsonObject,
@@ -32875,6 +33089,8 @@ const index = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.definePropert
   validateAppPresentation,
   validateAppWindow,
   validateContentHandlers,
+  validateModelApp,
+  validateModelAppFeedItem,
   validateObjectGraph,
   validatePermissions,
   validateServiceConfigTips,
@@ -35088,4 +35304,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-ff33880b.mjs.map
+//# sourceMappingURL=aiws_write-103b847d.mjs.map

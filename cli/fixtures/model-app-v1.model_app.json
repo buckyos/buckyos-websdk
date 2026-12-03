@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "app_did": "did:bns:tiny-model-q4-k-m.buckyos",
+  "app_doc": {
+    "schema_version": 1,
+    "doc_type": "app",
+    "did": "did:bns:tiny-model-q4-k-m.buckyos",
+    "name": "tiny-model-q4-k-m",
+    "version": "0.1.0",
+    "app_type": "model",
+    "author": "did:bns:buckyos",
+    "owner": "did:bns:buckyos",
+    "controller": "did:bns:buckyos",
+    "create_time": 1800000000,
+    "last_update_time": 1800000000,
+    "exp": 1957680000,
+    "categories": [
+      "model"
+    ],
+    "pkg_list": {
+      "model": {
+        "pkg_id": "all.model.tiny-model-q4-k-m.buckyos.bns.did#0.1.0",
+        "pkg_objid": "pkg:29fbfa26e484a669fbce899a5549f8ccce6eb291483f1fa53b113964a290802e",
+        "source_url": "http://127.0.0.1:3180/ndn/models/pkg:29fbfa26e484a669fbce899a5549f8ccce6eb291483f1fa53b113964a290802e",
+        "selector": {},
+        "required": true
+      }
+    },
+    "show_name": "Tiny Model Q4_K_M",
+    "selector_type": "single",
+    "service_config_tips": {}
+  },
+  "package_meta": {
+    "name": "all.model.tiny-model-q4-k-m.buckyos.bns.did",
+    "author": "did:bns:buckyos",
+    "owner": "did:bns:buckyos",
+    "create_time": 1800000000,
+    "last_update_time": 1800000000,
+    "size": 4254,
+    "content": "cydir:9bfd7820d420dd459119edc64e752fb497d392499c8545263dc02bb5032f5101",
+    "version": "0.1.0",
+    "model": {
+      "schema": "buckyos.model/1",
+      "catalog": {
+        "driver": "qwen",
+        "id": "tiny.model"
+      },
+      "variant": "q4_k_m",
+      "format": "gguf",
+      "mode": "chat",
+      "files": [
+        {
+          "role": "model",
+          "name": "tiny-q4_k_m.gguf"
+        },
+        {
+          "role": "mmproj",
+          "name": "mmproj-f16.gguf"
+        }
+      ],
+      "mem_mb": {
+        "base": 100,
+        "per_1k_ctx": 4
+      },
+      "defaults": {
+        "ctx_size": 4096,
+        "parallel": 1
+      },
+      "license": {
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      },
+      "upstream": [
+        {
+          "name": "tiny-q4_k_m.gguf",
+          "url": "https://huggingface.co/example/tiny/resolve/0123abc/tiny-q4_k_m.gguf",
+          "sha256": "93317b7ff391ef5c745c94c67cb08c8cf11162e8a5c5d5e296bf3ca582636d2f",
+          "size": 3904
+        }
+      ],
+      "origin": "websdk test fixture"
+    }
+  }
+}

@@ -2,6 +2,10 @@ import { PikgError } from './errors';
 /** The sub-package of an `aiws` package: the AIWS bundle (aiws-manifest.json plus controls/<dir>/<file> and, from
  * manifest_version 3, Workspace templates under templates/<id>/). */
 export declare const AIWS_SUB_PACKAGE = "aiws";
+/** A model App (buckyos `local_models.rs`): one weight model, its only sub package `model` a `dir` given by reference
+ * (`pkg_objid` + `source_url`), never carried in a `.pikg`. */
+export declare const MODEL_APP_TYPE = "model";
+export declare const MODEL_SUB_PACKAGE = "model";
 export declare const PACKAGE_META_SCHEMA = "buckyos.pikg.package-meta.v1";
 export declare const DIST_MANIFEST_NAME = ".buckyos-pikg-dist.json";
 export declare const APPDOC_ENTRY = "APPDOC.json";
@@ -39,7 +43,9 @@ export declare function createPackageMeta(packageName: string, version: string, 
 } | {
     size: number;
     content: string;
-}, timestamp: number): {
+}, timestamp: number, 
+/** More fields, part of the Object ID (a model App's `model` section). */
+extra?: Record<string, unknown>): {
     value: Record<string, unknown>;
     objectId: string;
 };

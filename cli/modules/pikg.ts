@@ -10,6 +10,8 @@ import {
 import {
   createDeterministicTarGz,
   createDirSnapshot,
+  type DirClosure,
+  dirClosureInPlace,
   digestFile,
   fileReadableStream,
   listTarGzStream,
@@ -43,10 +45,18 @@ import {
   type ExtToolsPayloadTree,
   extToolsPlatformOfKey,
   inspectPikg,
+  MODEL_APP_FEED_SUFFIX,
+  MODEL_APP_TYPE,
+  MODEL_PACKAGE_SCHEMA,
+  MODEL_SUB_PACKAGE,
+  modelAppFeedItem,
+  modelAppName,
+  modelPackageInfoErrors,
   normalizeArch,
   PACKAGE_META_ENTRY,
   PACKAGE_META_SCHEMA,
   type PackageMetaFile,
+  packageMetaCyobj,
   packSnapshot,
   parsePackageMeta,
   rejectUnknown,
@@ -54,6 +64,7 @@ import {
   validateAppPresentation,
   validateAppWindow,
   validateContentHandlers,
+  validateModelApp,
   validatePermissions,
   validateServiceConfigTips,
   validateSnapshot,
@@ -89,8 +100,12 @@ const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 const SHA256_ID = /^sha256:[0-9a-f]{64}$/
 const OBJECT_ID = /^(?:appdoc|pkg):[0-9a-f]{64}$/
 const SAFE_GENERATED_FILE = /^[A-Za-z0-9._-]+$/
+/** The PackageMeta of a model App, named by its id so a download server serves it at `<prefix>/<id>`. */
+const CYOBJ_FILE = /^pkg:[0-9a-f]{64}\.cyobj$/
+const MODEL_PACKAGE_META_FILE = 'model.package_meta.json'
+const MODEL_CLOSURE_FILE = 'model.closure.json'
 const OBJECT_OUTPUT = { type: 'object' as const, additionalProperties: true }
-const APP_KINDS = ['static-web', 'script', 'docker', 'agent', 'agent-skills', 'aiws-controls', 'ext-tools']
+const APP_KINDS = ['static-web', 'script', 'docker', 'agent', 'agent-skills', 'aiws-controls', 'ext-tools', 'model']
 const PATH_KINDS: Record<string, { key: string; category: string; selectorType: string }> = {
   'static-web': { key: 'web', category: 'web', selectorType: 'static' },
   script: { key: 'script', category: 'dapp', selectorType: 'single' },
@@ -101,6 +116,8 @@ const PATH_KINDS: Record<string, { key: string; category: string; selectorType: 
   'aiws-controls': { key: 'aiws', category: 'aiws', selectorType: 'single' },
   // Extension tools: ext-manifest.json + payload/<platform>/, one sub package per platform, enabled for the Zone
   'ext-tools': { key: 'ext_tools', category: 'ext_tools', selectorType: 'single' },
+  // A weight model (buckyos local_models): no .pikg; the weights are a dir on a download server, given by reference
+  model: { key: MODEL_SUB_PACKAGE, category: MODEL_APP_TYPE, selectorType: 'single' },
 }
 const EXT_TOOLS_LAUNCHER_LIMIT = 1024 * 1024
 
@@ -147,12 +164,20 @@ interface DockerSource {
   image: string
 }
 
+/** A model App's weights: served by a download server (cyfs-ndn-dir) at `<base_url>/<object id>`. */
+interface NdnSource {
+  type: 'ndn'
+  base_url: string
+}
+
 interface SubpackageInput {
   selector?: Record<string, string>
   required: boolean
-  /** `dir`: a DirObject with its objects and chunks instead of one tar.gz (aiws packages only). */
+  /** `dir`: a DirObject with its objects and chunks instead of one tar.gz (aiws packages and model Apps). */
   format?: 'dir'
-  source: PathSource | DockerSource
+  source: PathSource | DockerSource | NdnSource
+  /** A model App: the `model` section of its PackageMeta (`buckyos.model/1`). */
+  model?: Record<string, unknown>
 }
 
 interface PikgMeta {
@@ -173,7 +198,8 @@ interface DistManifest {
   meta_root_id: string
   source_fingerprint: string
   app_doc_object_id: string
-  pikg_file: string
+  /** None for a model App: it has no .pikg. */
+  pikg_file?: string
   generated_files: Record<string, GeneratedFileRecord>
   subpackages: Record<
     string,
@@ -260,7 +286,8 @@ export function createPikgModule(dependencies: PikgModuleDependencies = {}): Com
       {
         verb: 'init',
         summary: 'Create local PIKG development metadata',
-        description: 'Creates only dapp_meta/app.json and dapp_meta/pikg.json.',
+        description:
+          'Creates only dapp_meta/app.json and dapp_meta/pikg.json. --kind model starts a weight model App: --source is the download prefix the weights are served under, and pikg.json gets a `model` section (buckyos.model/1: catalog {driver, id}, variant, format, mode, files [{role, name}], mem_mb, defaults, license, upstream [{name, url, sha256, size}], origin) to fill in before build; doctor lists what is missing. An official model App is named <catalog id>-<variant> with `.` and `_` turned into `-` (did:bns:<name>.buckyos), owner and author did:bns:buckyos.',
         positionals: [
           { name: 'project_dir', description: 'Existing App project directory', required: false },
         ],
@@ -275,7 +302,7 @@ export function createPikgModule(dependencies: PikgModuleDependencies = {}): Com
           },
           {
             name: 'source',
-            description: 'Build output path or local Docker image',
+            description: 'Build output path, local Docker image, or (model) the download prefix of the weights',
             type: 'string',
           },
           { name: 'version', description: 'Initial App version', type: 'string' },
@@ -316,18 +343,36 @@ export function createPikgModule(dependencies: PikgModuleDependencies = {}): Com
           'buckyos --non-interactive pikg init . --owner did:bns:alice --kind aiws-controls --source ./aiws --composite',
           'buckyos --non-interactive pikg init . --name ext-media --owner did:bns:root --kind ext-tools --source ./ext-media',
           'buckyos --non-interactive pikg init . --name helper --owner did:bns:alice --kind agent --source ./agent',
+          'buckyos --non-interactive pikg init . --name qwen3-5-4b-q4-k-m --owner did:bns:buckyos --kind model --source https://dl.example.org/ndn/models',
         ],
         handler: async (ctx, input) => await initCommand(ctx, input, docker),
       },
       {
         verb: 'build',
         summary: 'Build a managed dapp_dist snapshot',
+        description:
+          `A model App (categories ["model"]) has no .pikg: build takes its weights as --content-dir <dir> (the cydir is computed where the files are, PIKG dir form, root name \`model\`; upstream sha256 values are checked against the files) or as --content cydir:<hex> --size <bytes>, and writes APPDOC.json, ${MODEL_PACKAGE_META_FILE} (the weight PackageMeta, its \`model\` section included), pkg:<id>.cyobj (that PackageMeta for the download server, served at <prefix>/<id>), <name>${MODEL_APP_FEED_SUFFIX} (the local-models config_feed item) and, with --content-dir, ${MODEL_CLOSURE_FILE} (the cydir closure). Set SOURCE_DATE_EPOCH for the same object ids on every run.`,
         positionals: [
           { name: 'meta_dir', description: 'dapp_meta directory', required: false },
         ],
+        options: [
+          {
+            name: 'content-dir',
+            property: 'content_dir',
+            description: 'model: the weight directory (upstream file names, files at its top)',
+            type: 'string',
+          },
+          { name: 'content', description: 'model: the cydir of weights already objectified, with --size', type: 'string' },
+          { name: 'size', description: 'model: total bytes of the weights given with --content', type: 'integer' },
+        ],
         inputSchema: {
           type: 'object',
-          properties: { meta_dir: { type: 'string', minLength: 1 } },
+          properties: {
+            meta_dir: { type: 'string', minLength: 1 },
+            content_dir: { type: 'string', minLength: 1 },
+            content: { type: 'string', minLength: 1 },
+            size: { type: 'integer', minimum: 1 },
+          },
           additionalProperties: false,
         },
         outputSchema: OBJECT_OUTPUT,
@@ -337,7 +382,11 @@ export function createPikgModule(dependencies: PikgModuleDependencies = {}): Com
         requiresSession: false,
         execution: 'local',
         networkAccess: false,
-        examples: ['buckyos pikg build ./dapp_meta'],
+        examples: [
+          'buckyos pikg build ./dapp_meta',
+          'SOURCE_DATE_EPOCH=1800000000 buckyos pikg build ./dapp_meta --content-dir /srv/ndn/models/qwen3.5-4b-q4_k_m',
+          `buckyos pikg build ./dapp_meta --content cydir:${'0'.repeat(64)} --size 2740000000`,
+        ],
         handler: async (ctx, input) => await buildCommand(ctx, input, docker, now),
       },
       {
@@ -532,6 +581,7 @@ async function doctorCommand(
       ) {
         checks.push(await agentPackageCheck(ctx, resolve(metaDir, agent.source.path)))
       }
+      if (app.categories[0] === MODEL_APP_TYPE) checks.push(modelMetadataCheck(app, pikg))
       if (app.categories[0] === PATH_KINDS['ext-tools'].category) {
         const catalog = optionalInputString(input, 'catalog')
         checks.push(
@@ -633,6 +683,11 @@ async function initCommand(
       await writeExtToolsSkeleton(absoluteSource, name, version, platform.name)
       sourceSummary.skeleton = true
     }
+  } else if (kind === 'model') {
+    subpackageKey = MODEL_SUB_PACKAGE
+    selector = {}
+    sourceValue = { type: 'ndn', base_url: downloadPrefix(source, '--source') }
+    sourceSummary = { ...sourceValue }
   } else if (kind === 'docker') {
     const image = await docker.inspect(source)
     const arch = normalizeArch(image.architecture)
@@ -686,20 +741,22 @@ async function initCommand(
     selector_type: PATH_KINDS[kind]?.selectorType ?? 'single',
     service_config_tips: kind === 'agent' ? AGENT_SERVICE_CONFIG : {},
   }
+  const model = kind === 'model'
   const pikgMeta = {
     schema_version: 1,
     output_dir: '../dapp_dist',
-    pikg_file: `${name}-${version}.pikg`,
+    ...(model ? {} : { pikg_file: `${name}-${version}.pikg` }),
     sub_pkgs: {
       [subpackageKey]: {
         ...(selector ? { selector } : {}),
         required: true,
+        ...(model ? { format: 'dir' } : {}),
         source: sourceValue,
+        ...(model ? { model: MODEL_SECTION_SKELETON } : {}),
       },
     },
   }
-  parseAppMeta({ ...appMeta })
-  parsePikgMeta(pikgMeta)
+  parsePikgMeta(pikgMeta, parseAppMeta({ ...appMeta }))
   const metaDir = join(projectDir, 'dapp_meta')
   await initializeMetaDirectory(projectDir, metaDir, appMeta, pikgMeta)
   return {
@@ -726,9 +783,54 @@ async function initCommand(
       ...(selector ? { selector } : {}),
     },
     output_dir: join(projectDir, 'dapp_dist'),
-    pikg_file: pikgMeta.pikg_file,
-    next_command: `buckyos pikg build ${metaDir}`,
+    ...(model ? {} : { pikg_file: pikgMeta.pikg_file }),
+    // a model App's `model` section is filled in first; doctor names what is missing
+    next_command: model ? `buckyos pikg doctor ${metaDir}` : `buckyos pikg build ${metaDir}`,
   }
+}
+
+/** The `model` section `pikg init --kind model` writes: what a publisher fills in (catalog, variant, file names,
+ * license, upstream files and their sha256, origin). `pikg doctor` names what is still missing. */
+const MODEL_SECTION_SKELETON: Record<string, unknown> = {
+  schema: MODEL_PACKAGE_SCHEMA,
+  catalog: { driver: '', id: '' },
+  variant: '',
+  format: 'gguf',
+  mode: 'chat',
+  files: [{ role: 'model', name: '' }],
+  defaults: { ctx_size: 16384, parallel: 1 },
+  license: { name: '', url: '' },
+  upstream: [],
+  origin: '',
+}
+
+/** `pikg doctor` of a model App: its `model` section, and the name an official model App has. */
+function modelMetadataCheck(app: AppMeta, pikg: PikgMeta): Record<string, unknown> {
+  const model = pikg.sub_pkgs[MODEL_SUB_PACKAGE]?.model
+  const errors = modelPackageInfoErrors(model)
+  const catalog = (model?.catalog ?? {}) as Record<string, unknown>
+  const official = typeof catalog.id === 'string' && typeof model?.variant === 'string' && catalog.id && model.variant
+    ? modelAppName(catalog.id, model.variant)
+    : undefined
+  return {
+    name: 'model_metadata',
+    status: errors.length === 0 ? 'ok' : 'error',
+    ...(errors.length > 0 ? { errors } : {}),
+    ...(official && official !== app.name ? { official_name: official } : {}),
+  }
+}
+
+function downloadPrefix(value: string, label: string): string {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new UsageError('INVALID_SOURCE', `${label} must be the http(s) download prefix of the weights`)
+  }
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.search || url.hash) {
+    throw new UsageError('INVALID_SOURCE', `${label} must be the http(s) download prefix of the weights, without query or fragment`)
+  }
+  return value.replace(/\/+$/, '')
 }
 
 const MAX_SKILL_SOURCE_BYTES = 64 * 1024 * 1024
@@ -1291,6 +1393,11 @@ async function buildCommand(
   const metaDir = await realDirectory(resolveFromCwd(ctx, metaInput), 'dapp_meta')
   const appMeta = parseAppMeta(await readJson(join(metaDir, 'app.json'), 'app.json'))
   const pikgMeta = parsePikgMeta(await readJson(join(metaDir, 'pikg.json'), 'pikg.json'), appMeta)
+  if (appMeta.categories[0] === MODEL_APP_TYPE) return await buildModelCommand(ctx, input, metaDir, appMeta, pikgMeta, now)
+  const modelOption = ['content_dir', 'content', 'size'].find((key) => input[key] !== undefined)
+  if (modelOption) {
+    throw new UsageError('ARGUMENT_CONFLICT', `--${modelOption.replace('_', '-')} is for a model App only`)
+  }
   const configuredDist = resolve(metaDir, pikgMeta.output_dir)
   await rejectLeafSymlink(configuredDist, 'UNSAFE_OUTPUT_DIR')
   const distDir = await canonicalTarget(configuredDist)
@@ -1358,7 +1465,7 @@ async function buildCommand(
           )
         }
       } else {
-        dockerInfo = await docker.inspect(subpackage.source.image)
+        dockerInfo = await docker.inspect((subpackage.source as DockerSource).image)
         if (!SHA256_ID.test(dockerInfo.id)) {
           throw new ToolError(
             'DOCKER_IDENTITY_INVALID',
@@ -1445,29 +1552,7 @@ async function buildCommand(
         pkg_objid: packageMeta.objectId,
       }
     }
-    const appDoc: Record<string, unknown> = {
-      schema_version: 1,
-      doc_type: 'app',
-      did: appMeta.did,
-      name: appMeta.name,
-      version: appMeta.version,
-      app_type: appMeta.categories[0],
-      author: appMeta.author,
-      owner: appMeta.owner,
-      controller: appMeta.owner,
-      create_time: timestamp,
-      last_update_time: timestamp,
-      exp: timestamp + APP_DOCUMENT_LIFETIME_SECONDS,
-      categories: appMeta.categories,
-      pkg_list: pkgList,
-      show_name: appMeta.show_name,
-      ...(appMeta.presentation ? { presentation: appMeta.presentation } : {}),
-      ...(appMeta.permissions.length ? { permissions: appMeta.permissions } : {}),
-      ...(appMeta.content_handlers?.length ? { content_handlers: appMeta.content_handlers } : {}),
-      ...(appMeta.window ? { window: appMeta.window } : {}),
-      selector_type: appMeta.selector_type,
-      service_config_tips: appMeta.service_config_tips,
-    }
+    const appDoc = buildAppDoc(appMeta, timestamp, pkgList)
     const appObjectId = appDocObjectId(appDoc)
     const packageMeta: PackageMetaFile = {
       '@schema': PACKAGE_META_SCHEMA,
@@ -1532,6 +1617,178 @@ async function buildCommand(
   }
 }
 
+function buildAppDoc(
+  appMeta: AppMeta,
+  timestamp: number,
+  pkgList: Record<string, Record<string, unknown>>,
+): Record<string, unknown> {
+  return {
+    schema_version: 1,
+    doc_type: 'app',
+    did: appMeta.did,
+    name: appMeta.name,
+    version: appMeta.version,
+    app_type: appMeta.categories[0],
+    author: appMeta.author,
+    owner: appMeta.owner,
+    controller: appMeta.owner,
+    create_time: timestamp,
+    last_update_time: timestamp,
+    exp: timestamp + APP_DOCUMENT_LIFETIME_SECONDS,
+    categories: appMeta.categories,
+    pkg_list: pkgList,
+    show_name: appMeta.show_name,
+    ...(appMeta.presentation ? { presentation: appMeta.presentation } : {}),
+    ...(appMeta.permissions.length ? { permissions: appMeta.permissions } : {}),
+    ...(appMeta.content_handlers?.length ? { content_handlers: appMeta.content_handlers } : {}),
+    ...(appMeta.window ? { window: appMeta.window } : {}),
+    selector_type: appMeta.selector_type,
+    service_config_tips: appMeta.service_config_tips,
+  }
+}
+
+/** `pikg build` of a model App (buckyos local-model-runtime-todo §4.6 step 3): the weights are not packed, only
+ * referenced — their cydir and total size, the `source_url` of the PackageMeta on the download server, the `model`
+ * section. Output: the AppDoc, the PackageMeta (also as `pkg:<id>.cyobj` for the download server), the local-models
+ * config_feed item and, from a directory, the cydir closure. No .pikg. */
+async function buildModelCommand(
+  ctx: CommandContext,
+  input: Record<string, unknown>,
+  metaDir: string,
+  appMeta: AppMeta,
+  pikgMeta: PikgMeta,
+  now: () => number,
+): Promise<Record<string, unknown>> {
+  const contentDirInput = optionalInputString(input, 'content_dir')
+  const contentInput = optionalInputString(input, 'content')
+  const sizeInput = input.size
+  if (contentDirInput ? contentInput !== undefined || sizeInput !== undefined : contentInput === undefined || sizeInput === undefined) {
+    throw new UsageError(
+      'MISSING_REQUIRED_INPUT',
+      'a model App takes its weights as --content-dir <dir>, or as --content cydir:<hex> --size <bytes>',
+    )
+  }
+  if (getHost().platform === 'windows') {
+    throw new UsageError('UNSUPPORTED_PLATFORM', 'a model App is built on Linux or macOS: its pkg:<id>.cyobj file name has a colon')
+  }
+  const subpackage = pikgMeta.sub_pkgs[MODEL_SUB_PACKAGE]
+  const source = subpackage.source as NdnSource
+  const modelErrors = modelPackageInfoErrors(subpackage.model)
+  if (modelErrors.length > 0) {
+    throw new UsageError('SCHEMA_VALIDATION_FAILED', `pikg.json.sub_pkgs.model.model: ${modelErrors.join('; ')}`)
+  }
+  const configuredDist = resolve(metaDir, pikgMeta.output_dir)
+  await rejectLeafSymlink(configuredDist, 'UNSAFE_OUTPUT_DIR')
+  const distDir = await canonicalTarget(configuredDist)
+  const contentDir = contentDirInput
+    ? await realDirectory(resolveFromCwd(ctx, contentDirInput), 'content directory')
+    : undefined
+  assertBuildPaths(metaDir, distDir, contentDir ? [contentDir] : [])
+  await validateReplaceableDist(distDir, metaRootId(metaDir))
+
+  let closure: DirClosure | undefined
+  let content: string
+  let size: number
+  if (contentDir) {
+    closure = await dirClosureInPlace(contentDir, MODEL_SUB_PACKAGE)
+    content = closure.root
+    size = closure.totalSize
+  } else {
+    content = contentInput!
+    size = sizeInput as number
+  }
+  const timestamp = now()
+  if (!Number.isSafeInteger(timestamp) || timestamp < 0) throw new Error('invalid clock value')
+  const packageName = `${packageEnvironmentQualifier(MODEL_SUB_PACKAGE, {})}.${packageSuffix(MODEL_SUB_PACKAGE)}.${
+    deriveAppNamespace(appMeta.did)
+  }`
+  const packageMeta = createPackageMeta(
+    packageName,
+    appMeta.version,
+    appMeta.author,
+    appMeta.owner,
+    { size, content },
+    timestamp,
+    { model: subpackage.model },
+  )
+  const appDoc = buildAppDoc(appMeta, timestamp, {
+    [MODEL_SUB_PACKAGE]: {
+      pkg_id: `${packageName}#${appMeta.version}`,
+      pkg_objid: packageMeta.objectId,
+      source_url: `${source.base_url}/${packageMeta.objectId}`,
+      selector: {},
+      required: true,
+    },
+  })
+  const validated = validateModelApp(appDoc, packageMeta.value, closure?.objects)
+  for (const upstream of validated.model.upstream ?? []) {
+    const file = validated.dir?.files.find((item) => item.path === upstream.name)
+    if (!file || !closure) continue
+    const sha256 = closure.sha256.get(file.path)
+    if (sha256 !== upstream.sha256 || (upstream.size !== undefined && upstream.size !== file.size)) {
+      throw new ToolError(
+        'UPSTREAM_MISMATCH',
+        `${upstream.name} is not the upstream file the model section names (sha256 ${sha256}, ${file.size} bytes)`,
+        EXIT_OPERATION,
+      )
+    }
+  }
+  const cyobj = packageMetaCyobj(packageMeta.value)
+  const feedFile = `${appMeta.name}${MODEL_APP_FEED_SUFFIX}`
+  const outputs: Array<[string, unknown]> = [
+    [APPDOC_ENTRY, appDoc],
+    [MODEL_PACKAGE_META_FILE, packageMeta.value],
+    [`${cyobj.obj_id}.cyobj`, cyobj],
+    [feedFile, modelAppFeedItem(appDoc, packageMeta.value)],
+  ]
+  if (closure) {
+    const objects = [...closure.objects].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
+    outputs.push([MODEL_CLOSURE_FILE, { root: closure.root, total_size: closure.totalSize, objects: Object.fromEntries(objects) }])
+  }
+
+  await getHost().mkdir(dirname(distDir), { recursive: true })
+  const temporary = await getHost().makeTempDir({ dir: dirname(distDir), prefix: '.buckyos-pikg-build-' })
+  try {
+    const generatedFiles: DistManifest['generated_files'] = {}
+    for (const [name, value] of outputs) {
+      await writeJson(join(temporary, name), value)
+      const digest = await digestFile(join(temporary, name))
+      generatedFiles[name] = { size: digest.size, digest: `sha256:${digest.sha256}` }
+    }
+    const generatedSubpackages: DistManifest['subpackages'] = {
+      [MODEL_SUB_PACKAGE]: { source_kind: source.type, format: 'dir', size, digest: content, pkg_objid: packageMeta.objectId },
+    }
+    const manifest: DistManifest = {
+      schema_version: 1,
+      tool_version: TOOL_VERSION,
+      meta_root_id: metaRootId(metaDir),
+      source_fingerprint: `sha256:${stableJsonDigest({ app: appMeta, pikg: pikgMeta, payloads: generatedSubpackages })}`,
+      app_doc_object_id: validated.app_doc_object_id,
+      generated_files: generatedFiles,
+      subpackages: generatedSubpackages,
+    }
+    await writeJson(join(temporary, DIST_MANIFEST_NAME), manifest)
+    await replaceDirectory(temporary, distDir)
+  } catch (error) {
+    await removeTreeIfExists(temporary)
+    throw error
+  }
+  return {
+    meta_dir: metaDir,
+    dist_dir: distDir,
+    app_did: validated.app_did,
+    app_id: validated.app_id,
+    app_doc_object_id: validated.app_doc_object_id,
+    package_meta_id: validated.package_meta_id,
+    content: validated.content,
+    size: validated.size,
+    source_url: validated.source_url,
+    ...(validated.dir ? { files: validated.dir.files.length, objects: validated.dir.objects.size, chunks: validated.dir.chunks.size } : {}),
+    generated_files: outputs.map(([name]) => join(distDir, name)),
+    feed_item: join(distDir, feedFile),
+  }
+}
+
 async function packCommand(
   ctx: CommandContext,
   input: Record<string, unknown>,
@@ -1539,6 +1796,13 @@ async function packCommand(
   const distInput = optionalInputString(input, 'dist_dir') ?? './dapp_dist'
   const distDir = await safeExistingDirectory(resolveFromCwd(ctx, distInput), 'dapp_dist')
   const manifest = await validateManagedDist(distDir, undefined, true)
+  if (manifest.pikg_file === undefined) {
+    throw new UsageError(
+      'MODEL_APP_HAS_NO_PIKG',
+      `a model App has no .pikg: publish its ${MODEL_APP_FEED_SUFFIX} item and put the .cyobj next to the weights on the download server`,
+    )
+  }
+  const pikgFile = manifest.pikg_file
   const appDoc = await readJson(join(distDir, APPDOC_ENTRY), APPDOC_ENTRY)
   const packageMeta = parsePackageMeta(
     await readJson(join(distDir, PACKAGE_META_ENTRY), PACKAGE_META_ENTRY),
@@ -1551,8 +1815,8 @@ async function packCommand(
       'snapshot AppDoc Object ID differs from ownership manifest',
     )
   }
-  const temporary = join(distDir, `.${manifest.pikg_file}.tmp-${crypto.randomUUID()}`)
-  const finalPath = join(distDir, manifest.pikg_file)
+  const temporary = join(distDir, `.${pikgFile}.tmp-${crypto.randomUUID()}`)
+  const finalPath = join(distDir, pikgFile)
   try {
     await packSnapshot(distDir, temporary, appDoc, packageMeta)
     const inspection = await inspectPikg(temporary)
@@ -1830,6 +2094,10 @@ function parsePikgMeta(value: Record<string, unknown>, app?: AppMeta): PikgMeta 
   const outputDir = value.output_dir === undefined
     ? '../dapp_dist'
     : developmentString(value.output_dir, 'pikg.json.output_dir')
+  const modelApp = app?.categories[0] === MODEL_APP_TYPE
+  if (modelApp && value.pikg_file !== undefined) {
+    throw new UsageError('SCHEMA_VALIDATION_FAILED', 'pikg.json.pikg_file: a model App has no .pikg')
+  }
   const defaultPikgFile = app ? `${app.name}-${app.version}.pikg` : undefined
   const pikgFile = value.pikg_file === undefined
     ? defaultPikgFile ?? (() => {
@@ -1846,16 +2114,26 @@ function parsePikgMeta(value: Record<string, unknown>, app?: AppMeta): PikgMeta 
     throw new UsageError('SCHEMA_VALIDATION_FAILED', 'pikg.json.sub_pkgs must not be empty')
   }
   const subpackages: Record<string, SubpackageInput> = {}
+  if (modelApp && Object.keys(rawSubpackages).join() !== MODEL_SUB_PACKAGE) {
+    throw new UsageError('SCHEMA_VALIDATION_FAILED', 'pikg.json.sub_pkgs: a model App has only the model sub package')
+  }
   for (const [key, raw] of Object.entries(rawSubpackages)) {
     validateSubpackageName(key)
     const subpackage = developmentObject(raw, `pikg.json.sub_pkgs.${key}`)
-    rejectUnknown(subpackage, ['selector', 'required', 'format', 'source'], `pikg.json.sub_pkgs.${key}`)
+    rejectUnknown(subpackage, ['selector', 'required', 'format', 'source', 'model'], `pikg.json.sub_pkgs.${key}`)
     if (subpackage.format !== undefined && subpackage.format !== 'tar.gz' && subpackage.format !== 'dir') {
       throw new UsageError('SCHEMA_VALIDATION_FAILED', `pikg.json.sub_pkgs.${key}.format must be tar.gz or dir`)
     }
     const dir = subpackage.format === 'dir'
-    if (dir && app && app.categories[0] !== PATH_KINDS['aiws-controls'].category) {
-      throw new UsageError('DIR_FORMAT_NOT_ALLOWED', `${key}: a dir sub package is only accepted in an aiws package`)
+    if (dir && app && app.categories[0] !== PATH_KINDS['aiws-controls'].category && !modelApp) {
+      throw new UsageError('DIR_FORMAT_NOT_ALLOWED', `${key}: a dir sub package is only accepted in an aiws package or a model App`)
+    }
+    const sourceType = developmentObject(subpackage.source, `pikg.json.sub_pkgs.${key}.source`).type
+    if ((sourceType === 'ndn') !== (subpackage.model !== undefined) || (modelApp && sourceType !== 'ndn')) {
+      throw new UsageError(
+        'SCHEMA_VALIDATION_FAILED',
+        `pikg.json.sub_pkgs.${key}: a model App's weights have source {type: "ndn", base_url} and a model section; nothing else has either`,
+      )
     }
     const selector = developmentValidation(() =>
       canonicalSelector(subpackage.selector, `pikg.json.sub_pkgs.${key}.selector`)
@@ -1873,6 +2151,21 @@ function parsePikgMeta(value: Record<string, unknown>, app?: AppMeta): PikgMeta 
         ...(dir ? { format: 'dir' as const } : {}),
         source: { type: 'path', path: developmentString(source.path, `${key}.source.path`) },
       }
+    } else if (source.type === 'ndn') {
+      rejectUnknown(source, ['type', 'base_url'], `pikg.json.sub_pkgs.${key}.source`)
+      if (key !== MODEL_SUB_PACKAGE || subpackage.format === 'tar.gz' || subpackage.required === false) {
+        throw new UsageError('SCHEMA_VALIDATION_FAILED', `${key}: weights by reference are the required dir sub package model`)
+      }
+      if (selector && Object.keys(selector).length > 0) {
+        throw new UsageError('SELECTOR_CONFLICT', `${key}: a model runs on any platform, its selector is {}`)
+      }
+      subpackages[key] = {
+        selector: {},
+        required: true,
+        format: 'dir',
+        source: { type: 'ndn', base_url: downloadPrefix(developmentString(source.base_url, `${key}.source.base_url`), `${key}.source.base_url`) },
+        model: developmentObject(subpackage.model, `pikg.json.sub_pkgs.${key}.model`),
+      }
     } else if (source.type === 'docker-image') {
       rejectUnknown(source, ['type', 'image'], `pikg.json.sub_pkgs.${key}.source`)
       if (dir) throw new UsageError('INVALID_SOURCE', `${key}: a dir sub package comes from a directory`)
@@ -1885,7 +2178,7 @@ function parsePikgMeta(value: Record<string, unknown>, app?: AppMeta): PikgMeta 
         },
       }
     } else {
-      throw new UsageError('INVALID_SOURCE', `${key}.source.type must be path or docker-image`)
+      throw new UsageError('INVALID_SOURCE', `${key}.source.type must be path, docker-image or ndn`)
     }
   }
   return {
@@ -1964,7 +2257,7 @@ async function validateManagedDist(
     }
     const allowed = new Set([
       DIST_MANIFEST_NAME,
-      manifest.pikg_file,
+      ...(manifest.pikg_file === undefined ? [] : [manifest.pikg_file]),
       ...Object.keys(manifest.generated_files),
     ])
     for (const entry of await getHost().readDir(distDir)) {
@@ -2010,9 +2303,11 @@ function parseDistManifest(value: Record<string, unknown>): DistManifest {
     DIST_MANIFEST_NAME,
   )
   if (value.schema_version !== 1) throw new Error('unsupported ownership manifest version')
-  const pikgFile = String(value.pikg_file ?? '')
+  // a model App's snapshot has no .pikg
+  const pikgFile = value.pikg_file === undefined ? undefined : String(value.pikg_file)
   if (
-    !SAFE_PIKG_FILE.test(pikgFile) || pikgFile.includes('..') || basename(pikgFile) !== pikgFile
+    pikgFile !== undefined &&
+    (!SAFE_PIKG_FILE.test(pikgFile) || pikgFile.includes('..') || basename(pikgFile) !== pikgFile)
   ) {
     throw new Error('ownership manifest has an unsafe pikg_file')
   }
@@ -2020,8 +2315,8 @@ function parseDistManifest(value: Record<string, unknown>): DistManifest {
   const generated: Record<string, GeneratedFileRecord> = {}
   for (const [name, raw] of Object.entries(generatedRaw)) {
     if (
-      !SAFE_GENERATED_FILE.test(name) || name === '.' || name === '..' || name.includes('\\') ||
-      basename(name) !== name || name === DIST_MANIFEST_NAME || name === pikgFile
+      !(SAFE_GENERATED_FILE.test(name) || pikgFile === undefined && CYOBJ_FILE.test(name)) || name === '.' ||
+      name === '..' || name.includes('\\') || basename(name) !== name || name === DIST_MANIFEST_NAME || name === pikgFile
     ) {
       throw new Error(`ownership manifest has an unsafe generated file: ${name}`)
     }
@@ -2035,7 +2330,7 @@ function parseDistManifest(value: Record<string, unknown>): DistManifest {
     }
     generated[name] = { size: record.size, digest: record.digest }
   }
-  if (!generated[APPDOC_ENTRY] || !generated[PACKAGE_META_ENTRY]) {
+  if (!generated[APPDOC_ENTRY] || (pikgFile !== undefined && !generated[PACKAGE_META_ENTRY])) {
     throw new Error('ownership manifest is missing required metadata files')
   }
   return {
@@ -2044,7 +2339,7 @@ function parseDistManifest(value: Record<string, unknown>): DistManifest {
     meta_root_id: validateDigestString(value.meta_root_id, 'meta_root_id'),
     source_fingerprint: validateDigestString(value.source_fingerprint, 'source_fingerprint'),
     app_doc_object_id: validateObjectId(value.app_doc_object_id, 'app_doc_object_id'),
-    pikg_file: pikgFile,
+    ...(pikgFile === undefined ? {} : { pikg_file: pikgFile }),
     generated_files: generated,
     subpackages: expectObject(value.subpackages, 'subpackages') as DistManifest['subpackages'],
   }

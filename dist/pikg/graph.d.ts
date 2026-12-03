@@ -33,4 +33,12 @@ export interface GraphContents {
 /** The AppDoc, PACKAGE_META.json and the payloads agree: one payload per sub package, names in the App's namespace,
  * PackageMeta ids, owners, sizes and contents; a `dir` sub package's closure complete and well formed. */
 export declare function validateObjectGraph(appDoc: Record<string, unknown>, packageMeta: PackageMetaFile, contents: GraphContents): ValidatedPikg;
+/** One `pkg_list` entry and the PackageMeta it pins: an exact App version, a name inside the App's namespace, the
+ * PackageMeta's own Object ID, identity, owner and author, no third-party dependencies. */
+export declare function checkPinnedPackage(appDoc: Record<string, unknown>, key: string, desc: Record<string, unknown>, packageObjectOf: (pkgObjid: string) => Record<string, unknown> | undefined): {
+    pkgId: string;
+    pkgObjid: string;
+    name: string;
+    packageObject: Record<string, unknown>;
+};
 //# sourceMappingURL=graph.d.ts.map
