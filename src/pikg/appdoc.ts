@@ -154,7 +154,7 @@ export function appIdFromDid(appDid: string): string {
     throw usage('INVALID_APP_ID', 'App DID must contain canonical lowercase DNS labels')
   }
   if (app.method === 'web') {
-    if (labels.length >= 3 && labels.at(-1) === 'did') {
+    if (labels.length >= 3 && labels[labels.length - 1] === 'did') {
       throw usage(
         'INVALID_APP_ID',
         'did:web hostname conflicts with the reserved non-Web .did form',

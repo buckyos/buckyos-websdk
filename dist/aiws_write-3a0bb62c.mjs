@@ -31333,7 +31333,7 @@ function appIdFromDid(appDid) {
     throw usage("INVALID_APP_ID", "App DID must contain canonical lowercase DNS labels");
   }
   if (app.method === "web") {
-    if (labels.length >= 3 && labels.at(-1) === "did") {
+    if (labels.length >= 3 && labels[labels.length - 1] === "did") {
       throw usage(
         "INVALID_APP_ID",
         "did:web hostname conflicts with the reserved non-Web .did form"
@@ -35304,4 +35304,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-103b847d.mjs.map
+//# sourceMappingURL=aiws_write-3a0bb62c.mjs.map
