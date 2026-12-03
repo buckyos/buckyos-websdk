@@ -4612,7 +4612,7 @@ async function readSkillDirectory(root, limit) {
   await walk(realRoot, "");
   return { files, ignored };
 }
-const PACKAGE_VERSION = "0.7.216";
+const PACKAGE_VERSION = "0.7.217";
 const TOOL_VERSION = PACKAGE_VERSION;
 const SDK_VERSION = PACKAGE_VERSION;
 const PROTOCOL_VERSION = "1";
@@ -10489,8 +10489,10 @@ const INSTALL_REFUSALS = {
   admin_required: "PERMISSION_DENIED"
 };
 function installRefusal(reason, message2, ownerCommand, details = {}) {
-  const text2 = reason === "password_required" ? `${message2}
-Hand it to your owner: tell them what it is and why it needs them, and ask them to confirm it with their password (in Files or on the Agent's Skills page, or by running \`${ownerCommand}\` signed in as themselves). Do not look for another way to do it.` : message2;
+  const handOver = `Hand it to your owner: tell them what it is and why it needs them, and ask them to confirm it with their password (in Files or on the Agent's Skills page, or by running \`${ownerCommand}\` signed in as themselves).`;
+  const text2 = reason !== "password_required" ? message2 : message2.includes("buckyos pikg sign") ? `${message2}
+If you wrote this package, sign it with your own key (\`buckyos pikg sign <pikg> --as-agent\`) and install the signed file. If you did not, do not sign it: ${handOver}` : `${message2}
+${handOver} Do not look for another way to do it.`;
   return new ToolError(INSTALL_REFUSALS[reason] ?? "PERMISSION_DENIED", text2, EXIT_PERMISSION, false, { reason, owner_command: ownerCommand, ...details });
 }
 async function callPackageMethod(ctx, agentId, method, params, ownerCommand) {
@@ -15779,15 +15781,18 @@ async function packageAction(ctx, method, params, handOver) {
     const reason = /^\[install:([a-z_]+)\]/.exec(error.message.slice(at))?.[1];
     const data = error.details.data ?? {};
     const owner = typeof data.owner === "string" ? data.owner : "your owner";
-    if (reason === "password_required")
-      throw new ToolError("PASSWORD_REQUIRED", `${error.message.slice(at)} — ${handOver(owner)}`, EXIT_PERMISSION, false, error.details);
+    if (reason === "password_required") {
+      const text2 = error.message.slice(at);
+      const next = text2.includes("buckyos pikg sign") ? `if you packed it yourself, sign it (\`buckyos pikg sign <file.pikg> --as-agent\`) and install the signed file; if not, do not sign it: ${handOver(owner)}` : handOver(owner);
+      throw new ToolError("PASSWORD_REQUIRED", `${text2} — ${next}`, EXIT_PERMISSION, false, error.details);
+    }
     throw new ToolError("PERMISSION_DENIED", error.message.slice(at), EXIT_PERMISSION, false, error.details);
   }
 }
 const libraryCommand = {
   verb: "library",
   summary: "Your AI Workspace control library: `list` (each package with its version, origin, security and risk level, who approved it and the Agent that acted, each control with the identities it depends on, `deps`, and the package’s templates with their category), `install <file.pikg>` (an aiws package: a Zone administrator, or an administrator’s Agent below high risk), `remove <pkg_id>`, `bundle <pkg_id> --out <file.json>` (the controls with their bytes, for `ext-import --bundle` in another Zone)",
-  description: "An Agent has no library of its own: it uses its owner's (`owner` in the `list` answer), as the Workspaces it creates are its owner's — the owner's packages and templates are there for it, and the packages the product preinstalls (origin `system`, e.g. `paper.buckyos.bns.did`) are in every user's library. Installing a package file is a Zone administrator's, from this command line or the system installer dialog — and a read-write Agent of an administrator installs one into its owner's library when the package is not high risk (`approved_by` the owner, `acting_agent` the Agent). Say where the file came from with --source (a message or a link makes an unsigned package with HTML controls high risk). A high-risk package fails with PASSWORD_REQUIRED and installs nothing: hand it to the owner, who confirms with their password. An Agent removes a package file only when it was recorded below high risk; entries saved from a Workspace are anyone's who may change the library. Versions follow the semantic version: the same version with other content and a lower version are refused (LIBRARY_PACKAGE_INVALID with data.version_rejection), a higher one is `upgraded`. A read-only Agent only lists.",
+  description: "An Agent has no library of its own: it uses its owner's (`owner` in the `list` answer), as the Workspaces it creates are its owner's — the owner's packages and templates are there for it, and the packages the product preinstalls (origin `system`, e.g. `paper.buckyos.bns.did`) are in every user's library. Installing a package file is a Zone administrator's, from this command line or the system installer dialog — and a read-write Agent of an administrator installs one into its owner's library when the package is not high risk (`approved_by` the owner, `acting_agent` the Agent). Say where the file came from with --source (a message or a link makes an unsigned package with HTML controls high risk; for an Agent, a package nobody in the Zone signed counts as from outside whatever it says, so it signs what it packed with `buckyos pikg sign <file.pikg> --as-agent` first). A high-risk package fails with PASSWORD_REQUIRED and installs nothing: hand it to the owner, who confirms with their password. An Agent removes a package file only when it was recorded below high risk; entries saved from a Workspace are anyone's who may change the library. Versions follow the semantic version: the same version with other content and a lower version are refused (LIBRARY_PACKAGE_INVALID with data.version_rejection), a higher one is `upgraded`. A read-only Agent only lists.",
   positionals: [{ name: "action", description: "list | install | remove | bundle", required: true }, { name: "target", description: "install: local .pikg path; remove, bundle: package id", required: false }],
   options: [
     { name: "out", property: "out", description: "bundle: the JSON file to write", type: "string" },

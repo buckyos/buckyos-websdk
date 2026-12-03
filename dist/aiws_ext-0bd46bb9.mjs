@@ -2741,7 +2741,7 @@ const AIWS_COMPOSITION_FILE = "composition.json";
 const AIWS_MANIFEST_FILE = "aiws-manifest.json";
 const AIWS_BUILD_STATE_FILE = ".aiws-build.json";
 const AIWS_MANIFEST_VERSION = 6;
-const AIWS_HTML_API_VERSION = 6;
+const AIWS_HTML_API_VERSION = 7;
 const AIWS_DECLARATIVE_API_VERSION = 1;
 const AIWS_TEMPLATE_FORMAT = "aiws-template/1";
 const AIWS_MAX_SOURCE_FILES = 64;
@@ -3513,9 +3513,9 @@ function checkComponent(text, fileNames, readText, cellEvents) {
         else
           named.add(String(n));
       }
-    if (c.host_api !== void 0 && ![2, 3, 4, 5, 6].includes(c.host_api))
-      error("host_api: the HTML Block host speaks API 2, 3, 4, 5 and 6");
-    else if ((c.host_api === 5 || c.host_api === 6) && version < 5)
+    if (c.host_api !== void 0 && ![2, 3, 4, 5, 6, 7].includes(c.host_api))
+      error("host_api: the HTML Block host speaks API 2 to 7");
+    else if (typeof c.host_api === "number" && c.host_api >= 5 && version < 5)
       error(`host_api ${c.host_api} ${V5_HINT}`);
     else if (c.host_api === 4 && version < 4)
       error(`host_api 4 ${V4_HINT}`);
@@ -4209,4 +4209,4 @@ export {
   ymdOf as y,
   zonedParts as z
 };
-//# sourceMappingURL=aiws_ext-0adf5db1.mjs.map
+//# sourceMappingURL=aiws_ext-0bd46bb9.mjs.map

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { join } from 'path'
-import { AIWS_MAX_INLINE_BYTES, aiwsContentDigest, aiwsTemplateDigest, AiwsSourceError, buildFiles, checkComponent, checkComposition, checkDeclarative, collectSources, compatManifest, controlSkeleton, homeControlDir, packBuildFiles, slotCells, sourcesKey, verifyBundle } from '../src/aiws_ext'
+import { AIWS_MANIFEST_VERSION, AIWS_MAX_INLINE_BYTES, aiwsContentDigest, aiwsTemplateDigest, AiwsSourceError, buildFiles, checkComponent, checkComposition, checkDeclarative, collectSources, compatManifest, controlSkeleton, homeControlDir, packBuildFiles, slotCells, sourcesKey, verifyBundle } from '../src/aiws_ext'
 import type { NfspClient } from '../src/nfsp'
 
 const enc = new TextEncoder()
@@ -16,7 +16,7 @@ describe('aiws extension controls (shared drivers)', () => {
     expect(checkComponent(files['component.json'], Object.keys(files)).filter((d) => d.severity === 'error')).toEqual([])
     const html = controlSkeleton({ authorDid: 'did:bns:alice', name: 'clock', kind: 'html' })
     expect(checkComponent(html['component.json'], Object.keys(html)).filter((d) => d.severity === 'error')).toEqual([])
-    const broken = JSON.stringify({ manifest_version: 6, ident: { author_did: 'alice', name: 'KPI' }, kind: 'chart', title: '', entry: 'x.json', deps: ['y'], config_schema: { pattern: 'a' }, events: [] })
+    const broken = JSON.stringify({ manifest_version: AIWS_MANIFEST_VERSION + 1, ident: { author_did: 'alice', name: 'KPI' }, kind: 'chart', title: '', entry: 'x.json', deps: ['y'], config_schema: { pattern: 'a' }, events: [] })
     const messages = checkComponent(broken, ['component.json']).map((d) => d.message).join('\n')
     for (const needle of ['newer than this client', 'author_did', 'ident.name', 'kind must be', 'title', 'is not an identity', 'outside the supported subset', 'events must be an object']) expect(messages).toContain(needle)
     // version 1 knows neither composites nor dependencies
@@ -28,7 +28,7 @@ describe('aiws extension controls (shared drivers)', () => {
 
   it('reads older manifests and refuses newer ones (Q19)', () => {
     expect(compatManifest({ manifest_version: 1, purpose: 'aiws', controls: [] }).workspace_templates).toEqual([])
-    expect(() => compatManifest({ manifest_version: 9, purpose: 'aiws', controls: [] })).toThrow(AiwsSourceError)
+    expect(() => compatManifest({ manifest_version: AIWS_MANIFEST_VERSION + 1, purpose: 'aiws', controls: [] })).toThrow(AiwsSourceError)
     expect(() => compatManifest({ manifest_version: 1, purpose: 'app', controls: [] })).toThrow(AiwsSourceError)
   })
 
