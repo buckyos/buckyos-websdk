@@ -30933,6 +30933,7 @@ const EXT_TOOLS_RESERVED_COMMANDS = [
   "text_to_speech",
   "upscale_image",
   "upscale_video",
+  "voice",
   "xagent"
 ];
 const MAX_EXT_TOOLS_LAUNCHER_BYTES = 1024 * 1024;
@@ -35317,4 +35318,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-d1acb822.mjs.map
+//# sourceMappingURL=aiws_write-81a5014b.mjs.map
