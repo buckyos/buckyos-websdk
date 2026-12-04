@@ -471,14 +471,15 @@ export declare class AppFrameClient {
     observeScroll(element?: Element): () => void;
     /**
      * Opens another App, or a page of one, in this App's Zone (or in `zone`). The host decides between a new window and
-     * an open one. In a standalone tab it opens the Zone's system entry (`systemOrigin`) in a new tab, which only reaches
-     * this App's own Zone. Never rejects.
+     * an open one. In a standalone tab it opens that App's own page on the Zone's system entry (`systemOrigin`) in a tab
+     * of its own, which only reaches this App's own Zone. Never rejects.
      */
     openApp(request: AppOpenRequest): Promise<AppOpenReply>;
     /**
      * Asks the system to open content: with its default app, in Preview, or by letting the user choose (`chooser`).
-     * Inside the shell or the BuckyOS client the request goes to the host; in a standalone tab it opens the Zone's system
-     * entry (`systemOrigin`) in a new tab. Returns false when neither is available.
+     * Inside the shell or the BuckyOS client the request goes to the host. In a standalone tab Preview's own page opens as
+     * `openApp` opens one; the default app and the choice open the Zone's system entry (`systemOrigin`) in a new tab.
+     * Returns false when neither is available.
      */
     openContent(request: Omit<OpenRequest, 'requestId'>, target?: ContentOpenTarget, options?: {
         newWindow?: boolean;

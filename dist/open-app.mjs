@@ -112,6 +112,11 @@ function parseSystemOpenApp(params) {
     mode: params.get("mode") === "new" ? "new" : void 0
   });
 }
+function systemAppUrl(systemOrigin, request) {
+  var _a;
+  const path = request.path === "/" ? "" : ((_a = request.path) == null ? void 0 : _a.replace(/^\/(?=[?#])/, "")) ?? "";
+  return new URL(`/app/${request.app}${path}`, systemOrigin).href;
+}
 function parseBuckyosUrl(url) {
   const match = /^buckyos:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*)\/?(?:\?([^#]*))?(?:#.*)?$/i.exec(url.trim());
   if (!match)
@@ -155,6 +160,7 @@ export {
   readAppOpenRequest,
   readAppWindowDeclaration,
   resolveOpenApp,
+  systemAppUrl,
   systemOpenAppUrl
 };
 //# sourceMappingURL=open-app.mjs.map

@@ -202,7 +202,7 @@ if (!reply.ok) { /* reply.code: not_found | denied | unsupported */ }
 | `mode` | `reuse`（缺省）或 `new` |
 | `zone` | 目标 Zone 的 DID，不写就是应用自己的 Zone |
 
-`openApp` 不会 reject。宿主没有列出 `app.open` 时返回 `unsupported`；十秒内最多五次，多的返回 `denied`。独立标签页里它在新标签页打开 Zone 根域的 `/?open-app=…`，这时不能指定别的 Zone。
+`openApp` 不会 reject。宿主没有列出 `app.open` 时返回 `unsupported`；十秒内最多五次，多的返回 `denied`。独立标签页里它打开目标应用在 Zone 根域上的独立页面 `/app/<app><path>`（`path` 是 `/?…` 时为 `/app/<app>?…`；Desktop 把系统应用转到它的地址，例如 `/messagehub?…`，把已安装的应用转到它自己的站点），和 Desktop 的独立页面一样开在以窗口 ID（`appWindowId`）命名的标签页里：同一个窗口就是同一个标签页，带 `path` 时才进入该页面，`mode: 'new'` 开新标签页；没有用户手势时浏览器不开标签页，当前标签页直接过去。这时不能指定别的 Zone。
 
 打开到哪个窗口由应用的窗口声明决定（AppDoc 的 `window`，写法见 [PIKG 模块](doc/modules/pikg.md)）：
 

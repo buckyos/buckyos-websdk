@@ -1,5 +1,5 @@
 import { isOpenRequest, isTransferableRef, isTransferableSession, readContentHints, readSelectDialogResult, readZoneContent, systemOpenUrl, SELECT_DIALOG_PATH, SystemDialogError, SYSTEM_DIALOG_ERROR_CODES, type ContentHints, type ContentOpenTarget, type OpenRequest, type SelectDialogParams, type SelectDialogResult, type SystemDialogErrorCode, type TransferableContentRef, type TransferableSessionContext, type ZoneContent } from './content'
-import { readAppOpenRequest, systemOpenAppUrl, type AppOpenRequest } from './open_app'
+import { appWindowId, readAppOpenRequest, systemAppUrl, type AppOpenRequest } from './open_app'
 import { getBuckyApi, type BuckyApi, type RuntimeContainer } from './runtime_env'
 import { CONTENT_REFS_FORMAT, MAX_CONTENT_REFS, newOfferId, readContentRefs } from './transfer'
 import { setFrameAppearance, type FrameAppearance } from './user_preferences'
@@ -741,6 +741,22 @@ export const originInZone = (origin: string, zoneHost: string): boolean => {
     return url.protocol === window.location.protocol && (url.hostname === zoneHost || url.hostname.endsWith(`.${zoneHost}`))
   } catch { return false }
 }
+/**
+ * An App's own page (`systemAppUrl`) from a standalone tab, as the Desktop's own pages open one: in the tab named after
+ * the App's window (`appWindowId`), so the same window is the same tab, which goes to the page only when one is named;
+ * `mode: 'new'` in a new tab. A browser opens no tab without a user gesture: this tab goes there instead.
+ */
+function openAppTab(systemOrigin: string, request: Omit<AppOpenRequest, 'zone'>): void {
+  const address = systemAppUrl(systemOrigin, request)
+  if ((window.navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive === false) return window.location.assign(address)
+  if (request.mode === 'new') { window.open(address, '_blank', 'noopener'); return }
+  const tab = window.open('', appWindowId(new URL(systemOrigin).hostname, request.app, request.window))
+  if (!tab) return window.location.assign(address)
+  let blank = false
+  try { blank = tab.location.href === 'about:blank' } catch {}
+  if (request.path !== undefined || blank) tab.location.href = address
+  tab.focus()
+}
 export class AppFrameClient {
   init?: FrameInit
   /** What the host shows the page in: `getUserPreferences` answers with it while the page is in this frame. */
@@ -931,8 +947,8 @@ export class AppFrameClient {
   }
   /**
    * Opens another App, or a page of one, in this App's Zone (or in `zone`). The host decides between a new window and
-   * an open one. In a standalone tab it opens the Zone's system entry (`systemOrigin`) in a new tab, which only reaches
-   * this App's own Zone. Never rejects.
+   * an open one. In a standalone tab it opens that App's own page on the Zone's system entry (`systemOrigin`) in a tab
+   * of its own, which only reaches this App's own Zone. Never rejects.
    */
   openApp(request: AppOpenRequest): Promise<AppOpenReply> {
     const clean = readAppOpenRequest(request)
@@ -948,18 +964,25 @@ export class AppFrameClient {
       })
     }
     if (!this.options.systemOrigin || clean.zone) return Promise.resolve({ ok: false, code: 'unsupported' })
-    window.open(systemOpenAppUrl(this.options.systemOrigin, clean), '_blank', 'noopener')
+    openAppTab(this.options.systemOrigin, clean)
     return Promise.resolve({ ok: true })
   }
   /**
    * Asks the system to open content: with its default app, in Preview, or by letting the user choose (`chooser`).
-   * Inside the shell or the BuckyOS client the request goes to the host; in a standalone tab it opens the Zone's system
-   * entry (`systemOrigin`) in a new tab. Returns false when neither is available.
+   * Inside the shell or the BuckyOS client the request goes to the host. In a standalone tab Preview's own page opens as
+   * `openApp` opens one; the default app and the choice open the Zone's system entry (`systemOrigin`) in a new tab.
+   * Returns false when neither is available.
    */
   openContent(request: Omit<OpenRequest, 'requestId'>, target: ContentOpenTarget = 'default', options: { newWindow?: boolean; hints?: ContentHints } = {}): boolean {
     const hints = options.hints ?? {}
     if (this.init) { this.send('content.open', { request, target, newWindow: options.newWindow === true, hints }); return true }
     if (!this.options.systemOrigin) return false
+    if (target === 'preview') {
+      const page = new URL(systemOpenUrl(this.options.systemOrigin, { request, target, hints: {} }))
+      page.searchParams.delete('intent')
+      openAppTab(this.options.systemOrigin, { app: 'preview', path: `/${page.search}`, ...options.newWindow ? { mode: 'new' as const } : {} })
+      return true
+    }
     window.open(systemOpenUrl(this.options.systemOrigin, { request, target, hints, from: this.options.appId }), '_blank', 'noopener')
     return true
   }

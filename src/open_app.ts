@@ -170,6 +170,13 @@ export function parseSystemOpenApp(params: URLSearchParams): Omit<AppOpenRequest
   })
 }
 
+/** An App's page of its own on the Zone root, `/app/<app><path>` (`/?…` is `/app/<app>?…`): the Desktop shows a system
+ * App there and sends any other App to its own site. */
+export function systemAppUrl(systemOrigin: string, request: Pick<AppOpenRequest, 'app' | 'path'>): string {
+  const path = request.path === '/' ? '' : request.path?.replace(/^\/(?=[?#])/, '') ?? ''
+  return new URL(`/app/${request.app}${path}`, systemOrigin).href
+}
+
 /** `buckyos://<action>?v=<version>&…`. Undefined when it is not a well-formed BuckyOS address. */
 export function parseBuckyosUrl(url: string): { action: string; version: number; params: URLSearchParams } | undefined {
   const match = /^buckyos:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*)\/?(?:\?([^#]*))?(?:#.*)?$/i.exec(url.trim())

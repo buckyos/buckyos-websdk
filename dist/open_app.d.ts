@@ -78,6 +78,9 @@ export declare function readAppOpenRequest(value: unknown): AppOpenRequest | und
 export declare function systemOpenAppUrl(systemOrigin: string, request: Omit<AppOpenRequest, 'zone'>): string;
 /** Inverse of `systemOpenAppUrl`; the Zone is the one serving the page. */
 export declare function parseSystemOpenApp(params: URLSearchParams): Omit<AppOpenRequest, 'zone'> | undefined;
+/** An App's page of its own on the Zone root, `/app/<app><path>` (`/?…` is `/app/<app>?…`): the Desktop shows a system
+ * App there and sends any other App to its own site. */
+export declare function systemAppUrl(systemOrigin: string, request: Pick<AppOpenRequest, 'app' | 'path'>): string;
 /** `buckyos://<action>?v=<version>&…`. Undefined when it is not a well-formed BuckyOS address. */
 export declare function parseBuckyosUrl(url: string): {
     action: string;

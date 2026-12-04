@@ -3,7 +3,7 @@ import { ae, aQ, aV, ah, aW, ar, aq, as, at, aY, aX, a_, aZ, c1, bT, bU, bP, bQ,
 import { h as h2 } from "./account-f9b69950.mjs";
 import { a as a10, D as D2, N as N2, r as r2, q as q2, g as g2, j as j2, f as f2, c, e as e2, b as b10, d as d2, k as k2, h as h3, i as i2, n as n2, o as o2, m as m2, l as l2, p as p2 } from "./ndn_types-57784535.mjs";
 import { e as e3 } from "./content_objid-48d5cf89.mjs";
-import { APP_OPEN_ACTION, appWindowId, formatAppOpenUrl, isAppPath, parseAppOpenUrl, parseAppWindowId, parseBuckyosUrl, parseSystemOpenApp, readAppOpenRequest, readAppWindowDeclaration, resolveOpenApp, systemOpenAppUrl } from "./open-app.mjs";
+import { APP_OPEN_ACTION, appWindowId, formatAppOpenUrl, isAppPath, parseAppOpenUrl, parseAppWindowId, parseBuckyosUrl, parseSystemOpenApp, readAppOpenRequest, readAppWindowDeclaration, resolveOpenApp, systemAppUrl, systemOpenAppUrl } from "./open-app.mjs";
 import { g as g3, a as a11, r as r3 } from "./user_preferences-1d49850a.mjs";
 import { A as A2, aA as aA2, f as f3, g as g4, e as e4, ax as ax2, ay as ay2, aD as aD2, aC as aC2, az as az2, aB as aB2, aO as aO2, aF as aF2, N as N3, aE as aE2, j as j3, a as a12, aG as aG2, ak as ak2, I as I2, R as R2, K as K2, L as L2, J as J2, S as S2, al as al2, ah as ah2, M as M2, T as T2, W as W2, aM as aM2, c as c10, b as b11, d as d3, aY as aY2, am as am2, au as au2, av as av2, b9 as b92, aQ as aQ2, Q as Q2, ab as ab2, a1 as a13, ao as ao2, aw as aw2, aU as aU2, aT as aT2, aS as aS2, b3 as b32, h as h4, i as i3, aW as aW2, bc as bc2, bd as bd2, at as at2, t as t2, q as q3, r as r4, o as o3, ap as ap2, ar as ar2, a0 as a02, G as G2, a$ as a$2, ac as ac2, ae as ae2, ad as ad2, ag as ag2, af as af2, B as B2, a_ as a_2, b0 as b02, ai as ai2, aI as aI2, l as l3, b1 as b12, aJ as aJ2, aK as aK2, $ as $2, m as m3, n as n3, V as V2, aR as aR2, u as u2, aH as aH2, a9 as a92, x as x2, Z as Z2, an as an2, E as E2, a8 as a82, X as X2, Y as Y2, D as D3, aP as aP2, p as p3, F as F2, k as k3, ba as ba2, b7 as b72, H as H2, as as as2, aj as aj2, O as O2, C as C2, _ as _2, aV as aV2, a3 as a32, aL as aL2, b5 as b52, aN as aN2, s as s2, U as U2, aq as aq2, aX as aX2, a4 as a42, a5 as a52, P as P2, a2 as a22, a6 as a62, a7 as a72, b6 as b62, aZ as aZ2, aa as aa2, bb as bb2, w as w2, b8 as b82, b2 as b22, b4 as b42, y as y2, z as z2, v as v2 } from "./aiws_ext-0bd46bb9.mjs";
 import { o as o4 } from "./object_url-04c39b66.mjs";
@@ -485,6 +485,7 @@ export {
   aq2 as stepsOnBind,
   c6 as stopRecording,
   subscribeKEvent,
+  systemAppUrl,
   systemOpenAppUrl,
   co as tableDelete,
   cm as tableInsert,

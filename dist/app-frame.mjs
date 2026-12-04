@@ -1,5 +1,5 @@
 import { readZoneContent, SystemDialogError, isOpenRequest, readContentHints, systemOpenUrl, SELECT_DIALOG_PATH, readSelectDialogResult, isTransferableRef, isTransferableSession, SYSTEM_DIALOG_ERROR_CODES } from "./content.mjs";
-import { readAppOpenRequest, systemOpenAppUrl } from "./open-app.mjs";
+import { readAppOpenRequest, systemAppUrl, appWindowId } from "./open-app.mjs";
 import { g as getBuckyApi, s as setFrameAppearance } from "./user_preferences-1d49850a.mjs";
 import { MAX_CONTENT_REFS, CONTENT_REFS_FORMAT, readContentRefs, newOfferId } from "./transfer.mjs";
 import "./object_url-04c39b66.mjs";
@@ -695,6 +695,27 @@ const originInZone = (origin, zoneHost) => {
     return false;
   }
 };
+function openAppTab(systemOrigin, request) {
+  var _a;
+  const address = systemAppUrl(systemOrigin, request);
+  if (((_a = window.navigator.userActivation) == null ? void 0 : _a.isActive) === false)
+    return window.location.assign(address);
+  if (request.mode === "new") {
+    window.open(address, "_blank", "noopener");
+    return;
+  }
+  const tab = window.open("", appWindowId(new URL(systemOrigin).hostname, request.app, request.window));
+  if (!tab)
+    return window.location.assign(address);
+  let blank = false;
+  try {
+    blank = tab.location.href === "about:blank";
+  } catch {
+  }
+  if (request.path !== void 0 || blank)
+    tab.location.href = address;
+  tab.focus();
+}
 class AppFrameClient {
   constructor(options) {
     this.options = options;
@@ -895,8 +916,8 @@ class AppFrameClient {
   }
   /**
    * Opens another App, or a page of one, in this App's Zone (or in `zone`). The host decides between a new window and
-   * an open one. In a standalone tab it opens the Zone's system entry (`systemOrigin`) in a new tab, which only reaches
-   * this App's own Zone. Never rejects.
+   * an open one. In a standalone tab it opens that App's own page on the Zone's system entry (`systemOrigin`) in a tab
+   * of its own, which only reaches this App's own Zone. Never rejects.
    */
   openApp(request) {
     const clean = readAppOpenRequest(request);
@@ -919,13 +940,14 @@ class AppFrameClient {
     }
     if (!this.options.systemOrigin || clean.zone)
       return Promise.resolve({ ok: false, code: "unsupported" });
-    window.open(systemOpenAppUrl(this.options.systemOrigin, clean), "_blank", "noopener");
+    openAppTab(this.options.systemOrigin, clean);
     return Promise.resolve({ ok: true });
   }
   /**
    * Asks the system to open content: with its default app, in Preview, or by letting the user choose (`chooser`).
-   * Inside the shell or the BuckyOS client the request goes to the host; in a standalone tab it opens the Zone's system
-   * entry (`systemOrigin`) in a new tab. Returns false when neither is available.
+   * Inside the shell or the BuckyOS client the request goes to the host. In a standalone tab Preview's own page opens as
+   * `openApp` opens one; the default app and the choice open the Zone's system entry (`systemOrigin`) in a new tab.
+   * Returns false when neither is available.
    */
   openContent(request, target = "default", options = {}) {
     const hints = options.hints ?? {};
@@ -935,6 +957,12 @@ class AppFrameClient {
     }
     if (!this.options.systemOrigin)
       return false;
+    if (target === "preview") {
+      const page = new URL(systemOpenUrl(this.options.systemOrigin, { request, target, hints: {} }));
+      page.searchParams.delete("intent");
+      openAppTab(this.options.systemOrigin, { app: "preview", path: `/${page.search}`, ...options.newWindow ? { mode: "new" } : {} });
+      return true;
+    }
     window.open(systemOpenUrl(this.options.systemOrigin, { request, target, hints, from: this.options.appId }), "_blank", "noopener");
     return true;
   }

@@ -250,15 +250,86 @@ describe('app.open', () => {
     host.dispose()
   })
 
-  it('opens the Zone\'s system entry from a standalone tab', async () => {
-    const view = new NativeView()
-    delete view.window.BuckyApi
-    setWindow(view.window)
-    const client = new AppFrameClient({ shellOrigin: 'https://zone.example', systemOrigin: 'https://zone.example' })
-    expect(await client.openApp({ app: 'files', path: '/a?b#c', window: 'w 1' })).toEqual({ ok: true })
-    expect(view.opened).toEqual(['https://zone.example/?open-app=files&path=%2Fa%3Fb%23c&window=w%201'])
-    expect(await client.openApp({ app: 'files', zone: 'did:bns:bob' })).toEqual({ ok: false, code: 'unsupported' })
-    expect(await new AppFrameClient({ shellOrigin: 'https://zone.example' }).openApp({ app: 'files' })).toEqual({ ok: false, code: 'unsupported' })
+  describe('from a standalone tab', () => {
+    /** A tab the page opened; once it shows a page of the Zone root it is another origin's, whose address cannot be read. */
+    class Tab {
+      address = 'about:blank'
+      focused = 0
+      readonly location = ((tab: Tab) => ({
+        get href(): string { if (tab.address !== 'about:blank') throw new Error('cross-origin'); return tab.address },
+        set href(value: string) { tab.address = value },
+      }))(this)
+      focus() { this.focused += 1 }
+    }
+    function standalone() {
+      const tabs = new Map<string, Tab>(), opened: string[][] = [], here: string[] = []
+      const page = { gesture: true, blocked: false }
+      const view = new NativeView()
+      delete view.window.BuckyApi
+      Object.assign(view.window, {
+        navigator: { userActivation: { get isActive() { return page.gesture } } },
+        open: (url: string, name: string, features = '') => {
+          opened.push([url, name, features])
+          if (name === '_blank' || page.blocked) return null
+          const tab = tabs.get(name) ?? new Tab()
+          tabs.set(name, tab)
+          return tab
+        },
+      })
+      Object.assign(view.window.location as object, { assign: (url: string) => here.push(url) })
+      setWindow(view.window)
+      const client = new AppFrameClient({ shellOrigin: 'https://zone.example', systemOrigin: 'https://zone.example' })
+      return { client, tabs, opened, here, page }
+    }
+
+    it('opens an App\'s own page in the tab of its window', async () => {
+      const { client, tabs, opened } = standalone()
+      expect(await client.openApp({ app: 'messagehub', path: '/?entityId=did%3Abns%3Ajarvis' })).toEqual({ ok: true })
+      const messagehub = tabs.get('zone.example|messagehub|')!
+      expect(messagehub).toMatchObject({ address: 'https://zone.example/app/messagehub?entityId=did%3Abns%3Ajarvis', focused: 1 })
+      await client.openApp({ app: 'files', path: '/a?b#c', window: 'w 1' })
+      expect(tabs.get('zone.example|files|w%201')?.address).toBe('https://zone.example/app/files/a?b#c')
+      expect(opened.every(([url, name]) => url === '' && name !== '_blank')).toBe(true)
+      expect(await client.openApp({ app: 'files', zone: 'did:bns:bob' })).toEqual({ ok: false, code: 'unsupported' })
+      expect(await new AppFrameClient({ shellOrigin: 'https://zone.example' }).openApp({ app: 'files' })).toEqual({ ok: false, code: 'unsupported' })
+    })
+
+    it('reuses the tab of the same App, which goes to another page only when one is named', async () => {
+      const { client, tabs } = standalone()
+      await client.openApp({ app: 'messagehub', path: '/?entityId=a' })
+      const messagehub = tabs.get('zone.example|messagehub|')!
+      messagehub.address = 'https://zone.example/messagehub?entityId=a'
+      await client.openApp({ app: 'messagehub' })
+      expect(messagehub).toMatchObject({ address: 'https://zone.example/messagehub?entityId=a', focused: 2 })
+      await client.openApp({ app: 'messagehub', path: '/' })
+      expect(messagehub).toMatchObject({ address: 'https://zone.example/app/messagehub', focused: 3 })
+      expect(tabs.size).toBe(1)
+    })
+
+    it('opens a new tab for mode new, and this tab without a gesture or a tab', async () => {
+      const { client, tabs, opened, here, page } = standalone()
+      await client.openApp({ app: 'messagehub', path: '/?entityId=a' })
+      await client.openApp({ app: 'messagehub', path: '/?entityId=b', mode: 'new' })
+      expect(opened[opened.length - 1]).toEqual(['https://zone.example/app/messagehub?entityId=b', '_blank', 'noopener'])
+      expect(tabs.size).toBe(1)
+      page.gesture = false
+      await client.openApp({ app: 'messagehub', path: '/?entityId=c' })
+      page.gesture = true
+      page.blocked = true
+      await client.openApp({ app: 'files' })
+      expect(here).toEqual(['https://zone.example/app/messagehub?entityId=c', 'https://zone.example/app/files'])
+      expect(opened).toHaveLength(3)
+    })
+
+    it('opens Preview\'s own page for a preview, and the system entry for the rest', () => {
+      const { client, tabs, opened } = standalone()
+      expect(client.openContent({ source }, 'preview', { hints: { name: 'a.txt' } })).toBe(true)
+      expect(tabs.get('zone.example|preview|')?.address).toBe('https://zone.example/app/preview?open=cyfs%3A%2F%2F%2Fhome%2Fa.txt')
+      client.openContent({ source }, 'preview', { newWindow: true })
+      expect(opened[opened.length - 1]).toEqual(['https://zone.example/app/preview?open=cyfs%3A%2F%2F%2Fhome%2Fa.txt', '_blank', 'noopener'])
+      client.openContent({ source }, 'chooser')
+      expect(opened[opened.length - 1]).toEqual(['https://zone.example/?open=cyfs%3A%2F%2F%2Fhome%2Fa.txt&intent=chooser', '_blank', 'noopener'])
+    })
   })
 })
 
