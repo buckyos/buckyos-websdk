@@ -218,8 +218,8 @@ describe('aiws extension controls (shared drivers)', () => {
     expect(check({ ...v4, events: { pick: { from: { projection: 'photos', role: 'pick' }, on: { kind: 'forward' } } } }, 4)).toEqual(['events.pick.on: a handler (write, wish, open, notify) or 1…4 of them'])
   })
 
-  const HELLO = process.env.AIWS_HELLO_CONTROLS ?? '/home/lzc/project/buckyos/doc/workspace/hello-controls'
-  ;(existsSync(HELLO) ? it : it.skip)('the hello-controls examples check clean (buckyos doc/workspace/hello-controls)', () => {
+  const HELLO = process.env.AIWS_HELLO_CONTROLS ?? '/home/lzc/project/buckyos/src/frame/aiworkspace/examples/hello-controls'
+  ;(existsSync(HELLO) ? it : it.skip)('the hello-controls examples check clean (buckyos src/frame/aiworkspace/examples/hello-controls)', () => {
     const read = (dir: string): Record<string, string> => {
       const out: Record<string, string> = {}
       const walk = (at: string, prefix: string) => {
@@ -248,8 +248,8 @@ describe('aiws extension controls (shared drivers)', () => {
 
   // the 控件机制 examples (TV screen, time-limited, photo vote, listen together): a manifest-4 bundle whose digests,
   // components and compositions check clean as a whole
-  const EXAMPLES = process.env.AIWS_CONTROL_EXAMPLES ?? join(process.cwd(), '../buckyos/doc/workspace/control-examples')
-  ;(existsSync(EXAMPLES) ? it : it.skip)('the control examples are a clean bundle (buckyos doc/workspace/control-examples)', async () => {
+  const EXAMPLES = process.env.AIWS_CONTROL_EXAMPLES ?? join(process.cwd(), '../buckyos/src/frame/aiworkspace/examples/control-examples')
+  ;(existsSync(EXAMPLES) ? it : it.skip)('the control examples are a clean bundle (buckyos src/frame/aiworkspace/examples/control-examples)', async () => {
     const files = new Map<string, Uint8Array>()
     const walk = (at: string, prefix: string) => {
       for (const name of readdirSync(at)) {

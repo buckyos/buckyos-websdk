@@ -19,7 +19,7 @@ npx buckyos log tail --app example.alice.bns.did
 
 本地 `pikg build/pack/info` 不要求运行 BuckyOS；安装步骤需要已配置并接受当前身份的 Zone。
 完整打包说明见 [PIKG 模块](doc/modules/pikg.md)，首装与升级见 [App 模块](doc/modules/app.md)，
-跨仓库资料见 [PIKG 文档总览](https://github.com/buckyos/buckyos/blob/main/doc/pikg/README.md)。
+跨仓库资料见 [PIKG 文档总览](https://github.com/buckyos/buckyos/blob/main/design/pikg/README.md)。
 
 当命令需要读取项目目录和 Tool 包目录之外的源码时，通过可重复的全局参数显式授权：
 

@@ -1,6 +1,6 @@
 # App 模块需求
 
-> 当前权威：App CLI 的来源、首次计划、本地/Catalog 升级与自己的上架、下架。PIKG 输入 schema 见 [PIKG CLI](pikg.md)，包内格式见 [格式规范](https://github.com/buckyos/buckyos/blob/main/doc/pikg/format.md)，每种类型的落地、版本与卸载规则见 [类型登记表](https://github.com/buckyos/buckyos/blob/main/doc/pikg/types.md)。
+> 当前权威：App CLI 的来源、首次计划、本地/Catalog 升级与自己的上架、下架。PIKG 输入 schema 见 [PIKG CLI](pikg.md)，包内格式见 [格式规范](https://github.com/buckyos/buckyos/blob/main/design/pikg/format.md)，每种类型的落地、版本与卸载规则见 [类型登记表](https://github.com/buckyos/buckyos/blob/main/design/pikg/types.md)。
 
 > 状态：Frozen（beta 2.2 服务契约已落地）
 > 对应 module：`app`
@@ -184,7 +184,7 @@ warning 与本次检查时间属于 `InstallInspection.status/resolution_status`
 已有安装配置，同时绑定新的 AppDoc 和包；用户无需生成或编辑新的计划文件。
 
 版本判定必须同时固定权威 AppDoc identity 和 Installer 认定的版本（规则见
-[类型登记表](https://github.com/buckyos/buckyos/blob/main/doc/pikg/types.md) §4 规则 4）。相同版本、相同
+[类型登记表](https://github.com/buckyos/buckyos/blob/main/design/pikg/types.md) §4 规则 4）。相同版本、相同
 AppDoc Object ID 视为已满足；只重新封装 ZIP 或签名不改 Object ID，不会重装。不同 App DID 的计划或 PIKG
 不得用于覆盖已安装目标。
 

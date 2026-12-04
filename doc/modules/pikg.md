@@ -2,7 +2,7 @@
 
 > 当前权威：`pikg` CLI、`dapp_meta` 和受管理的 `dapp_dist`。本文描述现有实现；未来设计和旧验收清单不作为使用步骤。
 
-PIKG 二进制容器、对象图与信任边界只在 [PIKG 格式规范](https://github.com/buckyos/buckyos/blob/main/doc/pikg/format.md) 维护；普通 App 安装与升级只在 [App 模块](app.md) 维护；SDK/Tool 分发见 [distribution](../distribution.md)。其他资料与历史归档见 [PIKG 文档总览](https://github.com/buckyos/buckyos/blob/main/doc/pikg/README.md)。
+PIKG 二进制容器、对象图与信任边界只在 [PIKG 格式规范](https://github.com/buckyos/buckyos/blob/main/design/pikg/format.md) 维护；普通 App 安装与升级只在 [App 模块](app.md) 维护；SDK/Tool 分发见 [distribution](../distribution.md)。其他资料与历史归档见 [PIKG 文档总览](https://github.com/buckyos/buckyos/blob/main/design/pikg/README.md)。
 
 ## 1. 本地打包流程
 
@@ -55,7 +55,7 @@ npx buckyos pikg info ./dapp_dist/demo-0.1.0.pikg
 | `ext-tools` | `ext_tools` | `ext_tools_<os>_<arch>`，初始是本机平台 | 扩展包工程目录（`ext-manifest.json` + `payload/<platform>/{bin,smoke,store/<id>}`）；没有 `ext-manifest.json` 时写一个能打包的骨架 |
 | `model` | `model` | `model`（`selector: {}`、`format: "dir"`） | 下载服务上权重所在的前缀（`http(s)://…`），写成 `source: {"type": "ndn", "base_url": …}`；`pikg.json` 里多一段待填的 `model`，见 §10 |
 
-扩展工具包的格式见 [PIKG 格式 §5.1](https://github.com/buckyos/buckyos/blob/main/doc/pikg/format.md)，包括在线项（清单的 `online` 与 `provides[].needs`：包只声明、节点装好以后从上游下载的东西；`ext_tools_manifest` 按同一套规则检查它，`url` 必须是 https）。在线项下载失败后的重试是 `buckyos ext-tools download <包> <在线项> [--node <节点>]`，状态在 `buckyos ext-tools status` 里每个包的 `nodes.<节点>.online` 下。`--name` 就是清单的 `id`。加平台：放好 `payload/<platform>/`，把平台写进 `ext-manifest.json` 的 `platforms`，在 `pikg.json` 加对应子包；工程根的 `ext-manifest.json` 是唯一来源，每个 payload 根上放一份相同的副本。
+扩展工具包的格式见 [PIKG 格式 §5.1](https://github.com/buckyos/buckyos/blob/main/design/pikg/format.md)，包括在线项（清单的 `online` 与 `provides[].needs`：包只声明、节点装好以后从上游下载的东西；`ext_tools_manifest` 按同一套规则检查它，`url` 必须是 https）。在线项下载失败后的重试是 `buckyos ext-tools download <包> <在线项> [--node <节点>]`，状态在 `buckyos ext-tools status` 里每个包的 `nodes.<节点>.online` 下。`--name` 就是清单的 `id`。加平台：放好 `payload/<platform>/`，把平台写进 `ext-manifest.json` 的 `platforms`，在 `pikg.json` 加对应子包；工程根的 `ext-manifest.json` 是唯一来源，每个 payload 根上放一份相同的副本。
 
 Agent 模板的骨架只有起步需要的几个文件；完整的 `agent.toml` 各节、其他 behavior、三类 skill、`goal_checks/` 和 `goal_jobs/` 照内置模板 [Jarvis](https://github.com/buckyos/buckyos/tree/main/src/apps/jarvis_agent/agent) 写，元数据参考 [Jarvis 的 dapp_meta](https://github.com/buckyos/buckyos/tree/main/src/apps/jarvis_agent/dapp_meta)。模板里的 skill 目录在 build 和 pack 时同样跑 `skill_lint`（§8）。
 
@@ -88,11 +88,11 @@ Agent 模板的骨架只有起步需要的几个文件；完整的 `agent.toml` 
 | `schema_version` | 必填，固定 `1` |
 | `did/name/version/owner/author/show_name/selector_type` | 必填非空字符串，身份/name/version 继续经过专用校验 |
 | `categories` | 必填非空字符串数组；首项生成 AppDoc `app_type` |
-| `permissions` | 缺省 `[]`；条目和授权语义见 [App 包配置](https://github.com/buckyos/buckyos/blob/main/doc/sdk/app-package-config.md) |
+| `permissions` | 缺省 `[]`；条目和授权语义见 [App 包配置](https://github.com/buckyos/buckyos/blob/main/design/sdk/app-package-config.md) |
 | `content_handlers` | 可选；打包时校验，与 App permissions 一起处理 |
 | `presentation` | 可选，原样进入 AppDoc；完整字段和图标示例见下文。 |
 | `window` | 可选，窗口声明，原样进入 AppDoc（不补缺省值）；字段见下文。 |
-| `service_config_tips` | 缺省 `{}`；端点、挂载、数据库等字段见 [App 包配置](https://github.com/buckyos/buckyos/blob/main/doc/sdk/app-package-config.md) |
+| `service_config_tips` | 缺省 `{}`；端点、挂载、数据库等字段见 [App 包配置](https://github.com/buckyos/buckyos/blob/main/design/sdk/app-package-config.md) |
 
 根对象严格拒绝未知字段。不得手工加入 `pkg_list/pkg_id/pkg_objid`、PackageMeta、payload size/digest、Object ID、签名、`deps` 或 `source_url`。这些派生内容由 build 构造。build 不改写两个开发输入文件。
 
@@ -195,7 +195,7 @@ pack 不重新读取 `dapp_meta`、源目录或 Docker tag。它核对快照所�
 | `offline_content_validation=passed` | 容器、对象图与 payload 内容通过 |
 | `publication_validation=not-checked` | 未核对 BNS 当前发布状态 |
 
-签名人是谁（本 Zone 的用户、联系人、可信发布者）由安装的 Zone 判断，包里自称的发布者不算；`info` 只给出验过的签名人。不认识的 ZIP entry 忽略。校验阶段和信任层次详见 [格式规范](https://github.com/buckyos/buckyos/blob/main/doc/pikg/format.md)。
+签名人是谁（本 Zone 的用户、联系人、可信发布者）由安装的 Zone 判断，包里自称的发布者不算；`info` 只给出验过的签名人。不认识的 ZIP entry 忽略。校验阶段和信任层次详见 [格式规范](https://github.com/buckyos/buckyos/blob/main/design/pikg/format.md)。
 
 ### 6.1 `sign`
 
@@ -256,7 +256,7 @@ npx buckyos skill install ./skills --agent <agent_id>          # 目录：作者
 
 `skill install` 的来源是本地 `.pikg`、HTTP(S) URL（下载到本机后同样离线校验）、布局同上的目录，或 `--draft <slug>`（Agent 自己读草稿）。Catalog DID 目前拒绝（`SKILL_SOURCE_UNSUPPORTED`）：Catalog 还不能把 skill PIKG 交给 CLI。PIKG 先由 TypeScript reader 严格验证（不超过 64 MiB），再经 Control Panel 的 `apps.staging.finalize` 放进 Zone，CLI 只把引用 `pikg: { content_obj_id, pikg_digest }` 交给 Agent，Agent 自己读包、再验一遍并定安全等级和风险等级；身份是 AppId，同版本不同内容和更低的版本被拒，更高的版本会移除新版本里没有的 skill。目录在发送前跑一遍 `skill_lint`，skill 目录下的普通文件（每个 `{ content: <base64> }`）交给 Agent，其他文件在 `ignored_files` 中列出；`tools/` 下的文件也会读进包，好让 lint 和 Agent 明确拒绝，而不是悄悄丢掉。流程是 `skills.install_plan`（不落盘）→ 展示计划和风险 → 确认 → `skills.install`（带 `plan_digest`）：安装只是检查和复制，不运行任何东西；计划会列出手册点名但该 runtime 上缺的命令和能带来它们的扩展包，这不阻止安装；`--yes` 接受任何风险等级；交互终端问 `[y/N]`；非交互且没有 `--yes` 以 `CONFIRMATION_REQUIRED` 退出，错误的 `details.plan` 带着计划。`remove`、`draft-discard` 同样在非交互时要 `--yes`。普通 Rust App Installer 不安装此类型。
 
-包样例与 Session 冻结语义见 [skill 样例](https://github.com/buckyos/buckyos/blob/main/test/skills_pikg_sample/README.md) 和 [OpenDAN 开发指南](https://github.com/buckyos/buckyos/blob/main/doc/sdk/OpenDAN_Agent_Dev_Guide.md)。
+包样例与 Session 冻结语义见 [skill 样例](https://github.com/buckyos/buckyos/blob/main/test/skills_pikg_sample/README.md) 和 [OpenDAN 开发指南](https://github.com/buckyos/buckyos/blob/main/design/sdk/OpenDAN_Agent_Dev_Guide.md)。
 
 ## 9. 实现、失败与验证
 
@@ -273,7 +273,7 @@ const quick = await pikg.inspectPikgBlob(file, { contents: false })  // 只验�
 
 所有命令使用统一 JSON envelope；参数/schema 错误为 usage error，容器/对象图错误为 `INVALID_PACKAGE`，不安全清理为 `UNSAFE_CLEAN_TARGET`，失败不会生成伪 Task ID。诊断写 stderr，错误码和退出码以 [errors.ts](../../cli/core/errors.ts) 为准。
 
-本页不重复 App 安装命令。普通 App 首装、本地新包升级、Catalog 升级、回到上一个版本及 `app publish` 上架见 [App 模块](app.md)；完整应用教程见 [快速入门](https://github.com/buckyos/buckyos/blob/main/doc/sdk/app-dev-quickstart.md)。
+本页不重复 App 安装命令。普通 App 首装、本地新包升级、Catalog 升级、回到上一个版本及 `app publish` 上架见 [App 模块](app.md)；完整应用教程见 [快速入门](https://github.com/buckyos/buckyos/blob/main/design/sdk/app-dev-quickstart.md)。
 
 ## 10. 模型 App（`model`）
 

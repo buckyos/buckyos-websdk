@@ -759,7 +759,7 @@ Apply 还必须验证 operation 未过期、revision 和目标当前状态，避
 
 ### Phase 0.5：本地 PIKG 闭环
 
-本阶段的现行结果与边界统一见 [PIKG CLI](modules/pikg.md) 和 [格式规范](https://github.com/buckyos/buckyos/blob/main/doc/pikg/format.md)。TypeScript/Rust 为独立实现；历史阶段名不作为待实施清单。
+本阶段的现行结果与边界统一见 [PIKG CLI](modules/pikg.md) 和 [格式规范](https://github.com/buckyos/buckyos/blob/main/design/pikg/format.md)。TypeScript/Rust 为独立实现；历史阶段名不作为待实施清单。
 
 ### Phase 1：认证和最小在线闭环
 
