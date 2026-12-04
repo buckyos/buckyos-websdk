@@ -1,0 +1,5261 @@
+{
+  "invalid": [
+    {
+      "name": "product_missing_name",
+      "obj_type": "cyprod",
+      "object": {
+        "site": "shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket"
+      },
+      "problem": "missing field `name`"
+    },
+    {
+      "name": "product_empty_images",
+      "obj_type": "cyprod",
+      "object": {
+        "images": [],
+        "name": "Trail Jacket",
+        "site": "shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket"
+      },
+      "problem": "cyprod JSON is not in canonical form"
+    },
+    {
+      "name": "product_null_brand",
+      "obj_type": "cyprod",
+      "object": {
+        "brand": null,
+        "name": "Trail Jacket",
+        "site": "shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket"
+      },
+      "problem": "cyprod JSON is not in canonical form"
+    },
+    {
+      "name": "product_float_price",
+      "obj_type": "cyprod",
+      "object": {
+        "brand": "Northpeak",
+        "category": "Outdoor > Jackets",
+        "gtin": "00812345678901",
+        "images": [
+          "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+          "cyfile:2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        "lang": "en",
+        "mpn": "NP-TJ-26",
+        "name": "Trail Jacket",
+        "offer": {
+          "availability": "in_stock",
+          "condition": "new",
+          "list_price": {
+            "amount": 15900,
+            "currency": "USD"
+          },
+          "price": {
+            "amount": 129.5,
+            "currency": "USD"
+          },
+          "seller": "Northpeak Outfitters",
+          "shipping": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        },
+        "rating_permille": 920,
+        "site": "shop.example.com",
+        "site_id": "48213-BLK-M",
+        "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+        "variant": {
+          "Color": "Black",
+          "Size": "M"
+        }
+      },
+      "problem": "floating point numbers are not allowed"
+    },
+    {
+      "name": "product_gtin_check_digit",
+      "obj_type": "cyprod",
+      "object": {
+        "brand": "Northpeak",
+        "category": "Outdoor > Jackets",
+        "gtin": "00812345678905",
+        "images": [
+          "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+          "cyfile:2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        "lang": "en",
+        "mpn": "NP-TJ-26",
+        "name": "Trail Jacket",
+        "offer": {
+          "availability": "in_stock",
+          "condition": "new",
+          "list_price": {
+            "amount": 15900,
+            "currency": "USD"
+          },
+          "price": {
+            "amount": 12900,
+            "currency": "USD"
+          },
+          "seller": "Northpeak Outfitters",
+          "shipping": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        },
+        "rating_permille": 920,
+        "site": "shop.example.com",
+        "site_id": "48213-BLK-M",
+        "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+        "variant": {
+          "Color": "Black",
+          "Size": "M"
+        }
+      },
+      "problem": "gtin must be 14 digits with a valid check digit"
+    },
+    {
+      "name": "product_gtin_13",
+      "obj_type": "cyprod",
+      "object": {
+        "brand": "Northpeak",
+        "category": "Outdoor > Jackets",
+        "gtin": "0812345678901",
+        "images": [
+          "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+          "cyfile:2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        "lang": "en",
+        "mpn": "NP-TJ-26",
+        "name": "Trail Jacket",
+        "offer": {
+          "availability": "in_stock",
+          "condition": "new",
+          "list_price": {
+            "amount": 15900,
+            "currency": "USD"
+          },
+          "price": {
+            "amount": 12900,
+            "currency": "USD"
+          },
+          "seller": "Northpeak Outfitters",
+          "shipping": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        },
+        "rating_permille": 920,
+        "site": "shop.example.com",
+        "site_id": "48213-BLK-M",
+        "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+        "variant": {
+          "Color": "Black",
+          "Size": "M"
+        }
+      },
+      "problem": "gtin must be 14 digits with a valid check digit"
+    },
+    {
+      "name": "product_site_www",
+      "obj_type": "cyprod",
+      "object": {
+        "name": "Trail Jacket",
+        "site": "www.shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket"
+      },
+      "problem": "site must be a lowercase host name without www."
+    },
+    {
+      "name": "product_site_upper",
+      "obj_type": "cyprod",
+      "object": {
+        "name": "Trail Jacket",
+        "site": "Shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket"
+      },
+      "problem": "site must be a lowercase host name without www."
+    },
+    {
+      "name": "product_name_301",
+      "obj_type": "cyprod",
+      "object": {
+        "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "site": "shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket"
+      },
+      "problem": "name exceeds 300 characters"
+    },
+    {
+      "name": "product_name_padded",
+      "obj_type": "cyprod",
+      "object": {
+        "name": " Trail Jacket",
+        "site": "shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket"
+      },
+      "problem": "name has surrounding whitespace"
+    },
+    {
+      "name": "product_name_newline",
+      "obj_type": "cyprod",
+      "object": {
+        "name": "Trail\nJacket",
+        "site": "shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket"
+      },
+      "problem": "name has control characters"
+    },
+    {
+      "name": "product_empty_name",
+      "obj_type": "cyprod",
+      "object": {
+        "name": "",
+        "site": "shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket"
+      },
+      "problem": "name is empty"
+    },
+    {
+      "name": "product_currency_lower",
+      "obj_type": "cyprod",
+      "object": {
+        "brand": "Northpeak",
+        "category": "Outdoor > Jackets",
+        "gtin": "00812345678901",
+        "images": [
+          "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+          "cyfile:2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        "lang": "en",
+        "mpn": "NP-TJ-26",
+        "name": "Trail Jacket",
+        "offer": {
+          "availability": "in_stock",
+          "condition": "new",
+          "list_price": {
+            "amount": 15900,
+            "currency": "USD"
+          },
+          "price": {
+            "amount": 12900,
+            "currency": "usd"
+          },
+          "seller": "Northpeak Outfitters",
+          "shipping": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        },
+        "rating_permille": 920,
+        "site": "shop.example.com",
+        "site_id": "48213-BLK-M",
+        "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+        "variant": {
+          "Color": "Black",
+          "Size": "M"
+        }
+      },
+      "problem": "offer.price.currency must be an ISO 4217 code"
+    },
+    {
+      "name": "product_two_currencies",
+      "obj_type": "cyprod",
+      "object": {
+        "brand": "Northpeak",
+        "category": "Outdoor > Jackets",
+        "gtin": "00812345678901",
+        "images": [
+          "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+          "cyfile:2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        "lang": "en",
+        "mpn": "NP-TJ-26",
+        "name": "Trail Jacket",
+        "offer": {
+          "availability": "in_stock",
+          "condition": "new",
+          "list_price": {
+            "amount": 15900,
+            "currency": "EUR"
+          },
+          "price": {
+            "amount": 12900,
+            "currency": "USD"
+          },
+          "seller": "Northpeak Outfitters",
+          "shipping": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        },
+        "rating_permille": 920,
+        "site": "shop.example.com",
+        "site_id": "48213-BLK-M",
+        "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+        "variant": {
+          "Color": "Black",
+          "Size": "M"
+        }
+      },
+      "problem": "offer uses more than one currency"
+    },
+    {
+      "name": "product_price_and_range",
+      "obj_type": "cyprod",
+      "object": {
+        "brand": "Northpeak",
+        "category": "Outdoor > Jackets",
+        "gtin": "00812345678901",
+        "images": [
+          "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+          "cyfile:2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        "lang": "en",
+        "mpn": "NP-TJ-26",
+        "name": "Trail Jacket",
+        "offer": {
+          "availability": "in_stock",
+          "condition": "new",
+          "list_price": {
+            "amount": 15900,
+            "currency": "USD"
+          },
+          "low_price": {
+            "amount": 1,
+            "currency": "USD"
+          },
+          "price": {
+            "amount": 12900,
+            "currency": "USD"
+          },
+          "seller": "Northpeak Outfitters",
+          "shipping": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        },
+        "rating_permille": 920,
+        "site": "shop.example.com",
+        "site_id": "48213-BLK-M",
+        "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+        "variant": {
+          "Color": "Black",
+          "Size": "M"
+        }
+      },
+      "problem": "offer.price cannot be combined with low_price/high_price"
+    },
+    {
+      "name": "product_empty_offer",
+      "obj_type": "cyprod",
+      "object": {
+        "name": "Trail Jacket",
+        "offer": {},
+        "site": "shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket"
+      },
+      "problem": "offer is empty"
+    },
+    {
+      "name": "product_availability_unknown",
+      "obj_type": "cyprod",
+      "object": {
+        "brand": "Northpeak",
+        "category": "Outdoor > Jackets",
+        "gtin": "00812345678901",
+        "images": [
+          "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+          "cyfile:2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        "lang": "en",
+        "mpn": "NP-TJ-26",
+        "name": "Trail Jacket",
+        "offer": {
+          "availability": "InStock",
+          "condition": "new",
+          "list_price": {
+            "amount": 15900,
+            "currency": "USD"
+          },
+          "price": {
+            "amount": 12900,
+            "currency": "USD"
+          },
+          "seller": "Northpeak Outfitters",
+          "shipping": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        },
+        "rating_permille": 920,
+        "site": "shop.example.com",
+        "site_id": "48213-BLK-M",
+        "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+        "variant": {
+          "Color": "Black",
+          "Size": "M"
+        }
+      },
+      "problem": "offer.availability must be one of in_stock, out_of_stock, preorder, backorder, limited, discontinued"
+    },
+    {
+      "name": "product_rating_1001",
+      "obj_type": "cyprod",
+      "object": {
+        "brand": "Northpeak",
+        "category": "Outdoor > Jackets",
+        "gtin": "00812345678901",
+        "images": [
+          "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+          "cyfile:2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        "lang": "en",
+        "mpn": "NP-TJ-26",
+        "name": "Trail Jacket",
+        "offer": {
+          "availability": "in_stock",
+          "condition": "new",
+          "list_price": {
+            "amount": 15900,
+            "currency": "USD"
+          },
+          "price": {
+            "amount": 12900,
+            "currency": "USD"
+          },
+          "seller": "Northpeak Outfitters",
+          "shipping": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        },
+        "rating_permille": 1001,
+        "site": "shop.example.com",
+        "site_id": "48213-BLK-M",
+        "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+        "variant": {
+          "Color": "Black",
+          "Size": "M"
+        }
+      },
+      "problem": "rating_permille must be 0–1000"
+    },
+    {
+      "name": "product_image_url",
+      "obj_type": "cyprod",
+      "object": {
+        "brand": "Northpeak",
+        "category": "Outdoor > Jackets",
+        "gtin": "00812345678901",
+        "images": [
+          "https://cdn.example.com/a.jpg",
+          "cyfile:2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        "lang": "en",
+        "mpn": "NP-TJ-26",
+        "name": "Trail Jacket",
+        "offer": {
+          "availability": "in_stock",
+          "condition": "new",
+          "list_price": {
+            "amount": 15900,
+            "currency": "USD"
+          },
+          "price": {
+            "amount": 12900,
+            "currency": "USD"
+          },
+          "seller": "Northpeak Outfitters",
+          "shipping": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        },
+        "rating_permille": 920,
+        "site": "shop.example.com",
+        "site_id": "48213-BLK-M",
+        "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+        "variant": {
+          "Color": "Black",
+          "Size": "M"
+        }
+      },
+      "problem": "images[0] must be a cyfile ObjId"
+    },
+    {
+      "name": "product_image_dir",
+      "obj_type": "cyprod",
+      "object": {
+        "brand": "Northpeak",
+        "category": "Outdoor > Jackets",
+        "gtin": "00812345678901",
+        "images": [
+          "cydir:2121212121212121212121212121212121212121212121212121212121212121",
+          "cyfile:2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        "lang": "en",
+        "mpn": "NP-TJ-26",
+        "name": "Trail Jacket",
+        "offer": {
+          "availability": "in_stock",
+          "condition": "new",
+          "list_price": {
+            "amount": 15900,
+            "currency": "USD"
+          },
+          "price": {
+            "amount": 12900,
+            "currency": "USD"
+          },
+          "seller": "Northpeak Outfitters",
+          "shipping": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        },
+        "rating_permille": 920,
+        "site": "shop.example.com",
+        "site_id": "48213-BLK-M",
+        "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+        "variant": {
+          "Color": "Black",
+          "Size": "M"
+        }
+      },
+      "problem": "images[0] must be a cyfile ObjId"
+    },
+    {
+      "name": "product_url_ftp",
+      "obj_type": "cyprod",
+      "object": {
+        "name": "Trail Jacket",
+        "site": "shop.example.com",
+        "url": "ftp://shop.example.com/a"
+      },
+      "problem": "url must be an http(s) URL"
+    },
+    {
+      "name": "product_meta_float",
+      "obj_type": "cyprod",
+      "object": {
+        "name": "Trail Jacket",
+        "site": "shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket",
+        "x_score": 4.5
+      },
+      "problem": "floating point numbers are not allowed"
+    },
+    {
+      "name": "product_variant_9",
+      "obj_type": "cyprod",
+      "object": {
+        "name": "Trail Jacket",
+        "site": "shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket",
+        "variant": {
+          "k0": "v",
+          "k1": "v",
+          "k2": "v",
+          "k3": "v",
+          "k4": "v",
+          "k5": "v",
+          "k6": "v",
+          "k7": "v",
+          "k8": "v"
+        }
+      },
+      "problem": "variant has more than 8 entries"
+    },
+    {
+      "name": "product_lang_bad",
+      "obj_type": "cyprod",
+      "object": {
+        "lang": "english!",
+        "name": "Trail Jacket",
+        "site": "shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket"
+      },
+      "problem": "lang must be a BCP 47 language tag"
+    },
+    {
+      "name": "product_unknown_nested",
+      "obj_type": "cyprod",
+      "object": {
+        "brand": "Northpeak",
+        "category": "Outdoor > Jackets",
+        "gtin": "00812345678901",
+        "images": [
+          "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+          "cyfile:2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        "lang": "en",
+        "mpn": "NP-TJ-26",
+        "name": "Trail Jacket",
+        "offer": {
+          "availability": "in_stock",
+          "condition": "new",
+          "list_price": {
+            "amount": 15900,
+            "currency": "USD"
+          },
+          "price": {
+            "amount": 12900,
+            "currency": "USD"
+          },
+          "seller": "Northpeak Outfitters",
+          "shipping": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "x_coupon": "SAVE5"
+        },
+        "rating_permille": 920,
+        "site": "shop.example.com",
+        "site_id": "48213-BLK-M",
+        "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+        "variant": {
+          "Color": "Black",
+          "Size": "M"
+        }
+      },
+      "problem": "cyprod JSON is not in canonical form"
+    },
+    {
+      "name": "order_missing_items",
+      "obj_type": "cyorder",
+      "object": {
+        "order_id": "112-3456789-0123456",
+        "placed_on": "2026-12-06",
+        "site": "shop.example.com",
+        "status": "placed"
+      },
+      "problem": "missing field `items`"
+    },
+    {
+      "name": "order_no_items",
+      "obj_type": "cyorder",
+      "object": {
+        "items": [],
+        "order_id": "112-3456789-0123456",
+        "placed_on": "2026-12-06",
+        "site": "shop.example.com",
+        "status": "placed"
+      },
+      "problem": "items has no entries"
+    },
+    {
+      "name": "order_missing_order_id",
+      "obj_type": "cyorder",
+      "object": {
+        "items": [
+          {
+            "name": "Trail Jacket",
+            "quantity": 1
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "site": "shop.example.com",
+        "status": "placed"
+      },
+      "problem": "missing field `order_id`"
+    },
+    {
+      "name": "order_status_unknown",
+      "obj_type": "cyorder",
+      "object": {
+        "items": [
+          {
+            "name": "Trail Jacket",
+            "quantity": 1
+          }
+        ],
+        "order_id": "112-3456789-0123456",
+        "placed_on": "2026-12-06",
+        "site": "shop.example.com",
+        "status": "in_transit"
+      },
+      "problem": "status must be one of placed, processing, shipped, delivered, cancelled, returned, refunded"
+    },
+    {
+      "name": "order_placed_on_time",
+      "obj_type": "cyorder",
+      "object": {
+        "items": [
+          {
+            "name": "Trail Jacket",
+            "quantity": 1
+          }
+        ],
+        "order_id": "112-3456789-0123456",
+        "placed_on": "2026-12-06T10:00:00Z",
+        "site": "shop.example.com",
+        "status": "placed"
+      },
+      "problem": "placed_on must be a date YYYY-MM-DD"
+    },
+    {
+      "name": "order_placed_on_feb_30",
+      "obj_type": "cyorder",
+      "object": {
+        "items": [
+          {
+            "name": "Trail Jacket",
+            "quantity": 1
+          }
+        ],
+        "order_id": "112-3456789-0123456",
+        "placed_on": "2026-02-30",
+        "site": "shop.example.com",
+        "status": "placed"
+      },
+      "problem": "placed_on must be a date YYYY-MM-DD"
+    },
+    {
+      "name": "order_last4_5",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "owner@example.com",
+          "name": "Owner Example"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "invoice",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "cyfile:3131313131313131313131313131313131313131313131313131313131313131"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "42424",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "name": "Northpeak Outfitters",
+          "url": "https://shop.example.com/sellers/np"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1-510-555-0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US",
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {
+            "carrier": "UPS",
+            "expected_on": "2026-12-10",
+            "items": [
+              0
+            ],
+            "shipped_on": "2026-12-07",
+            "status": "shipped",
+            "tracking": "1Z999AA10123456784",
+            "tracking_url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+          }
+        ],
+        "site": "shop.example.com",
+        "status": "shipped",
+        "total": {
+          "amount": 16520,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "problem": "payments[0].last4 must be 4 digits"
+    },
+    {
+      "name": "order_last4_letters",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "owner@example.com",
+          "name": "Owner Example"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "invoice",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "cyfile:3131313131313131313131313131313131313131313131313131313131313131"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "42x2",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "name": "Northpeak Outfitters",
+          "url": "https://shop.example.com/sellers/np"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1-510-555-0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US",
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {
+            "carrier": "UPS",
+            "expected_on": "2026-12-10",
+            "items": [
+              0
+            ],
+            "shipped_on": "2026-12-07",
+            "status": "shipped",
+            "tracking": "1Z999AA10123456784",
+            "tracking_url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+          }
+        ],
+        "site": "shop.example.com",
+        "status": "shipped",
+        "total": {
+          "amount": 16520,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "problem": "payments[0].last4 must be 4 digits"
+    },
+    {
+      "name": "order_quantity_0",
+      "obj_type": "cyorder",
+      "object": {
+        "items": [
+          {
+            "name": "Trail Jacket",
+            "quantity": 0
+          }
+        ],
+        "order_id": "112-3456789-0123456",
+        "placed_on": "2026-12-06",
+        "site": "shop.example.com",
+        "status": "placed"
+      },
+      "problem": "items[0].quantity must be 1–1000000"
+    },
+    {
+      "name": "order_float_total",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "owner@example.com",
+          "name": "Owner Example"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "invoice",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "cyfile:3131313131313131313131313131313131313131313131313131313131313131"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "4242",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "name": "Northpeak Outfitters",
+          "url": "https://shop.example.com/sellers/np"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1-510-555-0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US",
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {
+            "carrier": "UPS",
+            "expected_on": "2026-12-10",
+            "items": [
+              0
+            ],
+            "shipped_on": "2026-12-07",
+            "status": "shipped",
+            "tracking": "1Z999AA10123456784",
+            "tracking_url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+          }
+        ],
+        "site": "shop.example.com",
+        "status": "shipped",
+        "total": {
+          "amount": 165.2,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "problem": "floating point numbers are not allowed"
+    },
+    {
+      "name": "order_shipment_index",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "owner@example.com",
+          "name": "Owner Example"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "invoice",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "cyfile:3131313131313131313131313131313131313131313131313131313131313131"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "4242",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "name": "Northpeak Outfitters",
+          "url": "https://shop.example.com/sellers/np"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1-510-555-0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US",
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {
+            "carrier": "UPS",
+            "expected_on": "2026-12-10",
+            "items": [
+              2
+            ],
+            "shipped_on": "2026-12-07",
+            "status": "shipped",
+            "tracking": "1Z999AA10123456784",
+            "tracking_url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+          }
+        ],
+        "site": "shop.example.com",
+        "status": "shipped",
+        "total": {
+          "amount": 16520,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "problem": "shipments[0].items must list distinct indexes into items"
+    },
+    {
+      "name": "order_empty_shipment",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "owner@example.com",
+          "name": "Owner Example"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "invoice",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "cyfile:3131313131313131313131313131313131313131313131313131313131313131"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "4242",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "name": "Northpeak Outfitters",
+          "url": "https://shop.example.com/sellers/np"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1-510-555-0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US",
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {}
+        ],
+        "site": "shop.example.com",
+        "status": "shipped",
+        "total": {
+          "amount": 16520,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "problem": "shipments[0] is empty"
+    },
+    {
+      "name": "order_document_kind",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "owner@example.com",
+          "name": "Owner Example"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "bill",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "cyfile:3131313131313131313131313131313131313131313131313131313131313131"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "4242",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "name": "Northpeak Outfitters",
+          "url": "https://shop.example.com/sellers/np"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1-510-555-0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US",
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {
+            "carrier": "UPS",
+            "expected_on": "2026-12-10",
+            "items": [
+              0
+            ],
+            "shipped_on": "2026-12-07",
+            "status": "shipped",
+            "tracking": "1Z999AA10123456784",
+            "tracking_url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+          }
+        ],
+        "site": "shop.example.com",
+        "status": "shipped",
+        "total": {
+          "amount": 16520,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "problem": "documents[0].kind must be one of invoice, receipt, credit_note, packing_slip, return_label, other"
+    },
+    {
+      "name": "order_document_url",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "owner@example.com",
+          "name": "Owner Example"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "invoice",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "https://shop.example.com/invoice.pdf"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "4242",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "name": "Northpeak Outfitters",
+          "url": "https://shop.example.com/sellers/np"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1-510-555-0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US",
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {
+            "carrier": "UPS",
+            "expected_on": "2026-12-10",
+            "items": [
+              0
+            ],
+            "shipped_on": "2026-12-07",
+            "status": "shipped",
+            "tracking": "1Z999AA10123456784",
+            "tracking_url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+          }
+        ],
+        "site": "shop.example.com",
+        "status": "shipped",
+        "total": {
+          "amount": 16520,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "problem": "documents[0].object must be a cyfile ObjId"
+    },
+    {
+      "name": "order_ship_to_geo",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "owner@example.com",
+          "name": "Owner Example"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "invoice",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "cyfile:3131313131313131313131313131313131313131313131313131313131313131"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "4242",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "name": "Northpeak Outfitters",
+          "url": "https://shop.example.com/sellers/np"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1-510-555-0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US",
+            "geo": {
+              "lat": 37,
+              "lon": -121
+            },
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {
+            "carrier": "UPS",
+            "expected_on": "2026-12-10",
+            "items": [
+              0
+            ],
+            "shipped_on": "2026-12-07",
+            "status": "shipped",
+            "tracking": "1Z999AA10123456784",
+            "tracking_url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+          }
+        ],
+        "site": "shop.example.com",
+        "status": "shipped",
+        "total": {
+          "amount": 16520,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "problem": "ship_to.place has no geo"
+    },
+    {
+      "name": "order_phone_spaces",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "owner@example.com",
+          "name": "Owner Example"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "invoice",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "cyfile:3131313131313131313131313131313131313131313131313131313131313131"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "4242",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "name": "Northpeak Outfitters",
+          "url": "https://shop.example.com/sellers/np"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1 510 555 0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US",
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {
+            "carrier": "UPS",
+            "expected_on": "2026-12-10",
+            "items": [
+              0
+            ],
+            "shipped_on": "2026-12-07",
+            "status": "shipped",
+            "tracking": "1Z999AA10123456784",
+            "tracking_url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+          }
+        ],
+        "site": "shop.example.com",
+        "status": "shipped",
+        "total": {
+          "amount": 16520,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "problem": "ship_to.phone must not contain whitespace"
+    },
+    {
+      "name": "order_party_without_name",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "owner@example.com",
+          "name": "Owner Example"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "invoice",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "cyfile:3131313131313131313131313131313131313131313131313131313131313131"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "4242",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "role": "seller"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1-510-555-0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US",
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {
+            "carrier": "UPS",
+            "expected_on": "2026-12-10",
+            "items": [
+              0
+            ],
+            "shipped_on": "2026-12-07",
+            "status": "shipped",
+            "tracking": "1Z999AA10123456784",
+            "tracking_url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+          }
+        ],
+        "site": "shop.example.com",
+        "status": "shipped",
+        "total": {
+          "amount": 16520,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "problem": "seller needs a name, email or url"
+    },
+    {
+      "name": "order_email_upper",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "Owner@Example.com",
+          "name": "Owner Example"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "invoice",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "cyfile:3131313131313131313131313131313131313131313131313131313131313131"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "4242",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "name": "Northpeak Outfitters",
+          "url": "https://shop.example.com/sellers/np"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1-510-555-0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US",
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {
+            "carrier": "UPS",
+            "expected_on": "2026-12-10",
+            "items": [
+              0
+            ],
+            "shipped_on": "2026-12-07",
+            "status": "shipped",
+            "tracking": "1Z999AA10123456784",
+            "tracking_url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+          }
+        ],
+        "site": "shop.example.com",
+        "status": "shipped",
+        "total": {
+          "amount": 16520,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "problem": "buyer.email must be a lowercase email address"
+    },
+    {
+      "name": "order_country_lower",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "owner@example.com",
+          "name": "Owner Example"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "invoice",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "cyfile:3131313131313131313131313131313131313131313131313131313131313131"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "4242",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "name": "Northpeak Outfitters",
+          "url": "https://shop.example.com/sellers/np"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1-510-555-0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "us",
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {
+            "carrier": "UPS",
+            "expected_on": "2026-12-10",
+            "items": [
+              0
+            ],
+            "shipped_on": "2026-12-07",
+            "status": "shipped",
+            "tracking": "1Z999AA10123456784",
+            "tracking_url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+          }
+        ],
+        "site": "shop.example.com",
+        "status": "shipped",
+        "total": {
+          "amount": 16520,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "problem": "ship_to.place.country must be an ISO 3166-1 alpha-2 code"
+    },
+    {
+      "name": "order_place_without_address",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "owner@example.com",
+          "name": "Owner Example"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "invoice",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "cyfile:3131313131313131313131313131313131313131313131313131313131313131"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "4242",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "name": "Northpeak Outfitters",
+          "url": "https://shop.example.com/sellers/np"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1-510-555-0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US",
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {
+            "carrier": "UPS",
+            "expected_on": "2026-12-10",
+            "items": [
+              0
+            ],
+            "shipped_on": "2026-12-07",
+            "status": "shipped",
+            "tracking": "1Z999AA10123456784",
+            "tracking_url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+          }
+        ],
+        "site": "shop.example.com",
+        "status": "shipped",
+        "total": {
+          "amount": 16520,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "problem": "bill_to.place needs a name or an address"
+    },
+    {
+      "name": "order_notes_1001",
+      "obj_type": "cyorder",
+      "object": {
+        "items": [
+          {
+            "name": "Trail Jacket",
+            "quantity": 1
+          }
+        ],
+        "notes": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "order_id": "112-3456789-0123456",
+        "placed_on": "2026-12-06",
+        "site": "shop.example.com",
+        "status": "placed"
+      },
+      "problem": "notes exceeds 1000 characters"
+    },
+    {
+      "name": "order_rsvp_outside_event",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "owner@example.com",
+          "name": "Owner Example",
+          "rsvp": "accepted"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "invoice",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "cyfile:3131313131313131313131313131313131313131313131313131313131313131"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "4242",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "name": "Northpeak Outfitters",
+          "url": "https://shop.example.com/sellers/np"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1-510-555-0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US",
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {
+            "carrier": "UPS",
+            "expected_on": "2026-12-10",
+            "items": [
+              0
+            ],
+            "shipped_on": "2026-12-07",
+            "status": "shipped",
+            "tracking": "1Z999AA10123456784",
+            "tracking_url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+          }
+        ],
+        "site": "shop.example.com",
+        "status": "shipped",
+        "total": {
+          "amount": 16520,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "problem": "buyer: rsvp and self are only for attendees"
+    },
+    {
+      "name": "event_start_offset",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00-08:00",
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "problem": "start must be a local time YYYY-MM-DDTHH:MM:SS"
+    },
+    {
+      "name": "event_start_minutes",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30",
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "problem": "start must be a local time YYYY-MM-DDTHH:MM:SS"
+    },
+    {
+      "name": "event_end_before_start",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T17:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00",
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "problem": "end is before start"
+    },
+    {
+      "name": "event_end_date_before_start_date",
+      "obj_type": "cyevent",
+      "object": {
+        "all_day": true,
+        "end_date": "2026-12-23",
+        "recurrence_id": "2026-12-24",
+        "start_date": "2026-12-24",
+        "title": "Office closed",
+        "uid": "holiday-2026-12-24@example.com"
+      },
+      "problem": "end_date is before start_date"
+    },
+    {
+      "name": "event_all_day_with_start",
+      "obj_type": "cyevent",
+      "object": {
+        "all_day": true,
+        "end_date": "2026-12-26",
+        "recurrence_id": "2026-12-24",
+        "start": "2026-12-24T00:00:00",
+        "start_date": "2026-12-24",
+        "title": "Office closed",
+        "uid": "holiday-2026-12-24@example.com"
+      },
+      "problem": "an all-day event has start_date / end_date, not start / end"
+    },
+    {
+      "name": "event_timed_without_start",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "problem": "a timed event needs start"
+    },
+    {
+      "name": "event_timed_with_start_date",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00",
+        "start_date": "2026-12-12",
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "problem": "a timed event has start / end, not start_date / end_date"
+    },
+    {
+      "name": "event_all_day_false_written",
+      "obj_type": "cyevent",
+      "object": {
+        "all_day": false,
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00",
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "problem": "cyevent JSON is not in canonical form"
+    },
+    {
+      "name": "event_recurrence_id_date_on_timed",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "online",
+        "attendees": [
+          {
+            "email": "bob@example.com",
+            "rsvp": "accepted"
+          },
+          {
+            "email": "owner@example.com",
+            "rsvp": "needs_action",
+            "self": true
+          }
+        ],
+        "end": "2026-12-08T11:00:00",
+        "exdate": [
+          "2026-12-22T10:00:00"
+        ],
+        "online_url": "https://meet.google.com/abc-defg-hij",
+        "organizer": {
+          "email": "alice@example.com",
+          "name": "Alice"
+        },
+        "recurrence_id": "2026-12-15",
+        "rrule": "FREQ=WEEKLY;BYDAY=TU",
+        "sequence": 2,
+        "start": "2026-12-08T10:00:00",
+        "status": "confirmed",
+        "title": "Design review",
+        "tz": "America/Los_Angeles",
+        "uid": "7kq3c0example@google.com"
+      },
+      "problem": "recurrence_id must be a local time YYYY-MM-DDTHH:MM:SS"
+    },
+    {
+      "name": "event_tz_offset",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00",
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "GMT -8",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "problem": "tz must be an IANA time zone name"
+    },
+    {
+      "name": "event_status_rescheduled",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00",
+        "status": "rescheduled",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "problem": "status must be one of confirmed, tentative, cancelled, postponed"
+    },
+    {
+      "name": "event_geo_7_decimals",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.5482711,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00",
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "problem": "place.geo must be lat/lon with 6 decimals in range"
+    },
+    {
+      "name": "event_geo_out_of_range",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 91.5,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00",
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "problem": "place.geo must be lat/lon with 6 decimals in range"
+    },
+    {
+      "name": "event_float_outside_geo",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00",
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890",
+        "x_popularity": 0.7
+      },
+      "problem": "floating point numbers are not allowed"
+    },
+    {
+      "name": "event_attendee_without_rsvp",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "online",
+        "attendees": [
+          {
+            "email": "bob@example.com"
+          },
+          {
+            "email": "owner@example.com",
+            "rsvp": "needs_action",
+            "self": true
+          }
+        ],
+        "end": "2026-12-08T11:00:00",
+        "exdate": [
+          "2026-12-22T10:00:00"
+        ],
+        "online_url": "https://meet.google.com/abc-defg-hij",
+        "organizer": {
+          "email": "alice@example.com",
+          "name": "Alice"
+        },
+        "rrule": "FREQ=WEEKLY;BYDAY=TU",
+        "sequence": 2,
+        "start": "2026-12-08T10:00:00",
+        "status": "confirmed",
+        "title": "Design review",
+        "tz": "America/Los_Angeles",
+        "uid": "7kq3c0example@google.com"
+      },
+      "problem": "attendees[0].rsvp is required"
+    },
+    {
+      "name": "event_two_selves",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "online",
+        "attendees": [
+          {
+            "email": "bob@example.com",
+            "rsvp": "accepted",
+            "self": true
+          },
+          {
+            "email": "owner@example.com",
+            "rsvp": "needs_action",
+            "self": true
+          }
+        ],
+        "end": "2026-12-08T11:00:00",
+        "exdate": [
+          "2026-12-22T10:00:00"
+        ],
+        "online_url": "https://meet.google.com/abc-defg-hij",
+        "organizer": {
+          "email": "alice@example.com",
+          "name": "Alice"
+        },
+        "rrule": "FREQ=WEEKLY;BYDAY=TU",
+        "sequence": 2,
+        "start": "2026-12-08T10:00:00",
+        "status": "confirmed",
+        "title": "Design review",
+        "tz": "America/Los_Angeles",
+        "uid": "7kq3c0example@google.com"
+      },
+      "problem": "attendees has more than one self"
+    },
+    {
+      "name": "event_performer_rsvp",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker",
+            "rsvp": "accepted"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00",
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "problem": "performers[0]: rsvp and self are only for attendees"
+    },
+    {
+      "name": "event_ticket_two_currencies",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00",
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "high_price": {
+              "amount": 2000,
+              "currency": "EUR"
+            },
+            "low_price": {
+              "amount": 1000,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "problem": "tickets[0] uses more than one currency"
+    },
+    {
+      "name": "event_categories_9",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "c0",
+          "c1",
+          "c2",
+          "c3",
+          "c4",
+          "c5",
+          "c6",
+          "c7",
+          "c8"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00",
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "problem": "categories has more than 8 entries"
+    },
+    {
+      "name": "event_missing_title",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00",
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "problem": "missing field `title`"
+    },
+    {
+      "name": "event_empty_exdate",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "online",
+        "attendees": [
+          {
+            "email": "bob@example.com",
+            "rsvp": "accepted"
+          },
+          {
+            "email": "owner@example.com",
+            "rsvp": "needs_action",
+            "self": true
+          }
+        ],
+        "end": "2026-12-08T11:00:00",
+        "exdate": [],
+        "online_url": "https://meet.google.com/abc-defg-hij",
+        "organizer": {
+          "email": "alice@example.com",
+          "name": "Alice"
+        },
+        "rrule": "FREQ=WEEKLY;BYDAY=TU",
+        "sequence": 2,
+        "start": "2026-12-08T10:00:00",
+        "status": "confirmed",
+        "title": "Design review",
+        "tz": "America/Los_Angeles",
+        "uid": "7kq3c0example@google.com"
+      },
+      "problem": "cyevent JSON is not in canonical form"
+    },
+    {
+      "name": "mail_missing_from",
+      "obj_type": "cymail",
+      "object": {
+        "attachments": [
+          {
+            "mime": "image/jpeg",
+            "name": "plot.jpg",
+            "object": "cyfile:5353535353535353535353535353535353535353535353535353535353535353",
+            "size": 183021
+          },
+          {
+            "cid": "logo@example.com",
+            "mime": "image/png",
+            "object": "cyfile:5454545454545454545454545454545454545454545454545454545454545454",
+            "size": 2048
+          },
+          {
+            "mime": "video/quicktime",
+            "name": "video.mov",
+            "size": 92000000
+          }
+        ],
+        "cc": [
+          {
+            "email": "bob@example.com"
+          }
+        ],
+        "date_ms": 1796300000000,
+        "html": "cyfile:5151515151515151515151515151515151515151515151515151515151515151",
+        "in_reply_to": "<CAF=example-1200@mail.example.com>",
+        "lang": "en",
+        "list_id": "<gardeners.lists.example.com>",
+        "message_id": "<CAF=example-1234@mail.example.com>",
+        "raw": "cyfile:5252525252525252525252525252525252525252525252525252525252525252",
+        "references": [
+          "<CAF=example-1100@mail.example.com>",
+          "<CAF=example-1200@mail.example.com>"
+        ],
+        "reply_to": [
+          {
+            "email": "replies@example.com"
+          }
+        ],
+        "subject": "Re: Garden meetup photos",
+        "text": "Hi,\n\nPhotos attached.\n\n— Alice",
+        "to": [
+          {
+            "email": "owner@example.com",
+            "name": "Owner"
+          }
+        ]
+      },
+      "problem": "missing field `from`"
+    },
+    {
+      "name": "mail_from_upper",
+      "obj_type": "cymail",
+      "object": {
+        "attachments": [
+          {
+            "mime": "image/jpeg",
+            "name": "plot.jpg",
+            "object": "cyfile:5353535353535353535353535353535353535353535353535353535353535353",
+            "size": 183021
+          },
+          {
+            "cid": "logo@example.com",
+            "mime": "image/png",
+            "object": "cyfile:5454545454545454545454545454545454545454545454545454545454545454",
+            "size": 2048
+          },
+          {
+            "mime": "video/quicktime",
+            "name": "video.mov",
+            "size": 92000000
+          }
+        ],
+        "cc": [
+          {
+            "email": "bob@example.com"
+          }
+        ],
+        "date_ms": 1796300000000,
+        "from": {
+          "email": "Alice@Example.com",
+          "name": "Alice Example"
+        },
+        "html": "cyfile:5151515151515151515151515151515151515151515151515151515151515151",
+        "in_reply_to": "<CAF=example-1200@mail.example.com>",
+        "lang": "en",
+        "list_id": "<gardeners.lists.example.com>",
+        "message_id": "<CAF=example-1234@mail.example.com>",
+        "raw": "cyfile:5252525252525252525252525252525252525252525252525252525252525252",
+        "references": [
+          "<CAF=example-1100@mail.example.com>",
+          "<CAF=example-1200@mail.example.com>"
+        ],
+        "reply_to": [
+          {
+            "email": "replies@example.com"
+          }
+        ],
+        "subject": "Re: Garden meetup photos",
+        "text": "Hi,\n\nPhotos attached.\n\n— Alice",
+        "to": [
+          {
+            "email": "owner@example.com",
+            "name": "Owner"
+          }
+        ]
+      },
+      "problem": "from.email must be a lowercase email address"
+    },
+    {
+      "name": "mail_text_8001",
+      "obj_type": "cymail",
+      "object": {
+        "from": {
+          "email": "news@example.com"
+        },
+        "text": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+      },
+      "problem": "text exceeds 8000 characters"
+    },
+    {
+      "name": "mail_subject_newline",
+      "obj_type": "cymail",
+      "object": {
+        "from": {
+          "email": "news@example.com"
+        },
+        "subject": "a\nb"
+      },
+      "problem": "subject has control characters"
+    },
+    {
+      "name": "mail_references_21",
+      "obj_type": "cymail",
+      "object": {
+        "attachments": [
+          {
+            "mime": "image/jpeg",
+            "name": "plot.jpg",
+            "object": "cyfile:5353535353535353535353535353535353535353535353535353535353535353",
+            "size": 183021
+          },
+          {
+            "cid": "logo@example.com",
+            "mime": "image/png",
+            "object": "cyfile:5454545454545454545454545454545454545454545454545454545454545454",
+            "size": 2048
+          },
+          {
+            "mime": "video/quicktime",
+            "name": "video.mov",
+            "size": 92000000
+          }
+        ],
+        "cc": [
+          {
+            "email": "bob@example.com"
+          }
+        ],
+        "date_ms": 1796300000000,
+        "from": {
+          "email": "alice@example.com",
+          "name": "Alice Example"
+        },
+        "html": "cyfile:5151515151515151515151515151515151515151515151515151515151515151",
+        "in_reply_to": "<CAF=example-1200@mail.example.com>",
+        "lang": "en",
+        "list_id": "<gardeners.lists.example.com>",
+        "message_id": "<CAF=example-1234@mail.example.com>",
+        "raw": "cyfile:5252525252525252525252525252525252525252525252525252525252525252",
+        "references": [
+          "<r0@x>",
+          "<r1@x>",
+          "<r2@x>",
+          "<r3@x>",
+          "<r4@x>",
+          "<r5@x>",
+          "<r6@x>",
+          "<r7@x>",
+          "<r8@x>",
+          "<r9@x>",
+          "<r10@x>",
+          "<r11@x>",
+          "<r12@x>",
+          "<r13@x>",
+          "<r14@x>",
+          "<r15@x>",
+          "<r16@x>",
+          "<r17@x>",
+          "<r18@x>",
+          "<r19@x>",
+          "<r20@x>"
+        ],
+        "reply_to": [
+          {
+            "email": "replies@example.com"
+          }
+        ],
+        "subject": "Re: Garden meetup photos",
+        "text": "Hi,\n\nPhotos attached.\n\n— Alice",
+        "to": [
+          {
+            "email": "owner@example.com",
+            "name": "Owner"
+          }
+        ]
+      },
+      "problem": "references has more than 20 entries"
+    },
+    {
+      "name": "mail_attachment_empty",
+      "obj_type": "cymail",
+      "object": {
+        "attachments": [
+          {
+            "mime": "image/jpeg",
+            "name": "plot.jpg",
+            "object": "cyfile:5353535353535353535353535353535353535353535353535353535353535353",
+            "size": 183021
+          },
+          {
+            "cid": "logo@example.com",
+            "mime": "image/png",
+            "object": "cyfile:5454545454545454545454545454545454545454545454545454545454545454",
+            "size": 2048
+          },
+          {}
+        ],
+        "cc": [
+          {
+            "email": "bob@example.com"
+          }
+        ],
+        "date_ms": 1796300000000,
+        "from": {
+          "email": "alice@example.com",
+          "name": "Alice Example"
+        },
+        "html": "cyfile:5151515151515151515151515151515151515151515151515151515151515151",
+        "in_reply_to": "<CAF=example-1200@mail.example.com>",
+        "lang": "en",
+        "list_id": "<gardeners.lists.example.com>",
+        "message_id": "<CAF=example-1234@mail.example.com>",
+        "raw": "cyfile:5252525252525252525252525252525252525252525252525252525252525252",
+        "references": [
+          "<CAF=example-1100@mail.example.com>",
+          "<CAF=example-1200@mail.example.com>"
+        ],
+        "reply_to": [
+          {
+            "email": "replies@example.com"
+          }
+        ],
+        "subject": "Re: Garden meetup photos",
+        "text": "Hi,\n\nPhotos attached.\n\n— Alice",
+        "to": [
+          {
+            "email": "owner@example.com",
+            "name": "Owner"
+          }
+        ]
+      },
+      "problem": "attachments[2] is empty"
+    },
+    {
+      "name": "mail_html_not_file",
+      "obj_type": "cymail",
+      "object": {
+        "attachments": [
+          {
+            "mime": "image/jpeg",
+            "name": "plot.jpg",
+            "object": "cyfile:5353535353535353535353535353535353535353535353535353535353535353",
+            "size": 183021
+          },
+          {
+            "cid": "logo@example.com",
+            "mime": "image/png",
+            "object": "cyfile:5454545454545454545454545454545454545454545454545454545454545454",
+            "size": 2048
+          },
+          {
+            "mime": "video/quicktime",
+            "name": "video.mov",
+            "size": 92000000
+          }
+        ],
+        "cc": [
+          {
+            "email": "bob@example.com"
+          }
+        ],
+        "date_ms": 1796300000000,
+        "from": {
+          "email": "alice@example.com",
+          "name": "Alice Example"
+        },
+        "html": "cydir:5151515151515151515151515151515151515151515151515151515151515151",
+        "in_reply_to": "<CAF=example-1200@mail.example.com>",
+        "lang": "en",
+        "list_id": "<gardeners.lists.example.com>",
+        "message_id": "<CAF=example-1234@mail.example.com>",
+        "raw": "cyfile:5252525252525252525252525252525252525252525252525252525252525252",
+        "references": [
+          "<CAF=example-1100@mail.example.com>",
+          "<CAF=example-1200@mail.example.com>"
+        ],
+        "reply_to": [
+          {
+            "email": "replies@example.com"
+          }
+        ],
+        "subject": "Re: Garden meetup photos",
+        "text": "Hi,\n\nPhotos attached.\n\n— Alice",
+        "to": [
+          {
+            "email": "owner@example.com",
+            "name": "Owner"
+          }
+        ]
+      },
+      "problem": "html must be a cyfile ObjId"
+    },
+    {
+      "name": "mail_float_date",
+      "obj_type": "cymail",
+      "object": {
+        "attachments": [
+          {
+            "mime": "image/jpeg",
+            "name": "plot.jpg",
+            "object": "cyfile:5353535353535353535353535353535353535353535353535353535353535353",
+            "size": 183021
+          },
+          {
+            "cid": "logo@example.com",
+            "mime": "image/png",
+            "object": "cyfile:5454545454545454545454545454545454545454545454545454545454545454",
+            "size": 2048
+          },
+          {
+            "mime": "video/quicktime",
+            "name": "video.mov",
+            "size": 92000000
+          }
+        ],
+        "cc": [
+          {
+            "email": "bob@example.com"
+          }
+        ],
+        "date_ms": 1796300000000.5,
+        "from": {
+          "email": "alice@example.com",
+          "name": "Alice Example"
+        },
+        "html": "cyfile:5151515151515151515151515151515151515151515151515151515151515151",
+        "in_reply_to": "<CAF=example-1200@mail.example.com>",
+        "lang": "en",
+        "list_id": "<gardeners.lists.example.com>",
+        "message_id": "<CAF=example-1234@mail.example.com>",
+        "raw": "cyfile:5252525252525252525252525252525252525252525252525252525252525252",
+        "references": [
+          "<CAF=example-1100@mail.example.com>",
+          "<CAF=example-1200@mail.example.com>"
+        ],
+        "reply_to": [
+          {
+            "email": "replies@example.com"
+          }
+        ],
+        "subject": "Re: Garden meetup photos",
+        "text": "Hi,\n\nPhotos attached.\n\n— Alice",
+        "to": [
+          {
+            "email": "owner@example.com",
+            "name": "Owner"
+          }
+        ]
+      },
+      "problem": "floating point numbers are not allowed"
+    },
+    {
+      "name": "mail_date_unsafe",
+      "obj_type": "cymail",
+      "object": {
+        "attachments": [
+          {
+            "mime": "image/jpeg",
+            "name": "plot.jpg",
+            "object": "cyfile:5353535353535353535353535353535353535353535353535353535353535353",
+            "size": 183021
+          },
+          {
+            "cid": "logo@example.com",
+            "mime": "image/png",
+            "object": "cyfile:5454545454545454545454545454545454545454545454545454545454545454",
+            "size": 2048
+          },
+          {
+            "mime": "video/quicktime",
+            "name": "video.mov",
+            "size": 92000000
+          }
+        ],
+        "cc": [
+          {
+            "email": "bob@example.com"
+          }
+        ],
+        "date_ms": 9007199254740992,
+        "from": {
+          "email": "alice@example.com",
+          "name": "Alice Example"
+        },
+        "html": "cyfile:5151515151515151515151515151515151515151515151515151515151515151",
+        "in_reply_to": "<CAF=example-1200@mail.example.com>",
+        "lang": "en",
+        "list_id": "<gardeners.lists.example.com>",
+        "message_id": "<CAF=example-1234@mail.example.com>",
+        "raw": "cyfile:5252525252525252525252525252525252525252525252525252525252525252",
+        "references": [
+          "<CAF=example-1100@mail.example.com>",
+          "<CAF=example-1200@mail.example.com>"
+        ],
+        "reply_to": [
+          {
+            "email": "replies@example.com"
+          }
+        ],
+        "subject": "Re: Garden meetup photos",
+        "text": "Hi,\n\nPhotos attached.\n\n— Alice",
+        "to": [
+          {
+            "email": "owner@example.com",
+            "name": "Owner"
+          }
+        ]
+      },
+      "problem": "date_ms exceeds 2^53-1"
+    },
+    {
+      "name": "mail_empty_to",
+      "obj_type": "cymail",
+      "object": {
+        "attachments": [
+          {
+            "mime": "image/jpeg",
+            "name": "plot.jpg",
+            "object": "cyfile:5353535353535353535353535353535353535353535353535353535353535353",
+            "size": 183021
+          },
+          {
+            "cid": "logo@example.com",
+            "mime": "image/png",
+            "object": "cyfile:5454545454545454545454545454545454545454545454545454545454545454",
+            "size": 2048
+          },
+          {
+            "mime": "video/quicktime",
+            "name": "video.mov",
+            "size": 92000000
+          }
+        ],
+        "cc": [
+          {
+            "email": "bob@example.com"
+          }
+        ],
+        "date_ms": 1796300000000,
+        "from": {
+          "email": "alice@example.com",
+          "name": "Alice Example"
+        },
+        "html": "cyfile:5151515151515151515151515151515151515151515151515151515151515151",
+        "in_reply_to": "<CAF=example-1200@mail.example.com>",
+        "lang": "en",
+        "list_id": "<gardeners.lists.example.com>",
+        "message_id": "<CAF=example-1234@mail.example.com>",
+        "raw": "cyfile:5252525252525252525252525252525252525252525252525252525252525252",
+        "references": [
+          "<CAF=example-1100@mail.example.com>",
+          "<CAF=example-1200@mail.example.com>"
+        ],
+        "reply_to": [
+          {
+            "email": "replies@example.com"
+          }
+        ],
+        "subject": "Re: Garden meetup photos",
+        "text": "Hi,\n\nPhotos attached.\n\n— Alice",
+        "to": []
+      },
+      "problem": "cymail JSON is not in canonical form"
+    }
+  ],
+  "valid": [
+    {
+      "identity_key": "prod:https://shop.example.com/products/trail-jacket",
+      "name": "product_minimal",
+      "obj_type": "cyprod",
+      "object": {
+        "name": "Trail Jacket",
+        "site": "shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket"
+      },
+      "object_id": "cyprod:51bb353019f26c8ddfe6fe350108bbbdb41dc3570e270df8acda786c58c99f89"
+    },
+    {
+      "identity_key": "prod:shop.example.com/48213-BLK-M",
+      "name": "product_full",
+      "obj_type": "cyprod",
+      "object": {
+        "brand": "Northpeak",
+        "category": "Outdoor > Jackets",
+        "gtin": "00812345678901",
+        "images": [
+          "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+          "cyfile:2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        "lang": "en",
+        "mpn": "NP-TJ-26",
+        "name": "Trail Jacket",
+        "offer": {
+          "availability": "in_stock",
+          "condition": "new",
+          "list_price": {
+            "amount": 15900,
+            "currency": "USD"
+          },
+          "price": {
+            "amount": 12900,
+            "currency": "USD"
+          },
+          "seller": "Northpeak Outfitters",
+          "shipping": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        },
+        "rating_permille": 920,
+        "site": "shop.example.com",
+        "site_id": "48213-BLK-M",
+        "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+        "variant": {
+          "Color": "Black",
+          "Size": "M"
+        }
+      },
+      "object_id": "cyprod:a10e76c1a43f9c05e899f321ad7c2dbdec2a286ec0259a7856a3921916e342d4"
+    },
+    {
+      "identity_key": "prod:https://shop.example.com/products/trail-jacket",
+      "name": "product_meta",
+      "obj_type": "cyprod",
+      "object": {
+        "name": "Trail Jacket",
+        "site": "shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket",
+        "x_asin_parent": "B0PARENT",
+        "x_badges": [
+          "Best seller"
+        ]
+      },
+      "object_id": "cyprod:1ecb09caf51f65034a1377aa11827b4bd47ea27c0aed1d89396f8348b187d864"
+    },
+    {
+      "identity_key": "prod:https://shop.example.com/products/trail-jacket",
+      "name": "product_price_range",
+      "obj_type": "cyprod",
+      "object": {
+        "name": "Trail Jacket",
+        "offer": {
+          "high_price": {
+            "amount": 12900,
+            "currency": "JPY"
+          },
+          "low_price": {
+            "amount": 9900,
+            "currency": "JPY"
+          }
+        },
+        "site": "shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket"
+      },
+      "object_id": "cyprod:3195106ccaf7f76e3e36e5753a0ea9fac5d2bc52ace3d68bdecf17f908388821"
+    },
+    {
+      "identity_key": "prod:https://shop.example.com/products/trail-jacket",
+      "name": "product_meta_number",
+      "obj_type": "cyprod",
+      "object": {
+        "name": "Trail Jacket",
+        "site": "shop.example.com",
+        "url": "https://shop.example.com/products/trail-jacket",
+        "x_rank": 3
+      },
+      "object_id": "cyprod:e9a458211c32bc9966c95eadae492a9640078bdf2a34455589beb70b865ae9c9"
+    },
+    {
+      "identity_key": "order:shop.example.com/112-3456789-0123456",
+      "name": "order_minimal",
+      "obj_type": "cyorder",
+      "object": {
+        "items": [
+          {
+            "name": "Trail Jacket",
+            "quantity": 1
+          }
+        ],
+        "order_id": "112-3456789-0123456",
+        "placed_on": "2026-12-06",
+        "site": "shop.example.com",
+        "status": "placed"
+      },
+      "object_id": "cyorder:5b4b92ec4236b31c12580bb948eb144b131c9cfb69ec2f0af451bb124527705f"
+    },
+    {
+      "identity_key": "order:shop.example.com/112-3456789-0123456",
+      "name": "order_full",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "owner@example.com",
+          "name": "Owner Example"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "invoice",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "cyfile:3131313131313131313131313131313131313131313131313131313131313131"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "4242",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "name": "Northpeak Outfitters",
+          "url": "https://shop.example.com/sellers/np"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1-510-555-0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US",
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {
+            "carrier": "UPS",
+            "expected_on": "2026-12-10",
+            "items": [
+              0
+            ],
+            "shipped_on": "2026-12-07",
+            "status": "shipped",
+            "tracking": "1Z999AA10123456784",
+            "tracking_url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+          }
+        ],
+        "site": "shop.example.com",
+        "status": "shipped",
+        "total": {
+          "amount": 16520,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "object_id": "cyorder:b660b859b7dc0efcaf2501d1f3e4f062caef067956b2b2a30ededf14fd949e40"
+    },
+    {
+      "identity_key": "order:shop.example.com/112-3456789-0123456",
+      "name": "order_meta",
+      "obj_type": "cyorder",
+      "object": {
+        "items": [
+          {
+            "name": "Trail Jacket",
+            "quantity": 1
+          }
+        ],
+        "order_id": "112-3456789-0123456",
+        "placed_on": "2026-12-06",
+        "site": "shop.example.com",
+        "status": "placed",
+        "x_prime": true
+      },
+      "object_id": "cyorder:1bd2abc9f9f79fb93dd70e953403b1f965a7aaf2bc70b11864cee6643e6e4f94"
+    },
+    {
+      "identity_key": "order:shop.example.com/112-3456789-0123456",
+      "name": "order_delivered",
+      "obj_type": "cyorder",
+      "object": {
+        "bill_to": {
+          "name": "Owner Example",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US"
+          }
+        },
+        "buyer": {
+          "email": "owner@example.com",
+          "name": "Owner Example"
+        },
+        "charges": [
+          {
+            "amount": {
+              "amount": 15900,
+              "currency": "USD"
+            },
+            "kind": "subtotal",
+            "label": "Items"
+          },
+          {
+            "amount": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "kind": "shipping",
+            "label": "Shipping & handling"
+          },
+          {
+            "amount": {
+              "amount": 1120,
+              "currency": "USD"
+            },
+            "kind": "tax",
+            "label": "Estimated tax"
+          },
+          {
+            "amount": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "kind": "discount",
+            "label": "Promotion applied"
+          }
+        ],
+        "documents": [
+          {
+            "issued_on": "2026-12-06",
+            "kind": "invoice",
+            "name": "Invoice.pdf",
+            "number": "INV-2026-0042",
+            "object": "cyfile:3131313131313131313131313131313131313131313131313131313131313131"
+          }
+        ],
+        "items": [
+          {
+            "condition": "new",
+            "image": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+            "name": "Trail Jacket",
+            "quantity": 1,
+            "return_by": "2027-01-05",
+            "review_url": "https://shop.example.com/review/48213",
+            "site_id": "48213-BLK-M",
+            "total": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "unit_price": {
+              "amount": 12900,
+              "currency": "USD"
+            },
+            "url": "https://shop.example.com/products/trail-jacket?variant=48213",
+            "variant": {
+              "Color": "Black",
+              "Size": "M"
+            }
+          },
+          {
+            "name": "Wool Socks",
+            "quantity": 2,
+            "seller": {
+              "name": "Sock Co"
+            },
+            "status": "returned",
+            "unit_price": {
+              "amount": 1500,
+              "currency": "USD"
+            }
+          }
+        ],
+        "notes": "Leave at the front desk.\nThank you!",
+        "order_id": "112-3456789-0123456",
+        "payments": [
+          {
+            "amount": {
+              "amount": 16520,
+              "currency": "USD"
+            },
+            "last4": "4242",
+            "method": "Visa"
+          }
+        ],
+        "placed_on": "2026-12-06",
+        "refunds": [
+          {
+            "amount": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "items": [
+              1
+            ],
+            "on": "2026-12-20",
+            "reason": "Wrong size"
+          }
+        ],
+        "seller": {
+          "name": "Northpeak Outfitters",
+          "url": "https://shop.example.com/sellers/np"
+        },
+        "ship_to": {
+          "name": "Owner Example",
+          "phone": "+1-510-555-0100",
+          "place": {
+            "address": "100 Example St Apt 4",
+            "country": "US",
+            "locality": "Fremont",
+            "postal_code": "94538",
+            "region": "CA"
+          }
+        },
+        "shipments": [
+          {
+            "carrier": "UPS",
+            "delivered_on": "2026-12-09",
+            "expected_on": "2026-12-10",
+            "items": [
+              0
+            ],
+            "shipped_on": "2026-12-07",
+            "status": "shipped",
+            "tracking": "1Z999AA10123456784",
+            "tracking_url": "https://www.ups.com/track?tracknum=1Z999AA10123456784"
+          }
+        ],
+        "site": "shop.example.com",
+        "status": "delivered",
+        "total": {
+          "amount": 16520,
+          "currency": "USD"
+        },
+        "url": "https://shop.example.com/orders/112-3456789-0123456"
+      },
+      "object_id": "cyorder:c0b2ced997da4fbe203f22ac33e77de0559132d3e4ef7dd18ad0691a66dc09bc"
+    },
+    {
+      "identity_key": "event:eventbrite.com/1234567890",
+      "name": "event_public",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00",
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "object_id": "cyevent:68d088c96c2fec425db5b6949cbd22831c001532c7a7bbc6c28027d0ab369301"
+    },
+    {
+      "identity_key": "event:7kq3c0example@google.com",
+      "name": "event_calendar",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "online",
+        "attendees": [
+          {
+            "email": "bob@example.com",
+            "rsvp": "accepted"
+          },
+          {
+            "email": "owner@example.com",
+            "rsvp": "needs_action",
+            "self": true
+          }
+        ],
+        "end": "2026-12-08T11:00:00",
+        "exdate": [
+          "2026-12-22T10:00:00"
+        ],
+        "online_url": "https://meet.google.com/abc-defg-hij",
+        "organizer": {
+          "email": "alice@example.com",
+          "name": "Alice"
+        },
+        "rrule": "FREQ=WEEKLY;BYDAY=TU",
+        "sequence": 2,
+        "start": "2026-12-08T10:00:00",
+        "status": "confirmed",
+        "title": "Design review",
+        "tz": "America/Los_Angeles",
+        "uid": "7kq3c0example@google.com"
+      },
+      "object_id": "cyevent:8a90ea0809240e5e899cda67f1acdd8c63f924435e9a2f547dedacdebfd1f47b"
+    },
+    {
+      "identity_key": "event:holiday-2026-12-24@example.com#2026-12-24",
+      "name": "event_all_day_override",
+      "obj_type": "cyevent",
+      "object": {
+        "all_day": true,
+        "end_date": "2026-12-26",
+        "recurrence_id": "2026-12-24",
+        "start_date": "2026-12-24",
+        "title": "Office closed",
+        "uid": "holiday-2026-12-24@example.com"
+      },
+      "object_id": "cyevent:d92491d2f35c8647794bcc723b3b85cd862b7a7c84584f55e3f295615d61e516"
+    },
+    {
+      "identity_key": "event:eventbrite.com/1234567890",
+      "name": "event_meta",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00",
+        "status": "confirmed",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890",
+        "x_going": "12"
+      },
+      "object_id": "cyevent:6a08ec70c5cd3de2d73fa02cd778b291e2fa4bbab7eeb4796707ff27a57e68ec"
+    },
+    {
+      "identity_key": "event:eventbrite.com/1234567890",
+      "name": "event_cancelled",
+      "obj_type": "cyevent",
+      "object": {
+        "attendance": "offline",
+        "body": "cyfile:4141414141414141414141414141414141414141414141414141414141414141",
+        "categories": [
+          "Home & Lifestyle"
+        ],
+        "end": "2026-12-12T21:00:00",
+        "images": [
+          "cyfile:4242424242424242424242424242424242424242424242424242424242424242"
+        ],
+        "lang": "en",
+        "organizer": {
+          "name": "Bay Area Gardeners",
+          "url": "https://www.eventbrite.com/o/bay-area-gardeners-1"
+        },
+        "performers": [
+          {
+            "name": "Dana Lee",
+            "role": "speaker"
+          }
+        ],
+        "place": {
+          "address": "40204 Paseo Padre Pkwy, Fremont, CA 94538",
+          "country": "US",
+          "geo": {
+            "lat": 37.548271,
+            "lon": -121.988572
+          },
+          "name": "Fremont Community Center"
+        },
+        "start": "2026-12-12T18:30:00",
+        "status": "cancelled",
+        "summary": "Bring a cutting to swap.",
+        "tickets": [
+          {
+            "availability": "in_stock",
+            "name": "General Admission",
+            "price": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "title": "Bay Area Home Gardening Meetup",
+        "tz": "America/Los_Angeles",
+        "uid": "eventbrite.com/1234567890",
+        "url": "https://www.eventbrite.com/e/home-gardening-meetup-tickets-1234567890"
+      },
+      "object_id": "cyevent:47e555e0c9bb4a43fb94f41dad443db49c026fa714f4e0e555a7e3b8d0dfc931"
+    },
+    {
+      "identity_key": "mail:news@example.com//e3b0c44298fc1c14",
+      "name": "mail_minimal",
+      "obj_type": "cymail",
+      "object": {
+        "from": {
+          "email": "news@example.com"
+        }
+      },
+      "object_id": "cymail:e49d83c6b912d2e4f8922907b1f0efd5f10b08b0f1d2722318442de122431c0b"
+    },
+    {
+      "identity_key": "mail:<CAF=example-1234@mail.example.com>",
+      "name": "mail_full",
+      "obj_type": "cymail",
+      "object": {
+        "attachments": [
+          {
+            "mime": "image/jpeg",
+            "name": "plot.jpg",
+            "object": "cyfile:5353535353535353535353535353535353535353535353535353535353535353",
+            "size": 183021
+          },
+          {
+            "cid": "logo@example.com",
+            "mime": "image/png",
+            "object": "cyfile:5454545454545454545454545454545454545454545454545454545454545454",
+            "size": 2048
+          },
+          {
+            "mime": "video/quicktime",
+            "name": "video.mov",
+            "size": 92000000
+          }
+        ],
+        "cc": [
+          {
+            "email": "bob@example.com"
+          }
+        ],
+        "date_ms": 1796300000000,
+        "from": {
+          "email": "alice@example.com",
+          "name": "Alice Example"
+        },
+        "html": "cyfile:5151515151515151515151515151515151515151515151515151515151515151",
+        "in_reply_to": "<CAF=example-1200@mail.example.com>",
+        "lang": "en",
+        "list_id": "<gardeners.lists.example.com>",
+        "message_id": "<CAF=example-1234@mail.example.com>",
+        "raw": "cyfile:5252525252525252525252525252525252525252525252525252525252525252",
+        "references": [
+          "<CAF=example-1100@mail.example.com>",
+          "<CAF=example-1200@mail.example.com>"
+        ],
+        "reply_to": [
+          {
+            "email": "replies@example.com"
+          }
+        ],
+        "subject": "Re: Garden meetup photos",
+        "text": "Hi,\n\nPhotos attached.\n\n— Alice",
+        "to": [
+          {
+            "email": "owner@example.com",
+            "name": "Owner"
+          }
+        ]
+      },
+      "object_id": "cymail:2320e08c30a8305ac9c992e4f5c9c94f224feba887680f2f6c80c35f2a1bfbe6"
+    },
+    {
+      "identity_key": "mail:cyfile:5252525252525252525252525252525252525252525252525252525252525252",
+      "name": "mail_raw_only",
+      "obj_type": "cymail",
+      "object": {
+        "from": {
+          "email": "news@example.com"
+        },
+        "raw": "cyfile:5252525252525252525252525252525252525252525252525252525252525252",
+        "subject": "Hello"
+      },
+      "object_id": "cymail:6e3cf3b97cb6a74994383ad8bcf75a96fd3b5f2aa00db2e27f0349166911ead4"
+    },
+    {
+      "identity_key": "mail:news@example.com/1796300000000/7c48ef2d3feda4a2",
+      "name": "mail_from_page",
+      "obj_type": "cymail",
+      "object": {
+        "date_ms": 1796300000000,
+        "from": {
+          "email": "news@example.com"
+        },
+        "subject": "Your order has shipped",
+        "text": "It is on its way."
+      },
+      "object_id": "cymail:f4fba67f0b7c7bd06d23f3ee440f4d082df2e9b69c1083e99ed5e64345139fc2"
+    },
+    {
+      "identity_key": "mail:<CAF=example-1234@mail.example.com>",
+      "name": "mail_meta",
+      "obj_type": "cymail",
+      "object": {
+        "attachments": [
+          {
+            "mime": "image/jpeg",
+            "name": "plot.jpg",
+            "object": "cyfile:5353535353535353535353535353535353535353535353535353535353535353",
+            "size": 183021
+          },
+          {
+            "cid": "logo@example.com",
+            "mime": "image/png",
+            "object": "cyfile:5454545454545454545454545454545454545454545454545454545454545454",
+            "size": 2048
+          },
+          {
+            "mime": "video/quicktime",
+            "name": "video.mov",
+            "size": 92000000
+          }
+        ],
+        "cc": [
+          {
+            "email": "bob@example.com"
+          }
+        ],
+        "date_ms": 1796300000000,
+        "from": {
+          "email": "alice@example.com",
+          "name": "Alice Example"
+        },
+        "html": "cyfile:5151515151515151515151515151515151515151515151515151515151515151",
+        "in_reply_to": "<CAF=example-1200@mail.example.com>",
+        "lang": "en",
+        "list_id": "<gardeners.lists.example.com>",
+        "message_id": "<CAF=example-1234@mail.example.com>",
+        "raw": "cyfile:5252525252525252525252525252525252525252525252525252525252525252",
+        "references": [
+          "<CAF=example-1100@mail.example.com>",
+          "<CAF=example-1200@mail.example.com>"
+        ],
+        "reply_to": [
+          {
+            "email": "replies@example.com"
+          }
+        ],
+        "subject": "Re: Garden meetup photos",
+        "text": "Hi,\n\nPhotos attached.\n\n— Alice",
+        "to": [
+          {
+            "email": "owner@example.com",
+            "name": "Owner"
+          }
+        ],
+        "x_mailer": "Example Mail 3"
+      },
+      "object_id": "cymail:2e9f54a56237d52ec4d03c07eef5f3512d3f28a8a5cb3a81897e5cb35a0ebb97"
+    }
+  ]
+}

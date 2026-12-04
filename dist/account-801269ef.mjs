@@ -1,4 +1,4 @@
-import { b9 as ht } from "./ndn_types-57784535.mjs";
+import { b9 as ht } from "./ndn_types-53de9a82.mjs";
 const BROWSER_USER_INFO_STORAGE_KEY = "user_info";
 const BROWSER_IDENTITY_STORAGE_KEY = "buckyos.identity";
 function getAccountStorageKey(appId) {
@@ -102,4 +102,4 @@ export {
   hashPassword as h,
   saveBrowserIdentity as s
 };
-//# sourceMappingURL=account-f9b69950.mjs.map
+//# sourceMappingURL=account-801269ef.mjs.map

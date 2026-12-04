@@ -1,48 +1,48 @@
 var __defProp = Object.defineProperty;
-var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-var __publicField = (obj, key, value) => {
-  __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+var __defNormalProp = (obj2, key, value) => key in obj2 ? __defProp(obj2, key, { enumerable: true, configurable: true, writable: true, value }) : obj2[key] = value;
+var __publicField = (obj2, key, value) => {
+  __defNormalProp(obj2, typeof key !== "symbol" ? key + "" : key, value);
   return value;
 };
-var __accessCheck = (obj, member, msg) => {
-  if (!member.has(obj))
+var __accessCheck = (obj2, member, msg) => {
+  if (!member.has(obj2))
     throw TypeError("Cannot " + msg);
 };
-var __privateGet = (obj, member, getter) => {
-  __accessCheck(obj, member, "read from private field");
-  return getter ? getter.call(obj) : member.get(obj);
+var __privateGet = (obj2, member, getter) => {
+  __accessCheck(obj2, member, "read from private field");
+  return getter ? getter.call(obj2) : member.get(obj2);
 };
-var __privateAdd = (obj, member, value) => {
-  if (member.has(obj))
+var __privateAdd = (obj2, member, value) => {
+  if (member.has(obj2))
     throw TypeError("Cannot add the same private member more than once");
-  member instanceof WeakSet ? member.add(obj) : member.set(obj, value);
+  member instanceof WeakSet ? member.add(obj2) : member.set(obj2, value);
 };
-var __privateSet = (obj, member, value, setter) => {
-  __accessCheck(obj, member, "write to private field");
-  setter ? setter.call(obj, value) : member.set(obj, value);
+var __privateSet = (obj2, member, value, setter) => {
+  __accessCheck(obj2, member, "write to private field");
+  setter ? setter.call(obj2, value) : member.set(obj2, value);
   return value;
 };
-var __privateWrapper = (obj, member, setter, getter) => ({
+var __privateWrapper = (obj2, member, setter, getter) => ({
   set _(value) {
-    __privateSet(obj, member, value, setter);
+    __privateSet(obj2, member, value, setter);
   },
   get _() {
-    return __privateGet(obj, member, getter);
+    return __privateGet(obj2, member, getter);
   }
 });
-var __privateMethod = (obj, member, method) => {
-  __accessCheck(obj, member, "access private method");
+var __privateMethod = (obj2, member, method) => {
+  __accessCheck(obj2, member, "access private method");
   return method;
 };
 var _listener, _listeners, _cancelled, _allowInsecure, _gzip, _headers, _method, _timeout, _url, _body, _bodyType, _creds, _preflight, _process, _retry, _signal, _throttle, _getUrlFunc, _send, send_fn, _statusCode, _statusMessage, _headers2, _body2, _request, _error, _names, _data, _dataLength, _writeData, writeData_fn, _data2, _offset, _bytesRead, _parent, _maxInflation, _incrementBytesRead, incrementBytesRead_fn, _peekBytes, peekBytes_fn, _a, _r, _s, _v, _networkV, _privateKey, _options, _type, _to, _data3, _nonce, _gasLimit, _gasPrice, _maxPriorityFeePerGas, _maxFeePerGas, _value, _chainId, _sig, _accessList, _maxFeePerBlobGas, _blobVersionedHashes, _kzg, _blobs, _auths, _blobWrapperVersion, _getSerialized, getSerialized_fn, _types, _fullTypes, _encoderCache, _getEncoder, getEncoder_fn, _offset2, _tokens, _subTokenString, subTokenString_fn, _walkAsync, walkAsync_fn, _getCoder, getCoder_fn, _errors, _events, _functions, _abiCoder, _getFunction, getFunction_fn, _getEvent, getEvent_fn, _transactions, _logs, _startBlock, _iface, _iface2, _filter, _b, _supports2544, _resolver, _fetch, fetch_fn, _getResolver, getResolver_fn, _url2, _processFunc, _name, _chainId2, _plugins, _provider, _poller, _interval, _blockNumber, _poll, poll_fn, _provider2, _poll2, _running, _tag, _lastBlock, _filter2, _hash, _provider3, _filter3, _poller2, _running2, _blockNumber2, _poll3, poll_fn2, _subs, _plugins2, _pausedState, _destroyed, _networkPromise, _anyNetwork, _performCache, _lastBlockNumber, _nextTimer, _timers, _disableCcipRead, _requestRate, _requestTimes, _options2, _getDelay, getDelay_fn, _perform, perform_fn, _call, call_fn, _checkNetwork, checkNetwork_fn, _getAccountValue, getAccountValue_fn, _getBlock, getBlock_fn, _hasSub, hasSub_fn, _getSub, getSub_fn, _throwUnsupported, throwUnsupported_fn, _provider4, _filterIdPromise, _poller3, _running3, _network, _hault, _poll4, poll_fn3, _teardown, teardown_fn, _event, _options3, _nextId, _payloads, _drainTimer, _notReady, _network2, _pendingDetectNetwork, _scheduleDrain, scheduleDrain_fn, _pollingInterval, _connect, _signingKey, _data4, _checksum, _words, _loadWords, loadWords_fn, _account, account_fn, _fromSeed, fromSeed_fn, _fromAccount, fromAccount_fn;
 import { R as RPCError, I as kRPCClient, y as AiccClient } from "./aicc_client-6d0d276f.mjs";
-import { s as DID$1, N as NODE_IDENTITY_SCHEMA_V2, e as isBuckyOSLocalNodeIdentityConfig, l as parseBuckyOSOwnerDocument, t as canonicalize, u as signJwtEdDSA, F as FileObject, A as ACTION_TYPE_DOWNLOAD, v as ACTION_TYPE_INSTALLED, w as ACTION_TYPE_LIKED, x as ACTION_TYPE_PURCHASED, y as ACTION_TYPE_SHARED, z as ACTION_TYPE_UNLIKED, B as ACTION_TYPE_VIEWED, C as BaseContentObject, E as CYFS_CONTENT_TYPE_NAMED_OBJECT_JSON, G as CYFS_CONTENT_TYPE_NAMED_OBJECT_JWT, H as ChunkId, I as ChunkType, J as DEFAULT_HASH_METHOD, K as DirObject, L as HashMethod, M as InclusionProof, O as KnownStandardObject, P as MSG_OBJECT_RESERVED_KEYS, Q as MSG_REACTION_KEY_MAX_BYTES, R as MSG_SESSION_ID_MAX_CHARS, S as NamedObjectBase, T as NdnError, U as OBJ_TYPE_ACTION, V as OBJ_TYPE_CHUNK_LIST, W as OBJ_TYPE_DIR, X as OBJ_TYPE_FILE, Y as OBJ_TYPE_INCLUSION_PROOF, Z as OBJ_TYPE_LIST, _ as OBJ_TYPE_MSG, $ as OBJ_TYPE_OBJMAP, a0 as OBJ_TYPE_PACK, a1 as OBJ_TYPE_PATH, a2 as OBJ_TYPE_PKG, a3 as OBJ_TYPE_RECEIPT, a4 as OBJ_TYPE_RELATION, a5 as ObjId, a6 as PathObject, a7 as RELATION_TYPE_PART_OF, a8 as RELATION_TYPE_SAME, a9 as RelationObject, aa as SimpleChunkList, ab as SimpleMapItem, ac as SimpleObjectMap, ad as actionObjectFromJson, ae as base32Decode, af as base32Encode, ag as buildNamedObjectByJson, ah as buildNamedObjectByJwt, ai as buildObjId, aj as bytesToHex$2, ak as calcPkgMetaObjId, al as canonicalizeJson, am as decodeMsgObjectJwt, an as extractObjIdByPath, ao as hexToBytes$1, ap as isCyfsNamedObjectContentType, aq as isValidMsgSessionId, ar as loadNamedObj, as as loadNamedObjAndVerify, at as loadNamedObjectFromObjStr, au as msgJwtKidDid, av as msgObjectFromJsonChecked, aw as namedObjectEncodingFromContentType, ax as normalizePackageMetaForObjId, ay as randomMsgNonce, az as receiptObjFromJson, aA as sha256Bytes, aB as sha256Utf8, aC as toCanonicalJsonString, aD as validateMsgObject, aE as varintDecode, aF as varintEncode, aG as verifyMsgObjectJwt, aH as verifyNamedObject, aI as verifyNamedObjectFromJwt, aJ as verifyNamedObjectFromStr, aK as getPublicKeyXFromPrivatePem, aL as base64UrlDecodeToBytes, aM as verifyJwtEdDSA, aN as base64UrlDecodeToString } from "./ndn_types-57784535.mjs";
+import { s as DID$1, N as NODE_IDENTITY_SCHEMA_V2, e as isBuckyOSLocalNodeIdentityConfig, l as parseBuckyOSOwnerDocument, t as canonicalize, u as signJwtEdDSA, F as FileObject, v as NdnError, w as buildNamedObjectByJson, O as ObjId, x as OBJ_TYPE_FILE, y as OBJ_TYPE_DIR, z as bytesToHex$2, A as sha256Utf8, B as ACTION_TYPE_DOWNLOAD, C as ACTION_TYPE_INSTALLED, E as ACTION_TYPE_LIKED, G as ACTION_TYPE_PURCHASED, H as ACTION_TYPE_SHARED, I as ACTION_TYPE_UNLIKED, J as ACTION_TYPE_VIEWED, K as BaseContentObject, L as CYFS_CONTENT_TYPE_NAMED_OBJECT_JSON, M as CYFS_CONTENT_TYPE_NAMED_OBJECT_JWT, P as ChunkId, Q as ChunkType, R as DEFAULT_HASH_METHOD, S as DirObject, T as HashMethod, U as InclusionProof, V as KnownStandardObject, W as MSG_OBJECT_RESERVED_KEYS, X as MSG_REACTION_KEY_MAX_BYTES, Y as MSG_SESSION_ID_MAX_CHARS, Z as NamedObjectBase, _ as OBJ_TYPE_ACTION, $ as OBJ_TYPE_CHUNK_LIST, a0 as OBJ_TYPE_INCLUSION_PROOF, a1 as OBJ_TYPE_LIST, a2 as OBJ_TYPE_MSG, a3 as OBJ_TYPE_OBJMAP, a4 as OBJ_TYPE_PACK, a5 as OBJ_TYPE_PATH, a6 as OBJ_TYPE_PKG, a7 as OBJ_TYPE_RECEIPT, a8 as OBJ_TYPE_RELATION, a9 as PathObject, aa as RELATION_TYPE_PART_OF, ab as RELATION_TYPE_SAME, ac as RelationObject, ad as SimpleChunkList, ae as SimpleMapItem, af as SimpleObjectMap, ag as actionObjectFromJson, ah as base32Decode, ai as base32Encode, aj as buildNamedObjectByJwt, ak as buildObjId, al as calcPkgMetaObjId, am as canonicalizeJson, an as decodeMsgObjectJwt, ao as extractObjIdByPath, ap as hexToBytes$1, aq as isCyfsNamedObjectContentType, ar as isValidMsgSessionId, as as loadNamedObj, at as loadNamedObjAndVerify, au as loadNamedObjectFromObjStr, av as msgJwtKidDid, aw as msgObjectFromJsonChecked, ax as namedObjectEncodingFromContentType, ay as normalizePackageMetaForObjId, az as randomMsgNonce, aA as receiptObjFromJson, aB as sha256Bytes, aC as toCanonicalJsonString, aD as validateMsgObject, aE as varintDecode, aF as varintEncode, aG as verifyMsgObjectJwt, aH as verifyNamedObject, aI as verifyNamedObjectFromJwt, aJ as verifyNamedObjectFromStr, aK as getPublicKeyXFromPrivatePem, aL as base64UrlDecodeToBytes, aM as verifyJwtEdDSA, aN as base64UrlDecodeToString } from "./ndn_types-53de9a82.mjs";
 import { sniffMagic, mediaTypeFromExtension, extensionOf, stripMediaTypeParams, heifImageSize, isoBoxes, ContentRegistryClient } from "./content.mjs";
 import { c as createHasher, o as oidNist, S as SHA256_IV, H as HashMD, C as Chi$1, a as clean, r as rotr$1, M as Maj$1, b as bytesToHex$3 } from "./_md-9f003b9a.mjs";
-import { j as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, aZ as verifyBundle, Z as newRecordId, $ as insertRecordOp, _ as setValuesOps, a0 as deleteRecordsOp, X as orderKeyBetween, h as commitOverLimit, N as AIWS_PROTOCOL_VERSION, a as AiwsFailure, i as commitWithParts } from "./aiws_ext-0bd46bb9.mjs";
-import { g as getBrowserIdentityRaw, c as clearBrowserUserInfo, s as saveBrowserIdentity, a as saveBrowserUserInfo, b as getBrowserUserInfo, d as clearBrowserIdentity, h as hashPassword, e as saveLocalAccountInfo, f as cleanLocalAccountInfo } from "./account-f9b69950.mjs";
+import { m as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, aZ as verifyBundle, Z as newRecordId, $ as insertRecordOp, _ as setValuesOps, a0 as deleteRecordsOp, X as orderKeyBetween, k as commitOverLimit, N as AIWS_PROTOCOL_VERSION, a as AiwsFailure, l as commitWithParts } from "./aiws_ext-373b3f9e.mjs";
+import { g as getBrowserIdentityRaw, c as clearBrowserUserInfo, s as saveBrowserIdentity, a as saveBrowserUserInfo, b as getBrowserUserInfo, d as clearBrowserIdentity, h as hashPassword, e as saveLocalAccountInfo, f as cleanLocalAccountInfo } from "./account-801269ef.mjs";
 import { U as UserPreferencesStore, r as readUserPreferences, a as getRuntimeEnvironment, g as getBuckyApi } from "./user_preferences-1d49850a.mjs";
-import { a as objEventKey } from "./object_url-04c39b66.mjs";
+import { a as objEventKey } from "./object_url-56f9b371.mjs";
 function ensureSSOEnvironment() {
   if (typeof window === "undefined" || typeof window.location === "undefined") {
     throw new Error("AuthClient can only be created in browser SSO environments");
@@ -79,15 +79,15 @@ const DENY_REASONS = [
   "authorization_unavailable"
 ];
 const ACCESS_DENIED_ERROR_CODE = "access_denied";
-function isRecord$3(value) {
+function isRecord$4(value) {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 function parseAccessDenial(value) {
-  if (!isRecord$3(value) || typeof value.reason !== "string")
+  if (!isRecord$4(value) || typeof value.reason !== "string")
     return null;
   if (!DENY_REASONS.includes(value.reason))
     return null;
-  const adjust = isRecord$3(value.adjust) && typeof value.adjust.party === "string" ? value.adjust : null;
+  const adjust = isRecord$4(value.adjust) && typeof value.adjust.party === "string" ? value.adjust : null;
   if (!adjust)
     return null;
   return value;
@@ -99,21 +99,21 @@ function accessDenialOf(error) {
 }
 const ANONYMOUS_IDENTITY = { kind: "anonymous" };
 function parseCurrentIdentity(value) {
-  if (!isRecord$3(value))
+  if (!isRecord$4(value))
     return null;
   if (value.kind === "anonymous")
     return ANONYMOUS_IDENTITY;
-  const str = (key) => typeof value[key] === "string" ? value[key] : null;
+  const str2 = (key) => typeof value[key] === "string" ? value[key] : null;
   if (value.kind === "account") {
-    const userId = str("user_id");
-    const did = str("did");
-    const userType = str("user_type");
+    const userId = str2("user_id");
+    const did = str2("did");
+    const userType = str2("user_type");
     if (!userId || !did || !userType || typeof value.restricted !== "boolean")
       return null;
     return value;
   }
   if (value.kind === "external") {
-    if (!str("did") || typeof value.restricted !== "boolean")
+    if (!str2("did") || typeof value.restricted !== "boolean")
       return null;
     return value;
   }
@@ -2321,8 +2321,8 @@ class RepoClient {
       "get_proofs",
       compact({ content_id: contentId, filter })
     );
-    const arr = asArray$1(result, "Vec<RepoProof>");
-    return arr.map((entry, idx) => {
+    const arr2 = asArray$1(result, "Vec<RepoProof>");
+    return arr2.map((entry, idx) => {
       const record2 = asRecord$1(entry, `RepoProof[${idx}]`);
       if (record2.kind !== "Action" && record2.kind !== "Collection") {
         throw new RPCError(`RepoProof[${idx}] has unknown kind: ${String(record2.kind)}`);
@@ -2334,16 +2334,16 @@ class RepoClient {
     const result = await this.rpcClient.call("resolve", {
       content_name: contentName
     });
-    const arr = asArray$1(result, "Vec<ObjId>");
-    return arr.map((entry, idx) => asString$1(entry, `ObjId[${idx}]`));
+    const arr2 = asArray$1(result, "Vec<ObjId>");
+    return arr2.map((entry, idx) => asString$1(entry, `ObjId[${idx}]`));
   }
   async list(filter) {
     const result = await this.rpcClient.call(
       "list",
       compact({ filter })
     );
-    const arr = asArray$1(result, "Vec<RepoRecord>");
-    return arr.map((entry, idx) => {
+    const arr2 = asArray$1(result, "Vec<RepoRecord>");
+    return arr2.map((entry, idx) => {
       const record2 = asRecord$1(entry, `RepoRecord[${idx}]`);
       return {
         content_id: asString$1(record2.content_id, `RepoRecord[${idx}].content_id`),
@@ -4276,12 +4276,12 @@ const APP_LOGIN_ISSUE_METHOD = "user.app_login.issue";
 const APP_LOGIN_EXCHANGE_METHOD = "auth.app_login.exchange";
 const APP_LOGIN_SETTINGS_GET_METHOD = "apps.app_login.get";
 const APP_LOGIN_SETTINGS_SET_METHOD = "apps.app_login.set";
-function isRecord$2(value) {
+function isRecord$3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 async function issue(client, params, kind) {
   const result = await client.call(APP_LOGIN_ISSUE_METHOD, { ...params, kind });
-  if (!isRecord$2(result) || typeof result[kind] !== "string" || typeof result.user_id !== "string") {
+  if (!isRecord$3(result) || typeof result[kind] !== "string" || typeof result.user_id !== "string") {
     throw new Error(`invalid ${APP_LOGIN_ISSUE_METHOD} response`);
   }
   return result;
@@ -4293,7 +4293,7 @@ async function issueAppLoginCode(client, params) {
     code: result.code,
     expires_at: Number(result.expires_at ?? 0),
     new_account: result.new_account === true,
-    invite: isRecord$2(result.invite) ? result.invite : {}
+    invite: isRecord$3(result.invite) ? result.invite : {}
   };
 }
 async function issueAppCustomerLink(client, params) {
@@ -4303,11 +4303,11 @@ async function issueAppCustomerLink(client, params) {
     link: result.link,
     expires_at: Number(result.expires_at ?? 0),
     new_account: result.new_account === true,
-    invite: isRecord$2(result.invite) ? result.invite : {}
+    invite: isRecord$3(result.invite) ? result.invite : {}
   };
 }
 function parseAppLoginExchangeResult(value) {
-  if (!isRecord$2(value))
+  if (!isRecord$3(value))
     return null;
   if (value.status === "ready") {
     if (typeof value.callback_url !== "string" || typeof value.user_id !== "string")
@@ -6456,15 +6456,15 @@ function getUtf8CodePoints(_bytes, onError) {
   }
   return result;
 }
-function toUtf8Bytes(str, form) {
-  assertArgument(typeof str === "string", "invalid string value", "str", str);
+function toUtf8Bytes(str2, form) {
+  assertArgument(typeof str2 === "string", "invalid string value", "str", str2);
   if (form != null) {
     assertNormalize(form);
-    str = str.normalize(form);
+    str2 = str2.normalize(form);
   }
   let result = [];
-  for (let i = 0; i < str.length; i++) {
-    const c = str.charCodeAt(i);
+  for (let i = 0; i < str2.length; i++) {
+    const c = str2.charCodeAt(i);
     if (c < 128) {
       result.push(c);
     } else if (c < 2048) {
@@ -6472,8 +6472,8 @@ function toUtf8Bytes(str, form) {
       result.push(c & 63 | 128);
     } else if ((c & 64512) == 55296) {
       i++;
-      const c2 = str.charCodeAt(i);
-      assertArgument(i < str.length && (c2 & 64512) === 56320, "invalid surrogate pair", "str", str);
+      const c2 = str2.charCodeAt(i);
+      assertArgument(i < str2.length && (c2 & 64512) === 56320, "invalid surrogate pair", "str", str2);
       const pair = 65536 + ((c & 1023) << 10) + (c2 & 1023);
       result.push(pair >> 18 | 240);
       result.push(pair >> 12 & 63 | 128);
@@ -7936,8 +7936,8 @@ function output(out, instance) {
 const crypto$2 = typeof globalThis === "object" && "crypto" in globalThis ? globalThis.crypto : void 0;
 /*! noble-hashes - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 const u8a$1 = (a) => a instanceof Uint8Array;
-const u32$1 = (arr) => new Uint32Array(arr.buffer, arr.byteOffset, Math.floor(arr.byteLength / 4));
-const createView = (arr) => new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
+const u32$1 = (arr2) => new Uint32Array(arr2.buffer, arr2.byteOffset, Math.floor(arr2.byteLength / 4));
+const createView = (arr2) => new DataView(arr2.buffer, arr2.byteOffset, arr2.byteLength);
 const rotr = (word, shift) => word << 32 - shift | word >>> shift;
 const isLE = new Uint8Array(new Uint32Array([287454020]).buffer)[0] === 68;
 if (!isLE)
@@ -7955,10 +7955,10 @@ async function asyncLoop(iters, tick, cb) {
     ts += diff;
   }
 }
-function utf8ToBytes$1(str) {
-  if (typeof str !== "string")
-    throw new Error(`utf8ToBytes expected string, got ${typeof str}`);
-  return new Uint8Array(new TextEncoder().encode(str));
+function utf8ToBytes$1(str2) {
+  if (typeof str2 !== "string")
+    throw new Error(`utf8ToBytes expected string, got ${typeof str2}`);
+  return new Uint8Array(new TextEncoder().encode(str2));
 }
 function toBytes(data) {
   if (typeof data === "string")
@@ -8095,13 +8095,13 @@ function pbkdf2Output(PRF, PRFSalt, DK, prfW, u) {
 function pbkdf2$1(hash2, password, salt, opts) {
   const { c, dkLen, DK, PRF, PRFSalt } = pbkdf2Init(hash2, password, salt, opts);
   let prfW;
-  const arr = new Uint8Array(4);
-  const view = createView(arr);
+  const arr2 = new Uint8Array(4);
+  const view = createView(arr2);
   const u = new Uint8Array(PRF.outputLen);
   for (let ti = 1, pos = 0; pos < dkLen; ti++, pos += PRF.outputLen) {
     const Ti = DK.subarray(pos, pos + PRF.outputLen);
     view.setInt32(0, ti, false);
-    (prfW = PRFSalt._cloneInto(prfW)).update(arr).digestInto(u);
+    (prfW = PRFSalt._cloneInto(prfW)).update(arr2).digestInto(u);
     Ti.set(u.subarray(0, Ti.length));
     for (let ui = 1; ui < c; ui++) {
       PRF._cloneInto(prfW).update(u).digestInto(u);
@@ -8301,17 +8301,17 @@ class SHA256 extends SHA2 {
     this.H = IV[7] | 0;
   }
   get() {
-    const { A, B, C, D, E, F, G, H } = this;
-    return [A, B, C, D, E, F, G, H];
+    const { A, B, C, D, E, F: F2, G, H } = this;
+    return [A, B, C, D, E, F2, G, H];
   }
   // prettier-ignore
-  set(A, B, C, D, E, F, G, H) {
+  set(A, B, C, D, E, F2, G, H) {
     this.A = A | 0;
     this.B = B | 0;
     this.C = C | 0;
     this.D = D | 0;
     this.E = E | 0;
-    this.F = F | 0;
+    this.F = F2 | 0;
     this.G = G | 0;
     this.H = H | 0;
   }
@@ -8325,15 +8325,15 @@ class SHA256 extends SHA2 {
       const s1 = rotr(W2, 17) ^ rotr(W2, 19) ^ W2 >>> 10;
       SHA256_W$1[i] = s1 + SHA256_W$1[i - 7] + s0 + SHA256_W$1[i - 16] | 0;
     }
-    let { A, B, C, D, E, F, G, H } = this;
+    let { A, B, C, D, E, F: F2, G, H } = this;
     for (let i = 0; i < 64; i++) {
       const sigma1 = rotr(E, 6) ^ rotr(E, 11) ^ rotr(E, 25);
-      const T12 = H + sigma1 + Chi(E, F, G) + SHA256_K$1[i] + SHA256_W$1[i] | 0;
+      const T12 = H + sigma1 + Chi(E, F2, G) + SHA256_K$1[i] + SHA256_W$1[i] | 0;
       const sigma0 = rotr(A, 2) ^ rotr(A, 13) ^ rotr(A, 22);
       const T22 = sigma0 + Maj(A, B, C) | 0;
       H = G;
-      G = F;
-      F = E;
+      G = F2;
+      F2 = E;
       E = D + T12 | 0;
       D = C;
       C = B;
@@ -8345,10 +8345,10 @@ class SHA256 extends SHA2 {
     C = C + this.C | 0;
     D = D + this.D | 0;
     E = E + this.E | 0;
-    F = F + this.F | 0;
+    F2 = F2 + this.F | 0;
     G = G + this.G | 0;
     H = H + this.H | 0;
-    this.set(A, B, C, D, E, F, G, H);
+    this.set(A, B, C, D, E, F2, G, H);
   }
   roundClean() {
     SHA256_W$1.fill(0);
@@ -8398,7 +8398,7 @@ const add4L = (Al, Bl, Cl, Dl) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>>
 const add4H = (low, Ah, Bh, Ch, Dh) => Ah + Bh + Ch + Dh + (low / 2 ** 32 | 0) | 0;
 const add5L = (Al, Bl, Cl, Dl, El) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0) + (El >>> 0);
 const add5H = (low, Ah, Bh, Ch, Dh, Eh) => Ah + Bh + Ch + Dh + Eh + (low / 2 ** 32 | 0) | 0;
-const u64 = {
+const u64$1 = {
   fromBig,
   split: split$1,
   toBig,
@@ -8422,8 +8422,8 @@ const u64 = {
   add5H,
   add5L
 };
-const u64$1 = u64;
-const [SHA512_Kh, SHA512_Kl] = /* @__PURE__ */ (() => u64$1.split([
+const u64$2 = u64$1;
+const [SHA512_Kh, SHA512_Kl] = /* @__PURE__ */ (() => u64$2.split([
   "0x428a2f98d728ae22",
   "0x7137449123ef65cd",
   "0xb5c0fbcfec4d3b2f",
@@ -8559,28 +8559,28 @@ class SHA512 extends SHA2 {
     for (let i = 16; i < 80; i++) {
       const W15h = SHA512_W_H[i - 15] | 0;
       const W15l = SHA512_W_L[i - 15] | 0;
-      const s0h = u64$1.rotrSH(W15h, W15l, 1) ^ u64$1.rotrSH(W15h, W15l, 8) ^ u64$1.shrSH(W15h, W15l, 7);
-      const s0l = u64$1.rotrSL(W15h, W15l, 1) ^ u64$1.rotrSL(W15h, W15l, 8) ^ u64$1.shrSL(W15h, W15l, 7);
+      const s0h = u64$2.rotrSH(W15h, W15l, 1) ^ u64$2.rotrSH(W15h, W15l, 8) ^ u64$2.shrSH(W15h, W15l, 7);
+      const s0l = u64$2.rotrSL(W15h, W15l, 1) ^ u64$2.rotrSL(W15h, W15l, 8) ^ u64$2.shrSL(W15h, W15l, 7);
       const W2h = SHA512_W_H[i - 2] | 0;
       const W2l = SHA512_W_L[i - 2] | 0;
-      const s1h = u64$1.rotrSH(W2h, W2l, 19) ^ u64$1.rotrBH(W2h, W2l, 61) ^ u64$1.shrSH(W2h, W2l, 6);
-      const s1l = u64$1.rotrSL(W2h, W2l, 19) ^ u64$1.rotrBL(W2h, W2l, 61) ^ u64$1.shrSL(W2h, W2l, 6);
-      const SUMl = u64$1.add4L(s0l, s1l, SHA512_W_L[i - 7], SHA512_W_L[i - 16]);
-      const SUMh = u64$1.add4H(SUMl, s0h, s1h, SHA512_W_H[i - 7], SHA512_W_H[i - 16]);
+      const s1h = u64$2.rotrSH(W2h, W2l, 19) ^ u64$2.rotrBH(W2h, W2l, 61) ^ u64$2.shrSH(W2h, W2l, 6);
+      const s1l = u64$2.rotrSL(W2h, W2l, 19) ^ u64$2.rotrBL(W2h, W2l, 61) ^ u64$2.shrSL(W2h, W2l, 6);
+      const SUMl = u64$2.add4L(s0l, s1l, SHA512_W_L[i - 7], SHA512_W_L[i - 16]);
+      const SUMh = u64$2.add4H(SUMl, s0h, s1h, SHA512_W_H[i - 7], SHA512_W_H[i - 16]);
       SHA512_W_H[i] = SUMh | 0;
       SHA512_W_L[i] = SUMl | 0;
     }
     let { Ah, Al, Bh, Bl, Ch, Cl, Dh, Dl, Eh, El, Fh, Fl, Gh, Gl, Hh, Hl } = this;
     for (let i = 0; i < 80; i++) {
-      const sigma1h = u64$1.rotrSH(Eh, El, 14) ^ u64$1.rotrSH(Eh, El, 18) ^ u64$1.rotrBH(Eh, El, 41);
-      const sigma1l = u64$1.rotrSL(Eh, El, 14) ^ u64$1.rotrSL(Eh, El, 18) ^ u64$1.rotrBL(Eh, El, 41);
+      const sigma1h = u64$2.rotrSH(Eh, El, 14) ^ u64$2.rotrSH(Eh, El, 18) ^ u64$2.rotrBH(Eh, El, 41);
+      const sigma1l = u64$2.rotrSL(Eh, El, 14) ^ u64$2.rotrSL(Eh, El, 18) ^ u64$2.rotrBL(Eh, El, 41);
       const CHIh = Eh & Fh ^ ~Eh & Gh;
       const CHIl = El & Fl ^ ~El & Gl;
-      const T1ll = u64$1.add5L(Hl, sigma1l, CHIl, SHA512_Kl[i], SHA512_W_L[i]);
-      const T1h = u64$1.add5H(T1ll, Hh, sigma1h, CHIh, SHA512_Kh[i], SHA512_W_H[i]);
+      const T1ll = u64$2.add5L(Hl, sigma1l, CHIl, SHA512_Kl[i], SHA512_W_L[i]);
+      const T1h = u64$2.add5H(T1ll, Hh, sigma1h, CHIh, SHA512_Kh[i], SHA512_W_H[i]);
       const T1l = T1ll | 0;
-      const sigma0h = u64$1.rotrSH(Ah, Al, 28) ^ u64$1.rotrBH(Ah, Al, 34) ^ u64$1.rotrBH(Ah, Al, 39);
-      const sigma0l = u64$1.rotrSL(Ah, Al, 28) ^ u64$1.rotrBL(Ah, Al, 34) ^ u64$1.rotrBL(Ah, Al, 39);
+      const sigma0h = u64$2.rotrSH(Ah, Al, 28) ^ u64$2.rotrBH(Ah, Al, 34) ^ u64$2.rotrBH(Ah, Al, 39);
+      const sigma0l = u64$2.rotrSL(Ah, Al, 28) ^ u64$2.rotrBL(Ah, Al, 34) ^ u64$2.rotrBL(Ah, Al, 39);
       const MAJh = Ah & Bh ^ Ah & Ch ^ Bh & Ch;
       const MAJl = Al & Bl ^ Al & Cl ^ Bl & Cl;
       Hh = Gh | 0;
@@ -8589,25 +8589,25 @@ class SHA512 extends SHA2 {
       Gl = Fl | 0;
       Fh = Eh | 0;
       Fl = El | 0;
-      ({ h: Eh, l: El } = u64$1.add(Dh | 0, Dl | 0, T1h | 0, T1l | 0));
+      ({ h: Eh, l: El } = u64$2.add(Dh | 0, Dl | 0, T1h | 0, T1l | 0));
       Dh = Ch | 0;
       Dl = Cl | 0;
       Ch = Bh | 0;
       Cl = Bl | 0;
       Bh = Ah | 0;
       Bl = Al | 0;
-      const All = u64$1.add3L(T1l, sigma0l, MAJl);
-      Ah = u64$1.add3H(All, T1h, sigma0h, MAJh);
+      const All = u64$2.add3L(T1l, sigma0l, MAJl);
+      Ah = u64$2.add3H(All, T1h, sigma0h, MAJh);
       Al = All | 0;
     }
-    ({ h: Ah, l: Al } = u64$1.add(this.Ah | 0, this.Al | 0, Ah | 0, Al | 0));
-    ({ h: Bh, l: Bl } = u64$1.add(this.Bh | 0, this.Bl | 0, Bh | 0, Bl | 0));
-    ({ h: Ch, l: Cl } = u64$1.add(this.Ch | 0, this.Cl | 0, Ch | 0, Cl | 0));
-    ({ h: Dh, l: Dl } = u64$1.add(this.Dh | 0, this.Dl | 0, Dh | 0, Dl | 0));
-    ({ h: Eh, l: El } = u64$1.add(this.Eh | 0, this.El | 0, Eh | 0, El | 0));
-    ({ h: Fh, l: Fl } = u64$1.add(this.Fh | 0, this.Fl | 0, Fh | 0, Fl | 0));
-    ({ h: Gh, l: Gl } = u64$1.add(this.Gh | 0, this.Gl | 0, Gh | 0, Gl | 0));
-    ({ h: Hh, l: Hl } = u64$1.add(this.Hh | 0, this.Hl | 0, Hh | 0, Hl | 0));
+    ({ h: Ah, l: Al } = u64$2.add(this.Ah | 0, this.Al | 0, Ah | 0, Al | 0));
+    ({ h: Bh, l: Bl } = u64$2.add(this.Bh | 0, this.Bl | 0, Bh | 0, Bl | 0));
+    ({ h: Ch, l: Cl } = u64$2.add(this.Ch | 0, this.Cl | 0, Ch | 0, Cl | 0));
+    ({ h: Dh, l: Dl } = u64$2.add(this.Dh | 0, this.Dl | 0, Dh | 0, Dl | 0));
+    ({ h: Eh, l: El } = u64$2.add(this.Eh | 0, this.El | 0, Eh | 0, El | 0));
+    ({ h: Fh, l: Fl } = u64$2.add(this.Fh | 0, this.Fl | 0, Fh | 0, Fl | 0));
+    ({ h: Gh, l: Gl } = u64$2.add(this.Gh | 0, this.Gl | 0, Gh | 0, Gl | 0));
+    ({ h: Hh, l: Hl } = u64$2.add(this.Hh | 0, this.Hl | 0, Hh | 0, Hl | 0));
     this.set(Ah, Al, Bh, Bl, Ch, Cl, Dh, Dl, Eh, El, Fh, Fl, Gh, Gl, Hh, Hl);
   }
   roundClean() {
@@ -9357,10 +9357,10 @@ function equalBytes(b1, b2) {
       return false;
   return true;
 }
-function utf8ToBytes(str) {
-  if (typeof str !== "string")
-    throw new Error(`utf8ToBytes expected string, got ${typeof str}`);
-  return new Uint8Array(new TextEncoder().encode(str));
+function utf8ToBytes(str2) {
+  if (typeof str2 !== "string")
+    throw new Error(`utf8ToBytes expected string, got ${typeof str2}`);
+  return new Uint8Array(new TextEncoder().encode(str2));
 }
 function bitLen(n2) {
   let len;
@@ -9376,7 +9376,7 @@ const bitSet = (n2, pos, value) => {
 };
 const bitMask = (n2) => (_2n$2 << BigInt(n2 - 1)) - _1n$4;
 const u8n = (data) => new Uint8Array(data);
-const u8fr = (arr) => Uint8Array.from(arr);
+const u8fr = (arr2) => Uint8Array.from(arr2);
 function createHmacDrbg(hashLen, qByteLen, hmacFn) {
   if (typeof hashLen !== "number" || hashLen < 2)
     throw new Error("hashLen must be a number");
@@ -10499,12 +10499,12 @@ function weierstrass(curveDef) {
     return Point.fromPrivateKey(privateKey).toRawBytes(isCompressed);
   }
   function isProbPub(item) {
-    const arr = item instanceof Uint8Array;
-    const str = typeof item === "string";
-    const len = (arr || str) && item.length;
-    if (arr)
+    const arr2 = item instanceof Uint8Array;
+    const str2 = typeof item === "string";
+    const len = (arr2 || str2) && item.length;
+    if (arr2)
       return len === compressedLen || len === uncompressedLen;
-    if (str)
+    if (str2)
       return len === 2 * compressedLen || len === 2 * uncompressedLen;
     if (item instanceof Point)
       return true;
@@ -15641,31 +15641,31 @@ const _ParamType = class _ParamType {
    *  If %%allowIndexed%% then the ``indexed`` keyword is permitted,
    *  otherwise the ``indexed`` keyword will throw an error.
    */
-  static from(obj, allowIndexed) {
-    if (_ParamType.isParamType(obj)) {
-      return obj;
+  static from(obj2, allowIndexed) {
+    if (_ParamType.isParamType(obj2)) {
+      return obj2;
     }
-    if (typeof obj === "string") {
+    if (typeof obj2 === "string") {
       try {
-        return _ParamType.from(lex(obj), allowIndexed);
+        return _ParamType.from(lex(obj2), allowIndexed);
       } catch (error) {
-        assertArgument(false, "invalid param type", "obj", obj);
+        assertArgument(false, "invalid param type", "obj", obj2);
       }
-    } else if (obj instanceof TokenString) {
+    } else if (obj2 instanceof TokenString) {
       let type2 = "", baseType = "";
       let comps = null;
-      if (consumeKeywords(obj, setify(["tuple"])).has("tuple") || obj.peekType("OPEN_PAREN")) {
+      if (consumeKeywords(obj2, setify(["tuple"])).has("tuple") || obj2.peekType("OPEN_PAREN")) {
         baseType = "tuple";
-        comps = obj.popParams().map((t) => _ParamType.from(t));
+        comps = obj2.popParams().map((t) => _ParamType.from(t));
         type2 = `tuple(${comps.map((c) => c.format()).join(",")})`;
       } else {
-        type2 = verifyBasicType(obj.popType("TYPE"));
+        type2 = verifyBasicType(obj2.popType("TYPE"));
         baseType = type2;
       }
       let arrayChildren = null;
       let arrayLength = null;
-      while (obj.length && obj.peekType("BRACKET")) {
-        const bracket = obj.pop();
+      while (obj2.length && obj2.peekType("BRACKET")) {
+        const bracket = obj2.pop();
         arrayChildren = new _ParamType(_guard$2, "", type2, baseType, null, comps, arrayLength, arrayChildren);
         arrayLength = bracket.value;
         type2 += bracket.text;
@@ -15673,33 +15673,33 @@ const _ParamType = class _ParamType {
         comps = null;
       }
       let indexed2 = null;
-      const keywords = consumeKeywords(obj, KwModifiers);
+      const keywords = consumeKeywords(obj2, KwModifiers);
       if (keywords.has("indexed")) {
         if (!allowIndexed) {
           throw new Error("");
         }
         indexed2 = true;
       }
-      const name2 = obj.peekType("ID") ? obj.pop().text : "";
-      if (obj.length) {
+      const name2 = obj2.peekType("ID") ? obj2.pop().text : "";
+      if (obj2.length) {
         throw new Error("leftover tokens");
       }
       return new _ParamType(_guard$2, name2, type2, baseType, indexed2, comps, arrayLength, arrayChildren);
     }
-    const name = obj.name;
+    const name = obj2.name;
     assertArgument(!name || typeof name === "string" && name.match(regexId), "invalid name", "obj.name", name);
-    let indexed = obj.indexed;
+    let indexed = obj2.indexed;
     if (indexed != null) {
-      assertArgument(allowIndexed, "parameter cannot be indexed", "obj.indexed", obj.indexed);
+      assertArgument(allowIndexed, "parameter cannot be indexed", "obj.indexed", obj2.indexed);
       indexed = !!indexed;
     }
-    let type = obj.type;
+    let type = obj2.type;
     let arrayMatch = type.match(regexArrayType);
     if (arrayMatch) {
       const arrayLength = parseInt(arrayMatch[2] || "-1");
       const arrayChildren = _ParamType.from({
         type: arrayMatch[1],
-        components: obj.components
+        components: obj2.components
       });
       return new _ParamType(_guard$2, name || "", type, "array", indexed, null, arrayLength, arrayChildren);
     }
@@ -15710,11 +15710,11 @@ const _ParamType = class _ParamType {
       "("
       /* fix: ) */
     )) {
-      const comps = obj.components != null ? obj.components.map((c) => _ParamType.from(c)) : null;
+      const comps = obj2.components != null ? obj2.components.map((c) => _ParamType.from(c)) : null;
       const tuple = new _ParamType(_guard$2, name || "", type, "tuple", indexed, comps, null, null);
       return tuple;
     }
-    type = verifyBasicType(obj.type);
+    type = verifyBasicType(obj2.type);
     return new _ParamType(_guard$2, name || "", type, type, indexed, null, null, null);
   }
   /**
@@ -15806,52 +15806,52 @@ class Fragment {
    *  Creates a new **Fragment** for %%obj%%, wich can be any supported
    *  ABI frgament type.
    */
-  static from(obj) {
-    if (typeof obj === "string") {
+  static from(obj2) {
+    if (typeof obj2 === "string") {
       try {
-        Fragment.from(JSON.parse(obj));
+        Fragment.from(JSON.parse(obj2));
       } catch (e) {
       }
-      return Fragment.from(lex(obj));
+      return Fragment.from(lex(obj2));
     }
-    if (obj instanceof TokenString) {
-      const type = obj.peekKeyword(KwTypes);
+    if (obj2 instanceof TokenString) {
+      const type = obj2.peekKeyword(KwTypes);
       switch (type) {
         case "constructor":
-          return ConstructorFragment.from(obj);
+          return ConstructorFragment.from(obj2);
         case "error":
-          return ErrorFragment.from(obj);
+          return ErrorFragment.from(obj2);
         case "event":
-          return EventFragment.from(obj);
+          return EventFragment.from(obj2);
         case "fallback":
         case "receive":
-          return FallbackFragment.from(obj);
+          return FallbackFragment.from(obj2);
         case "function":
-          return FunctionFragment.from(obj);
+          return FunctionFragment.from(obj2);
         case "struct":
-          return StructFragment.from(obj);
+          return StructFragment.from(obj2);
       }
-    } else if (typeof obj === "object") {
-      switch (obj.type) {
+    } else if (typeof obj2 === "object") {
+      switch (obj2.type) {
         case "constructor":
-          return ConstructorFragment.from(obj);
+          return ConstructorFragment.from(obj2);
         case "error":
-          return ErrorFragment.from(obj);
+          return ErrorFragment.from(obj2);
         case "event":
-          return EventFragment.from(obj);
+          return EventFragment.from(obj2);
         case "fallback":
         case "receive":
-          return FallbackFragment.from(obj);
+          return FallbackFragment.from(obj2);
         case "function":
-          return FunctionFragment.from(obj);
+          return FunctionFragment.from(obj2);
         case "struct":
-          return StructFragment.from(obj);
+          return StructFragment.from(obj2);
       }
-      assert(false, `unsupported type: ${obj.type}`, "UNSUPPORTED_OPERATION", {
+      assert(false, `unsupported type: ${obj2.type}`, "UNSUPPORTED_OPERATION", {
         operation: "Fragment.from"
       });
     }
-    assertArgument(false, "unsupported frgament object", "obj", obj);
+    assertArgument(false, "unsupported frgament object", "obj", obj2);
   }
   /**
    *  Returns true if %%value%% is a [[ConstructorFragment]].
@@ -15940,19 +15940,19 @@ class ErrorFragment extends NamedFragment {
   /**
    *  Returns a new **ErrorFragment** for %%obj%%.
    */
-  static from(obj) {
-    if (ErrorFragment.isFragment(obj)) {
-      return obj;
+  static from(obj2) {
+    if (ErrorFragment.isFragment(obj2)) {
+      return obj2;
     }
-    if (typeof obj === "string") {
-      return ErrorFragment.from(lex(obj));
-    } else if (obj instanceof TokenString) {
-      const name = consumeName("error", obj);
-      const inputs = consumeParams(obj);
-      consumeEoi(obj);
+    if (typeof obj2 === "string") {
+      return ErrorFragment.from(lex(obj2));
+    } else if (obj2 instanceof TokenString) {
+      const name = consumeName("error", obj2);
+      const inputs = consumeParams(obj2);
+      consumeEoi(obj2);
       return new ErrorFragment(_guard$2, name, inputs);
     }
-    return new ErrorFragment(_guard$2, obj.name, obj.inputs ? obj.inputs.map(ParamType.from) : []);
+    return new ErrorFragment(_guard$2, obj2.name, obj2.inputs ? obj2.inputs.map(ParamType.from) : []);
   }
   /**
    *  Returns ``true`` and provides a type guard if %%value%% is an
@@ -16017,24 +16017,24 @@ class EventFragment extends NamedFragment {
   /**
    *  Returns a new **EventFragment** for %%obj%%.
    */
-  static from(obj) {
-    if (EventFragment.isFragment(obj)) {
-      return obj;
+  static from(obj2) {
+    if (EventFragment.isFragment(obj2)) {
+      return obj2;
     }
-    if (typeof obj === "string") {
+    if (typeof obj2 === "string") {
       try {
-        return EventFragment.from(lex(obj));
+        return EventFragment.from(lex(obj2));
       } catch (error) {
-        assertArgument(false, "invalid event fragment", "obj", obj);
+        assertArgument(false, "invalid event fragment", "obj", obj2);
       }
-    } else if (obj instanceof TokenString) {
-      const name = consumeName("event", obj);
-      const inputs = consumeParams(obj, true);
-      const anonymous = !!consumeKeywords(obj, setify(["anonymous"])).has("anonymous");
-      consumeEoi(obj);
+    } else if (obj2 instanceof TokenString) {
+      const name = consumeName("event", obj2);
+      const inputs = consumeParams(obj2, true);
+      const anonymous = !!consumeKeywords(obj2, setify(["anonymous"])).has("anonymous");
+      consumeEoi(obj2);
       return new EventFragment(_guard$2, name, inputs, anonymous);
     }
-    return new EventFragment(_guard$2, obj.name, obj.inputs ? obj.inputs.map((p) => ParamType.from(p, true)) : [], !!obj.anonymous);
+    return new EventFragment(_guard$2, obj2.name, obj2.inputs ? obj2.inputs.map((p) => ParamType.from(p, true)) : [], !!obj2.anonymous);
   }
   /**
    *  Returns ``true`` and provides a type guard if %%value%% is an
@@ -16087,25 +16087,25 @@ class ConstructorFragment extends Fragment {
   /**
    *  Returns a new **ConstructorFragment** for %%obj%%.
    */
-  static from(obj) {
-    if (ConstructorFragment.isFragment(obj)) {
-      return obj;
+  static from(obj2) {
+    if (ConstructorFragment.isFragment(obj2)) {
+      return obj2;
     }
-    if (typeof obj === "string") {
+    if (typeof obj2 === "string") {
       try {
-        return ConstructorFragment.from(lex(obj));
+        return ConstructorFragment.from(lex(obj2));
       } catch (error) {
-        assertArgument(false, "invalid constuctor fragment", "obj", obj);
+        assertArgument(false, "invalid constuctor fragment", "obj", obj2);
       }
-    } else if (obj instanceof TokenString) {
-      consumeKeywords(obj, setify(["constructor"]));
-      const inputs = consumeParams(obj);
-      const payable = !!consumeKeywords(obj, KwVisibDeploy).has("payable");
-      const gas = consumeGas(obj);
-      consumeEoi(obj);
+    } else if (obj2 instanceof TokenString) {
+      consumeKeywords(obj2, setify(["constructor"]));
+      const inputs = consumeParams(obj2);
+      const payable = !!consumeKeywords(obj2, KwVisibDeploy).has("payable");
+      const gas = consumeGas(obj2);
+      consumeEoi(obj2);
       return new ConstructorFragment(_guard$2, "constructor", inputs, payable, gas);
     }
-    return new ConstructorFragment(_guard$2, "constructor", obj.inputs ? obj.inputs.map(ParamType.from) : [], !!obj.payable, obj.gas != null ? obj.gas : null);
+    return new ConstructorFragment(_guard$2, "constructor", obj2.inputs ? obj2.inputs.map(ParamType.from) : [], !!obj2.payable, obj2.gas != null ? obj2.gas : null);
   }
   /**
    *  Returns ``true`` and provides a type guard if %%value%% is a
@@ -16139,52 +16139,52 @@ class FallbackFragment extends Fragment {
   /**
    *  Returns a new **FallbackFragment** for %%obj%%.
    */
-  static from(obj) {
-    if (FallbackFragment.isFragment(obj)) {
-      return obj;
+  static from(obj2) {
+    if (FallbackFragment.isFragment(obj2)) {
+      return obj2;
     }
-    if (typeof obj === "string") {
+    if (typeof obj2 === "string") {
       try {
-        return FallbackFragment.from(lex(obj));
+        return FallbackFragment.from(lex(obj2));
       } catch (error) {
-        assertArgument(false, "invalid fallback fragment", "obj", obj);
+        assertArgument(false, "invalid fallback fragment", "obj", obj2);
       }
-    } else if (obj instanceof TokenString) {
-      const errorObj = obj.toString();
-      const topIsValid = obj.peekKeyword(setify(["fallback", "receive"]));
+    } else if (obj2 instanceof TokenString) {
+      const errorObj = obj2.toString();
+      const topIsValid = obj2.peekKeyword(setify(["fallback", "receive"]));
       assertArgument(topIsValid, "type must be fallback or receive", "obj", errorObj);
-      const type = obj.popKeyword(setify(["fallback", "receive"]));
+      const type = obj2.popKeyword(setify(["fallback", "receive"]));
       if (type === "receive") {
-        const inputs2 = consumeParams(obj);
+        const inputs2 = consumeParams(obj2);
         assertArgument(inputs2.length === 0, `receive cannot have arguments`, "obj.inputs", inputs2);
-        consumeKeywords(obj, setify(["payable"]));
-        consumeEoi(obj);
+        consumeKeywords(obj2, setify(["payable"]));
+        consumeEoi(obj2);
         return new FallbackFragment(_guard$2, [], true);
       }
-      let inputs = consumeParams(obj);
+      let inputs = consumeParams(obj2);
       if (inputs.length) {
         assertArgument(inputs.length === 1 && inputs[0].type === "bytes", "invalid fallback inputs", "obj.inputs", inputs.map((i) => i.format("minimal")).join(", "));
       } else {
         inputs = [ParamType.from("bytes")];
       }
-      const mutability = consumeMutability(obj);
+      const mutability = consumeMutability(obj2);
       assertArgument(mutability === "nonpayable" || mutability === "payable", "fallback cannot be constants", "obj.stateMutability", mutability);
-      if (consumeKeywords(obj, setify(["returns"])).has("returns")) {
-        const outputs = consumeParams(obj);
+      if (consumeKeywords(obj2, setify(["returns"])).has("returns")) {
+        const outputs = consumeParams(obj2);
         assertArgument(outputs.length === 1 && outputs[0].type === "bytes", "invalid fallback outputs", "obj.outputs", outputs.map((i) => i.format("minimal")).join(", "));
       }
-      consumeEoi(obj);
+      consumeEoi(obj2);
       return new FallbackFragment(_guard$2, inputs, mutability === "payable");
     }
-    if (obj.type === "receive") {
+    if (obj2.type === "receive") {
       return new FallbackFragment(_guard$2, [], true);
     }
-    if (obj.type === "fallback") {
+    if (obj2.type === "fallback") {
       const inputs = [ParamType.from("bytes")];
-      const payable = obj.stateMutability === "payable";
+      const payable = obj2.stateMutability === "payable";
       return new FallbackFragment(_guard$2, inputs, payable);
     }
-    assertArgument(false, "invalid fallback description", "obj", obj);
+    assertArgument(false, "invalid fallback description", "obj", obj2);
   }
   /**
    *  Returns ``true`` and provides a type guard if %%value%% is a
@@ -16282,44 +16282,44 @@ class FunctionFragment extends NamedFragment {
   /**
    *  Returns a new **FunctionFragment** for %%obj%%.
    */
-  static from(obj) {
-    if (FunctionFragment.isFragment(obj)) {
-      return obj;
+  static from(obj2) {
+    if (FunctionFragment.isFragment(obj2)) {
+      return obj2;
     }
-    if (typeof obj === "string") {
+    if (typeof obj2 === "string") {
       try {
-        return FunctionFragment.from(lex(obj));
+        return FunctionFragment.from(lex(obj2));
       } catch (error) {
-        assertArgument(false, "invalid function fragment", "obj", obj);
+        assertArgument(false, "invalid function fragment", "obj", obj2);
       }
-    } else if (obj instanceof TokenString) {
-      const name = consumeName("function", obj);
-      const inputs = consumeParams(obj);
-      const mutability = consumeMutability(obj);
+    } else if (obj2 instanceof TokenString) {
+      const name = consumeName("function", obj2);
+      const inputs = consumeParams(obj2);
+      const mutability = consumeMutability(obj2);
       let outputs = [];
-      if (consumeKeywords(obj, setify(["returns"])).has("returns")) {
-        outputs = consumeParams(obj);
+      if (consumeKeywords(obj2, setify(["returns"])).has("returns")) {
+        outputs = consumeParams(obj2);
       }
-      const gas = consumeGas(obj);
-      consumeEoi(obj);
+      const gas = consumeGas(obj2);
+      consumeEoi(obj2);
       return new FunctionFragment(_guard$2, name, mutability, inputs, outputs, gas);
     }
-    let stateMutability = obj.stateMutability;
+    let stateMutability = obj2.stateMutability;
     if (stateMutability == null) {
       stateMutability = "payable";
-      if (typeof obj.constant === "boolean") {
+      if (typeof obj2.constant === "boolean") {
         stateMutability = "view";
-        if (!obj.constant) {
+        if (!obj2.constant) {
           stateMutability = "payable";
-          if (typeof obj.payable === "boolean" && !obj.payable) {
+          if (typeof obj2.payable === "boolean" && !obj2.payable) {
             stateMutability = "nonpayable";
           }
         }
-      } else if (typeof obj.payable === "boolean" && !obj.payable) {
+      } else if (typeof obj2.payable === "boolean" && !obj2.payable) {
         stateMutability = "nonpayable";
       }
     }
-    return new FunctionFragment(_guard$2, obj.name, stateMutability, obj.inputs ? obj.inputs.map(ParamType.from) : [], obj.outputs ? obj.outputs.map(ParamType.from) : [], obj.gas != null ? obj.gas : null);
+    return new FunctionFragment(_guard$2, obj2.name, stateMutability, obj2.inputs ? obj2.inputs.map(ParamType.from) : [], obj2.outputs ? obj2.outputs.map(ParamType.from) : [], obj2.gas != null ? obj2.gas : null);
   }
   /**
    *  Returns ``true`` and provides a type guard if %%value%% is a
@@ -16346,20 +16346,20 @@ class StructFragment extends NamedFragment {
   /**
    *  Returns a new **StructFragment** for %%obj%%.
    */
-  static from(obj) {
-    if (typeof obj === "string") {
+  static from(obj2) {
+    if (typeof obj2 === "string") {
       try {
-        return StructFragment.from(lex(obj));
+        return StructFragment.from(lex(obj2));
       } catch (error) {
-        assertArgument(false, "invalid struct fragment", "obj", obj);
+        assertArgument(false, "invalid struct fragment", "obj", obj2);
       }
-    } else if (obj instanceof TokenString) {
-      const name = consumeName("struct", obj);
-      const inputs = consumeParams(obj);
-      consumeEoi(obj);
+    } else if (obj2 instanceof TokenString) {
+      const name = consumeName("struct", obj2);
+      const inputs = consumeParams(obj2);
+      consumeEoi(obj2);
       return new StructFragment(_guard$2, name, inputs);
     }
-    return new StructFragment(_guard$2, obj.name, obj.inputs ? obj.inputs.map(ParamType.from) : []);
+    return new StructFragment(_guard$2, obj2.name, obj2.inputs ? obj2.inputs.map(ParamType.from) : []);
   }
   // @TODO: fix this return type
   /**
@@ -21158,8 +21158,8 @@ function injectCommonNetworks() {
   registerEth("optimism-sepolia", 11155420, {});
   registerEth("xdai", 100, { ensNetwork: 1 });
 }
-function copy$2(obj) {
-  return JSON.parse(JSON.stringify(obj));
+function copy$2(obj2) {
+  return JSON.parse(JSON.stringify(obj2));
 }
 class PollingBlockSubscriber {
   /**
@@ -22985,8 +22985,8 @@ throwUnsupported_fn = function(suffix, operation) {
   assert(false, `VoidSigner cannot sign ${suffix}`, "UNSUPPORTED_OPERATION", { operation });
 };
 let VoidSigner = _VoidSigner;
-function copy(obj) {
-  return JSON.parse(JSON.stringify(obj));
+function copy(obj2) {
+  return JSON.parse(JSON.stringify(obj2));
 }
 class FilterIdSubscriber {
   /**
@@ -27190,8 +27190,8 @@ function fourCC(b2, at) {
 function roundTo(value, scale) {
   if (!Number.isFinite(value))
     return void 0;
-  const rounded = Math.round(Math.abs(value) * scale) / scale;
-  const signed2 = value < 0 ? -rounded : rounded;
+  const rounded2 = Math.round(Math.abs(value) * scale) / scale;
+  const signed2 = value < 0 ? -rounded2 : rounded2;
   return signed2 === 0 ? 0 : signed2;
 }
 function millis(amount, perSecond) {
@@ -27546,21 +27546,21 @@ async function readGeo(tiff, gps) {
   const alt = await tiff.rational(gps, TAG_GPS_ALT);
   if (alt !== void 0) {
     const below = await tiff.uint(gps, TAG_GPS_ALT_REF) === 1;
-    const rounded = roundTo(below ? -Math.abs(alt) : alt, 10);
-    if (rounded !== void 0)
-      geo.alt = rounded;
+    const rounded2 = roundTo(below ? -Math.abs(alt) : alt, 10);
+    if (rounded2 !== void 0)
+      geo.alt = rounded2;
   }
   const heading = await tiff.rational(gps, TAG_GPS_IMG_DIRECTION);
   if (heading !== void 0 && heading >= 0 && heading <= 360) {
-    const rounded = roundTo(heading, 10);
-    if (rounded !== void 0)
-      geo.heading = rounded;
+    const rounded2 = roundTo(heading, 10);
+    if (rounded2 !== void 0)
+      geo.heading = rounded2;
   }
   const accuracy = await tiff.rational(gps, TAG_GPS_H_ERROR);
   if (accuracy !== void 0 && accuracy >= 0) {
-    const rounded = roundTo(accuracy, 10);
-    if (rounded !== void 0)
-      geo.accuracy_m = rounded;
+    const rounded2 = roundTo(accuracy, 10);
+    if (rounded2 !== void 0)
+      geo.accuracy_m = rounded2;
   }
   return geo;
 }
@@ -28432,6 +28432,1358 @@ function buildFileObject(name, size, content, meta = {}) {
   file.meta = withoutUndefined(meta);
   return file;
 }
+const str = { t: "str" };
+const u64 = { t: "u64" };
+const f64 = { t: "f64" };
+const bool = { t: "bool" };
+const strmap = { t: "strmap" };
+const arr = (item) => ({ t: "arr", item });
+const obj = (fields, flatten2 = false) => ({ t: "obj", fields, flatten: flatten2 });
+const RUST_WHITESPACE = "\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const RUST_SURROUNDING_WHITESPACE = new RegExp(`^[${RUST_WHITESPACE}]|[${RUST_WHITESPACE}]$`);
+const RUST_ANY_WHITESPACE = new RegExp(`[${RUST_WHITESPACE}]`);
+const MAX_SAFE = Number.MAX_SAFE_INTEGER;
+function invalid$2(message) {
+  return new NdnError("InvalidData", message);
+}
+function setOwn(target, key, value) {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+function shapeError(typeName, path, expected) {
+  return new NdnError("DecodeError", `invalid ${typeName}: ${path} must be ${expected}`);
+}
+const isRecord$2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+function decodeValue(value, shape, path, typeName) {
+  switch (shape.t) {
+    case "str":
+      if (typeof value !== "string")
+        throw shapeError(typeName, path, "a string");
+      return value;
+    case "u64":
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+        throw shapeError(typeName, path, "a non-negative integer");
+      }
+      return value;
+    case "f64":
+      if (typeof value !== "number" || !Number.isFinite(value))
+        throw shapeError(typeName, path, "a number");
+      return value;
+    case "bool":
+      if (typeof value !== "boolean")
+        throw shapeError(typeName, path, "a boolean");
+      return value;
+    case "json":
+      return value;
+    case "strmap": {
+      if (!isRecord$2(value))
+        throw shapeError(typeName, path, "an object");
+      const out = {};
+      for (const [key, item] of Object.entries(value)) {
+        if (typeof item !== "string")
+          throw shapeError(typeName, `${path}.${key}`, "a string");
+        setOwn(out, key, item);
+      }
+      return out;
+    }
+    case "arr":
+      if (!Array.isArray(value))
+        throw shapeError(typeName, path, "an array");
+      return value.map((item, i) => decodeValue(item, shape.item, `${path}[${i}]`, typeName));
+    case "obj": {
+      if (!isRecord$2(value))
+        throw shapeError(typeName, path || typeName, "an object");
+      const out = {};
+      for (const field of shape.fields) {
+        const raw = value[field.key];
+        const fieldPath = path ? `${path}.${field.key}` : field.key;
+        if (raw === void 0) {
+          if (field.req)
+            throw new NdnError("DecodeError", `invalid ${typeName}: missing field \`${field.key}\``);
+          continue;
+        }
+        if (raw === null) {
+          if (field.req || field.omit && !field.nullable)
+            decodeValue(raw, field.shape, fieldPath, typeName);
+          continue;
+        }
+        const decoded = decodeValue(raw, field.shape, fieldPath, typeName);
+        if (field.omit === "false" && decoded === false)
+          continue;
+        if (field.omit === "empty" && (Array.isArray(decoded) ? decoded.length === 0 : isRecord$2(decoded) && Object.keys(decoded).length === 0))
+          continue;
+        setOwn(out, field.key, decoded);
+      }
+      if (shape.flatten) {
+        const declared = new Set(shape.fields.map((f2) => f2.key));
+        for (const [key, item] of Object.entries(value)) {
+          if (!declared.has(key))
+            setOwn(out, key, item);
+        }
+      }
+      return out;
+    }
+  }
+}
+function hasFloat(value, path = "", allowed = []) {
+  if (allowed.includes(path))
+    return false;
+  if (typeof value === "number")
+    return !Number.isInteger(value);
+  if (Array.isArray(value))
+    return value.some((item) => hasFloat(item, path, allowed));
+  if (isRecord$2(value)) {
+    return Object.entries(value).some(([key, item]) => hasFloat(item, path ? `${path}.${key}` : key, allowed));
+  }
+  return false;
+}
+function fromJsonChecked(objType, value, shape, validate, opts = {}) {
+  var _a2;
+  const label = opts.label ?? objType;
+  if (!isRecord$2(value))
+    throw invalid$2(`a ${label} is a JSON object`);
+  if (hasFloat(value, "", opts.floatPaths))
+    throw invalid$2("floating point numbers are not allowed");
+  (_a2 = opts.before) == null ? void 0 : _a2.call(opts, value);
+  const [objId] = buildNamedObjectByJson(objType, value);
+  const decoded = decodeValue(value, shape, "", label);
+  validate(decoded);
+  const [normalizedId] = buildNamedObjectByJson(objType, decoded);
+  if (!normalizedId.equals(objId))
+    throw invalid$2(`${label} JSON is not in canonical form`);
+  return [decoded, objId];
+}
+const charCount = (text) => Array.from(text).length;
+const utf8Length$1 = (text) => new TextEncoder().encode(text).length;
+function isHttpUrl(value) {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && url.hostname !== "";
+  } catch {
+    return false;
+  }
+}
+function parseObjIdLoose(value) {
+  try {
+    const id2 = ObjId.fromString(value);
+    return id2.objType !== "" && id2.objHash.length === 32 ? id2 : null;
+  } catch {
+    return null;
+  }
+}
+const OBJ_TYPE_FEED = "cyfeed";
+const OBJ_TYPE_PRODUCT = "cyprod";
+const OBJ_TYPE_ORDER = "cyorder";
+const OBJ_TYPE_EVENT = "cyevent";
+const OBJ_TYPE_MAIL = "cymail";
+const FEED_NOUN_TYPES = [OBJ_TYPE_PRODUCT, OBJ_TYPE_ORDER, OBJ_TYPE_EVENT, OBJ_TYPE_MAIL];
+const FEED_MAX_OBJECT_BYTES = 65536;
+const FEED_MAX_INLINE_TEXT = 8e3;
+const FEED_MAX_MEDIA_PARTS = 9;
+const FEED_TAG_LIMITS = [["topic", 16], ["person", 16], ["place", 4]];
+const FEED_MAX_TAG_CHARS = 64;
+const FEED_MAX_MENTIONS = 20;
+const FEED_MAX_STATUS_TEXT = 40;
+const FEED_MAX_STATUS_PRESET = 64;
+const FEED_MAX_SOURCE_NAME = 120;
+const FEED_KINDS = ["post", "comment"];
+const FEED_COMMENT_TYPES = ["text", "like", "dislike", "bookmark", "repost", "quote"];
+const FEED_ACTS = ["added", "changed", "removed"];
+const KNOWN_CONTENT_TYPES = ["files", "text", "image", "video", "audio", "article", "link", "product", "order", "event", "email"];
+const WRAPS_RULE = {
+  product: [null, OBJ_TYPE_PRODUCT],
+  order: [OBJ_TYPE_ORDER],
+  event: [OBJ_TYPE_EVENT],
+  email: [OBJ_TYPE_MAIL],
+  article: [null, OBJ_TYPE_FILE, OBJ_TYPE_DIR]
+};
+const FEED_OBJECT_RESERVED_KEYS = [
+  "kind",
+  "comment_type",
+  "publisher",
+  "iat",
+  "nonce",
+  "entry",
+  "content",
+  "wraps",
+  "references",
+  "tags",
+  "source",
+  "act",
+  "link",
+  "publication_category",
+  "base_on",
+  "mentions"
+];
+const FIELD = (key, shape, extra = {}) => ({ key, shape, ...extra });
+const FEED_SHAPE = obj([
+  FIELD("kind", str, { req: true }),
+  FIELD("comment_type", str),
+  FIELD("publisher", str, { req: true }),
+  FIELD("iat", u64, { req: true }),
+  FIELD("nonce", str),
+  FIELD("entry", str),
+  FIELD("content", obj([
+    FIELD("type", str, { req: true }),
+    FIELD("text", str),
+    FIELD("title", str),
+    FIELD("summary", str),
+    FIELD("cover", str),
+    FIELD("media", arr(obj([FIELD("object", str, { req: true }), FIELD("alt", str)])), { omit: "empty" }),
+    FIELD("user_status", obj([FIELD("preset", str), FIELD("text", str)]))
+  ])),
+  FIELD("wraps", str),
+  FIELD("references", arr(obj([FIELD("relation", str, { req: true }), FIELD("object_id", str, { req: true })])), { omit: "empty" }),
+  FIELD("tags", arr(str), { omit: "empty" }),
+  FIELD("source", obj([
+    FIELD("kind", str, { req: true }),
+    FIELD("original_url", str, { req: true }),
+    FIELD("original_author", str),
+    FIELD("name", str),
+    FIELD("captured_at_ms", u64, { req: true }),
+    FIELD("section", str)
+  ])),
+  FIELD("act", str),
+  FIELD("link", str),
+  FIELD("publication_category", str),
+  FIELD("base_on", str),
+  FIELD("mentions", obj([FIELD("dids", arr(str), { omit: "empty" })]), { omit: "empty", nullable: true })
+], true);
+function feedTagDimension(tag) {
+  if (tag.startsWith("person:"))
+    return "person";
+  if (tag.startsWith("place:"))
+    return "place";
+  return "topic";
+}
+function feedTagValue(tag) {
+  const dimension = feedTagDimension(tag);
+  return dimension === "topic" ? tag : tag.slice(dimension.length + 1);
+}
+const RUST_TRIM = new RegExp(`^[${RUST_WHITESPACE}]+|[${RUST_WHITESPACE}]+$`, "g");
+const rustTrim = (text) => text.replace(RUST_TRIM, "");
+function validateFeedTags(tags) {
+  for (const tag of tags) {
+    if (rustTrim(feedTagValue(tag)) === "" || charCount(tag) > FEED_MAX_TAG_CHARS) {
+      throw invalid$2(`a tag has 1–${FEED_MAX_TAG_CHARS} characters`);
+    }
+  }
+  for (const [dimension, limit] of FEED_TAG_LIMITS) {
+    if (tags.filter((tag) => feedTagDimension(tag) === dimension).length > limit) {
+      throw invalid$2(dimension === "topic" ? `at most ${limit} tags` : `at most ${limit} ${dimension} tags`);
+    }
+  }
+}
+function validateFeedMentions(dids) {
+  if (dids.length > FEED_MAX_MENTIONS)
+    throw invalid$2(`at most ${FEED_MAX_MENTIONS} mentions`);
+  const seen = /* @__PURE__ */ new Set();
+  for (const did of dids) {
+    if (!did.startsWith("did:") || seen.has(did))
+      throw invalid$2("mentions are distinct DIDs");
+    seen.add(did);
+  }
+}
+function validateFeedUserStatus(status) {
+  const text = status.text === void 0 ? void 0 : rustTrim(status.text) || void 0;
+  const preset = status.preset || void 0;
+  if (text === void 0 && preset === void 0)
+    throw invalid$2("a status has a preset or a text");
+  if (text !== void 0 && charCount(text) > FEED_MAX_STATUS_TEXT || preset !== void 0 && charCount(preset) > FEED_MAX_STATUS_PRESET) {
+    throw invalid$2(`a status text has at most ${FEED_MAX_STATUS_TEXT} characters`);
+  }
+}
+function parseObjRef(field, value) {
+  if (value.includes("://"))
+    throw invalid$2(`${field} must be an ObjId, not a URL`);
+  const id2 = parseObjIdLoose(value);
+  if (!id2)
+    throw invalid$2(`${field}: invalid ObjId ${JSON.stringify(value)}`);
+  return id2;
+}
+function validEntry(entry) {
+  if (entry.startsWith("did:")) {
+    const second = entry.indexOf(":", 4);
+    return second > 4 && second < entry.length - 1;
+  }
+  try {
+    const url = new URL(entry);
+    return (url.protocol === "https:" || url.protocol === "cyfs:") && url.hostname !== "";
+  } catch {
+    return false;
+  }
+}
+function validateFeedObject(feed) {
+  if (!feed.publisher.startsWith("did:"))
+    throw invalid$2("publisher must be a DID");
+  if (feed.kind === "post" && feed.comment_type !== void 0)
+    throw invalid$2("a post has no comment_type");
+  if (feed.kind === "comment" && feed.comment_type === void 0)
+    throw invalid$2("a comment needs comment_type");
+  if (feed.entry !== void 0 && !validEntry(feed.entry))
+    throw invalid$2("entry must be a DID or an https:// / cyfs:// URL");
+  const wraps = feed.wraps === void 0 ? void 0 : parseObjRef("wraps", feed.wraps);
+  if (feed.base_on !== void 0)
+    parseObjRef("base_on", feed.base_on);
+  for (const reference of feed.references ?? []) {
+    if (reference.relation === "")
+      throw invalid$2("reference relation is empty");
+    parseObjRef("references.object_id", reference.object_id);
+  }
+  const content = feed.content;
+  if (content) {
+    if (content.type === "")
+      throw invalid$2("content.type is empty");
+    if (content.cover !== void 0)
+      parseObjRef("content.cover", content.cover);
+    const media = content.media ?? [];
+    if (media.length > FEED_MAX_MEDIA_PARTS)
+      throw invalid$2(`at most ${FEED_MAX_MEDIA_PARTS} media parts`);
+    for (const part of media)
+      parseObjRef("content.media.object", part.object);
+    if (content.user_status)
+      validateFeedUserStatus(content.user_status);
+    const inline2 = [content.text, content.title, content.summary].reduce((sum, text) => sum + (text === void 0 ? 0 : charCount(text)), 0);
+    if (inline2 > FEED_MAX_INLINE_TEXT) {
+      throw invalid$2(`inline content exceeds ${FEED_MAX_INLINE_TEXT} characters; wrap a file instead`);
+    }
+    const wrapsType = wraps ? wraps.objType : null;
+    const rule = WRAPS_RULE[content.type];
+    const matches = rule ? rule.includes(wrapsType) : !KNOWN_CONTENT_TYPES.includes(content.type) || wrapsType === null || !FEED_NOUN_TYPES.includes(wrapsType);
+    if (!matches)
+      throw invalid$2(`content.type ${content.type} does not match wraps ${wrapsType ?? "(none)"}`);
+  }
+  if (feed.link !== void 0 && !isHttpUrl(feed.link))
+    throw invalid$2("link must be an http(s) URL");
+  const source = feed.source;
+  if (source) {
+    if (source.kind === "")
+      throw invalid$2("source.kind is empty");
+    if (!isHttpUrl(source.original_url))
+      throw invalid$2("source.original_url must be an http(s) URL");
+    if (source.name !== void 0 && (rustTrim(source.name) === "" || charCount(source.name) > FEED_MAX_SOURCE_NAME)) {
+      throw invalid$2(`source.name has 1–${FEED_MAX_SOURCE_NAME} characters`);
+    }
+    if (source.section !== void 0) {
+      if (source.section === "")
+        throw invalid$2("source.section is empty");
+      if (feed.act === void 0)
+        throw invalid$2("source.section is only allowed with act");
+    }
+  }
+  if (feed.act !== void 0) {
+    if (!feed.source || feed.wraps === void 0)
+      throw invalid$2("act requires source and wraps");
+    if (feed.act !== "added" && feed.base_on === void 0)
+      throw invalid$2(`act ${feed.act} requires base_on`);
+  }
+  if (feed.publication_category === "")
+    throw invalid$2("publication_category is empty");
+  validateFeedTags(feed.tags ?? []);
+  if (feed.mentions)
+    validateFeedMentions(feed.mentions.dids ?? []);
+  const commentOn = (feed.references ?? []).filter((r) => r.relation === "comment_on").length;
+  const hasText = (content == null ? void 0 : content.text) !== void 0 && rustTrim(content.text) !== "";
+  switch (feed.comment_type) {
+    case "text":
+      if (commentOn !== 1)
+        throw invalid$2("a text comment references exactly one comment_on target");
+      if (!hasText)
+        throw invalid$2("a text comment needs text");
+      break;
+    case "like":
+    case "dislike":
+    case "bookmark":
+      if (commentOn !== 1 || feed.wraps !== void 0)
+        throw invalid$2("a like/dislike/bookmark references exactly one comment_on target");
+      break;
+    case "repost":
+      if (feed.wraps === void 0)
+        throw invalid$2("a repost wraps its target");
+      break;
+    case "quote":
+      if (feed.wraps === void 0 || !hasText)
+        throw invalid$2("a quote wraps its target and carries text");
+      break;
+    default:
+      if (feed.content === void 0 && feed.wraps === void 0)
+        throw invalid$2("a post is self-contained or wraps an object");
+  }
+  for (const [key, value] of Object.entries(feed)) {
+    if (!FEED_OBJECT_RESERVED_KEYS.includes(key) && hasFloat(value, key))
+      throw invalid$2("floating point numbers are not allowed");
+  }
+  if (utf8Length$1(JSON.stringify(feed)) > FEED_MAX_OBJECT_BYTES)
+    throw invalid$2("object too large");
+}
+function checkClosed(raw, field, allowed) {
+  const value = raw[field];
+  if (value === void 0 || value === null)
+    return;
+  if (typeof value !== "string" || !allowed.includes(value))
+    throw invalid$2(`${field} must be one of ${allowed.join(", ")}`);
+}
+function feedObjectFromJsonChecked(value) {
+  return fromJsonChecked(OBJ_TYPE_FEED, value, FEED_SHAPE, validateFeedObject, {
+    label: "FeedObject",
+    before: (raw) => {
+      checkClosed(raw, "kind", FEED_KINDS);
+      checkClosed(raw, "comment_type", FEED_COMMENT_TYPES);
+      checkClosed(raw, "act", FEED_ACTS);
+    }
+  });
+}
+function feedObjectId(feed) {
+  return buildNamedObjectByJson(OBJ_TYPE_FEED, feed)[0];
+}
+function feedCommentTarget(feed) {
+  var _a2, _b2;
+  if (feed.comment_type === "repost" || feed.comment_type === "quote")
+    return feed.wraps;
+  if (feed.comment_type === void 0)
+    return void 0;
+  return (_b2 = (_a2 = feed.references) == null ? void 0 : _a2.find((r) => r.relation === "comment_on")) == null ? void 0 : _b2.object_id;
+}
+function feedChildObjs(feed) {
+  const content = feed.content;
+  return [feed.wraps, content == null ? void 0 : content.cover, ...((content == null ? void 0 : content.media) ?? []).map((m) => m.object)].filter((id2) => id2 !== void 0);
+}
+const RECORD_MAX_OBJECT_BYTES = 65536;
+const RECORD_MAX_SAFE_INTEGER = MAX_SAFE;
+const RECORD_MAX_IMAGES = 9;
+const RECORD_MAX_URL_CHARS = 2048;
+const RECORD_MAX_VARIANT_ITEMS = 8;
+const PARTY_RSVP = ["accepted", "declined", "tentative", "needs_action"];
+const F = (key, shape, extra = {}) => ({ key, shape, ...extra });
+const OPT_LIST = { omit: "empty" };
+const MONEY = obj([F("amount", u64, { req: true }), F("currency", str, { req: true })]);
+const PARTY = obj([
+  F("name", str),
+  F("email", str),
+  F("url", str),
+  F("did", str),
+  F("role", str),
+  F("rsvp", str),
+  F("self", bool, { omit: "false" })
+]);
+const GEO = obj([F("lat", f64, { req: true }), F("lon", f64, { req: true }), F("alt", f64), F("heading", f64), F("accuracy_m", f64)]);
+const PLACE = obj([
+  F("name", str),
+  F("address", str),
+  F("locality", str),
+  F("region", str),
+  F("country", str),
+  F("postal_code", str),
+  F("geo", GEO)
+]);
+const RECIPIENT = obj([F("name", str), F("phone", str), F("place", PLACE, { req: true })]);
+function checkText(field, value, max, multiline) {
+  if (value === "")
+    throw invalid$2(`${field} is empty`);
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    const control2 = code <= 31 || code >= 127 && code <= 159;
+    if (control2 && !(multiline && (char === "\n" || char === "	")))
+      throw invalid$2(`${field} has control characters`);
+  }
+  if (RUST_SURROUNDING_WHITESPACE.test(value))
+    throw invalid$2(`${field} has surrounding whitespace`);
+  if (charCount(value) > max)
+    throw invalid$2(`${field} exceeds ${max} characters`);
+}
+const checkLine = (field, value, max) => checkText(field, value, max, false);
+const checkPara = (field, value, max) => checkText(field, value, max, true);
+const checkOptLine = (field, value, max) => {
+  if (value !== void 0)
+    checkLine(field, value, max);
+};
+function checkUrl(field, value) {
+  checkLine(field, value, RECORD_MAX_URL_CHARS);
+  if (!isHttpUrl(value))
+    throw invalid$2(`${field} must be an http(s) URL`);
+}
+const checkOptUrl = (field, value) => {
+  if (value !== void 0)
+    checkUrl(field, value);
+};
+function checkSafe(field, value) {
+  if (value > MAX_SAFE)
+    throw invalid$2(`${field} exceeds 2^53-1`);
+}
+function checkOneOf(field, value, allowed) {
+  if (!allowed.includes(value))
+    throw invalid$2(`${field} must be one of ${allowed.join(", ")}`);
+}
+const checkOptOneOf = (field, value, allowed) => {
+  if (value !== void 0)
+    checkOneOf(field, value, allowed);
+};
+function checkMax(field, length, max) {
+  if (length > max)
+    throw invalid$2(`${field} has more than ${max} entries`);
+}
+const isLeap = (y) => y % 4 === 0 && y % 100 !== 0 || y % 400 === 0;
+function validDate(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m)
+    return false;
+  const y = +m[1], mo = +m[2], d = +m[3];
+  const days = [31, isLeap(y) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+  return mo >= 1 && mo <= 12 && d >= 1 && d <= days;
+}
+function validLocalDatetime(value) {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})$/.exec(value);
+  return !!m && validDate(m[1]) && +m[2] <= 23 && +m[3] <= 59 && +m[4] <= 59;
+}
+const isRecordDate = validDate;
+const isLocalDatetime = validLocalDatetime;
+function checkDate(field, value) {
+  if (!validDate(value))
+    throw invalid$2(`${field} must be a date YYYY-MM-DD`);
+}
+const checkOptDate = (field, value) => {
+  if (value !== void 0)
+    checkDate(field, value);
+};
+function checkLocalDatetime(field, value) {
+  if (!validLocalDatetime(value))
+    throw invalid$2(`${field} must be a local time YYYY-MM-DDTHH:MM:SS`);
+}
+function isFileRef(value) {
+  try {
+    const id2 = ObjId.fromString(value);
+    return id2.objType === OBJ_TYPE_FILE && id2.objHash.length === 32 && id2.toString() === value;
+  } catch {
+    return false;
+  }
+}
+function checkFileRef(field, value) {
+  if (!isFileRef(value))
+    throw invalid$2(`${field} must be a cyfile ObjId`);
+}
+const checkOptFileRef = (field, value) => {
+  if (value !== void 0)
+    checkFileRef(field, value);
+};
+function checkImages(field, images) {
+  checkMax(field, images.length, RECORD_MAX_IMAGES);
+  images.forEach((image, i) => checkFileRef(`${field}[${i}]`, image));
+}
+function isRecordSite(value) {
+  const label = (part) => /^[a-z0-9-]{1,63}$/.test(part) && !part.startsWith("-") && !part.endsWith("-");
+  return value.length <= 253 && !value.startsWith("www.") && value.split(".").every(label);
+}
+function checkSite(field, value) {
+  if (!isRecordSite(value))
+    throw invalid$2(`${field} must be a lowercase host name without www.`);
+}
+function checkLang(field, value) {
+  const parts = value.split("-");
+  const ok = value.length <= 35 && /^[A-Za-z]{2,8}$/.test(parts[0]) && parts.slice(1).every((p) => /^[A-Za-z0-9]{1,8}$/.test(p));
+  if (!ok)
+    throw invalid$2(`${field} must be a BCP 47 language tag`);
+}
+const checkOptLang = (field, value) => {
+  if (value !== void 0)
+    checkLang(field, value);
+};
+function checkTz(field, value) {
+  if (!/^[A-Za-z0-9_+/-]{1,64}$/.test(value) || value.startsWith("/") || value.endsWith("/")) {
+    throw invalid$2(`${field} must be an IANA time zone name`);
+  }
+}
+function checkEmail(field, value) {
+  checkLine(field, value, 254);
+  const at = value.indexOf("@");
+  const ok = at > 0 && at < value.length - 1 && !RUST_ANY_WHITESPACE.test(value) && !/[A-Z]/.test(value);
+  if (!ok)
+    throw invalid$2(`${field} must be a lowercase email address`);
+}
+function compareCodePoints(a, b2) {
+  const x = Array.from(a, (c) => c.codePointAt(0));
+  const y = Array.from(b2, (c) => c.codePointAt(0));
+  for (let i = 0; i < Math.min(x.length, y.length); i++)
+    if (x[i] !== y[i])
+      return x[i] - y[i];
+  return x.length - y.length;
+}
+function checkVariant(field, variant) {
+  const entries = Object.entries(variant ?? {});
+  checkMax(field, entries.length, RECORD_MAX_VARIANT_ITEMS);
+  entries.sort(([a], [b2]) => compareCodePoints(a, b2));
+  for (const [key, value] of entries) {
+    checkLine(`${field} key`, key, 64);
+    checkLine(`${field}.${key}`, value, 120);
+  }
+}
+function checkItemIndexes(field, indexes, items) {
+  const list = indexes ?? [];
+  checkMax(field, list.length, 100);
+  const seen = /* @__PURE__ */ new Set();
+  for (const index2 of list) {
+    if (index2 >= items || seen.has(index2))
+      throw invalid$2(`${field} must list distinct indexes into items`);
+    seen.add(index2);
+  }
+}
+function checkMoney(field, money) {
+  checkSafe(`${field}.amount`, money.amount);
+  if (!/^[A-Z]{3}$/.test(money.currency))
+    throw invalid$2(`${field}.currency must be an ISO 4217 code`);
+}
+const checkOptMoney = (field, money) => {
+  if (money !== void 0)
+    checkMoney(field, money);
+};
+function checkPriceSet(field, price, low, high, others) {
+  checkOptMoney(`${field}.price`, price);
+  checkOptMoney(`${field}.low_price`, low);
+  checkOptMoney(`${field}.high_price`, high);
+  if (price && (low || high))
+    throw invalid$2(`${field}.price cannot be combined with low_price/high_price`);
+  if (low && high && low.amount > high.amount)
+    throw invalid$2(`${field}.low_price is above high_price`);
+  const currencies = [price, low, high, ...others].filter((m) => m !== void 0).map((m) => m.currency);
+  if (currencies.some((c) => c !== currencies[0]))
+    throw invalid$2(`${field} uses more than one currency`);
+}
+function checkParty(field, party, attendee) {
+  if (party.name === void 0 && party.email === void 0 && party.url === void 0) {
+    throw invalid$2(`${field} needs a name, email or url`);
+  }
+  checkOptLine(`${field}.name`, party.name, 200);
+  if (party.email !== void 0)
+    checkEmail(`${field}.email`, party.email);
+  checkOptUrl(`${field}.url`, party.url);
+  if (party.did !== void 0) {
+    checkLine(`${field}.did`, party.did, 256);
+    if (!party.did.startsWith("did:"))
+      throw invalid$2(`${field}.did must be a DID`);
+  }
+  checkOptLine(`${field}.role`, party.role, 64);
+  if (attendee) {
+    if (party.rsvp === void 0)
+      throw invalid$2(`${field}.rsvp is required`);
+    checkOneOf(`${field}.rsvp`, party.rsvp, PARTY_RSVP);
+  } else if (party.rsvp !== void 0 || party.self === true) {
+    throw invalid$2(`${field}: rsvp and self are only for attendees`);
+  }
+}
+const checkOptParty = (field, party) => {
+  if (party !== void 0)
+    checkParty(field, party, false);
+};
+function checkParties(field, parties, max) {
+  const list = parties ?? [];
+  checkMax(field, list.length, max);
+  list.forEach((party, i) => checkParty(`${field}[${i}]`, party, false));
+}
+const rounded = (value, scale) => Number.isFinite(value) && Math.round(value * scale) / scale === value;
+function checkPlace(field, place, geoAllowed) {
+  if (place.name === void 0 && place.address === void 0)
+    throw invalid$2(`${field} needs a name or an address`);
+  checkOptLine(`${field}.name`, place.name, 300);
+  checkOptLine(`${field}.address`, place.address, 500);
+  checkOptLine(`${field}.locality`, place.locality, 120);
+  checkOptLine(`${field}.region`, place.region, 120);
+  if (place.country !== void 0 && !/^[A-Z]{2}$/.test(place.country)) {
+    throw invalid$2(`${field}.country must be an ISO 3166-1 alpha-2 code`);
+  }
+  checkOptLine(`${field}.postal_code`, place.postal_code, 32);
+  const geo = place.geo;
+  if (geo) {
+    if (!geoAllowed)
+      throw invalid$2(`${field} has no geo`);
+    const inRange = geo.lat >= -90 && geo.lat <= 90 && geo.lon >= -180 && geo.lon <= 180;
+    const tenths = [geo.alt, geo.heading, geo.accuracy_m].every((v) => v === void 0 || rounded(v, 10));
+    if (!inRange || !rounded(geo.lat, 1e6) || !rounded(geo.lon, 1e6) || !tenths) {
+      throw invalid$2(`${field}.geo must be lat/lon with 6 decimals in range`);
+    }
+  }
+}
+function checkRecipient(field, recipient) {
+  checkOptLine(`${field}.name`, recipient.name, 200);
+  if (recipient.phone !== void 0) {
+    checkLine(`${field}.phone`, recipient.phone, 40);
+    if (RUST_ANY_WHITESPACE.test(recipient.phone))
+      throw invalid$2(`${field}.phone must not contain whitespace`);
+  }
+  checkPlace(`${field}.place`, recipient.place, false);
+}
+function checkMeta(record2, reserved) {
+  for (const [key, value] of Object.entries(record2)) {
+    if (!reserved.includes(key) && hasFloat(value, key))
+      throw invalid$2("floating point numbers are not allowed");
+  }
+}
+function checkSize(record2) {
+  if (utf8Length$1(JSON.stringify(record2)) > RECORD_MAX_OBJECT_BYTES)
+    throw invalid$2("object too large");
+}
+const isEmpty = (value) => Object.keys(value).length === 0;
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+const RUST_WS_EDGES = new RegExp(`^[${RUST_WHITESPACE}]+|[${RUST_WHITESPACE}]+$`, "g");
+function cut(text, max) {
+  const chars = Array.from(text);
+  return chars.length <= max ? text : chars.slice(0, max).join("").replace(RUST_WS_EDGES, "");
+}
+function cleanLine(text, max) {
+  if (typeof text !== "string")
+    return void 0;
+  const line = cut(text.replace(/[\s\u0085]+/g, " ").replace(CONTROL, "").replace(RUST_WS_EDGES, ""), max);
+  return line === "" ? void 0 : line;
+}
+function cleanPara(text, max) {
+  if (typeof text !== "string")
+    return void 0;
+  const para = text.replace(/\r\n?/g, "\n").replace(CONTROL, "").split("\n").map((line) => line.replace(/[ \t\u00a0]+/g, " ").replace(RUST_WS_EDGES, "")).join("\n").replace(/\n{3,}/g, "\n\n").replace(RUST_WS_EDGES, "");
+  const out = cut(para, max);
+  return out === "" ? void 0 : out;
+}
+function pruneEmpty(value) {
+  if (Array.isArray(value))
+    return value.map(pruneEmpty);
+  if (value === null || typeof value !== "object")
+    return value;
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    const pruned = pruneEmpty(item);
+    if (pruned === void 0 || pruned === null || pruned === "" || pruned === false)
+      continue;
+    if (Array.isArray(pruned) && pruned.length === 0)
+      continue;
+    if (typeof pruned === "object" && !Array.isArray(pruned) && Object.keys(pruned).length === 0)
+      continue;
+    out[key] = pruned;
+  }
+  return out;
+}
+const MINOR_UNITS = {
+  BHD: 3,
+  BIF: 0,
+  CLF: 4,
+  CLP: 0,
+  DJF: 0,
+  GNF: 0,
+  IQD: 3,
+  ISK: 0,
+  JOD: 3,
+  JPY: 0,
+  KMF: 0,
+  KRW: 0,
+  KWD: 3,
+  LYD: 3,
+  OMR: 3,
+  PYG: 0,
+  RWF: 0,
+  TND: 3,
+  UGX: 0,
+  UYI: 0,
+  UYW: 4,
+  VND: 0,
+  VUV: 0,
+  XAF: 0,
+  XOF: 0,
+  XPF: 0
+};
+function currencyMinorUnits(currency) {
+  return MINOR_UNITS[currency] ?? 2;
+}
+function moneyFromDecimal(value, currency) {
+  const code = currency.trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(code))
+    return null;
+  const units = currencyMinorUnits(code);
+  let text = typeof value === "number" ? value.toFixed(Math.min(units + 2, 8)) : value.replace(/[^\d.,]/g, "");
+  if (!/\d/.test(text))
+    return null;
+  const lastDot = text.lastIndexOf(".");
+  const lastComma = text.lastIndexOf(",");
+  const decimalAt = Math.max(lastDot, lastComma);
+  let intPart = text;
+  let frac = "";
+  if (decimalAt >= 0) {
+    const tail = text.slice(decimalAt + 1);
+    const separators = (text.match(/[.,]/g) ?? []).length;
+    const isDecimal = !(separators === 1 && tail.length === 3 && units !== 3) || lastDot >= 0 && lastComma >= 0;
+    if (isDecimal) {
+      intPart = text.slice(0, decimalAt);
+      frac = tail;
+    }
+  }
+  intPart = intPart.replace(/[.,]/g, "");
+  frac = frac.replace(/0+$/, "");
+  if (frac.length > units)
+    return null;
+  const amount = Number((intPart || "0") + frac.padEnd(units, "0"));
+  return Number.isSafeInteger(amount) ? { amount, currency: code } : null;
+}
+function gtinCheckDigitOk(digits2) {
+  if (!/^\d+$/.test(digits2))
+    return false;
+  const values = Array.from(digits2, Number);
+  const check2 = values.pop();
+  const sum = values.reverse().reduce((s, v, i) => s + (i % 2 === 0 ? v * 3 : v), 0);
+  return (10 - sum % 10) % 10 === check2;
+}
+function normalizeGtin(value) {
+  if (value === null || value === void 0)
+    return void 0;
+  const digits2 = String(value).replace(/\D/g, "");
+  if (![8, 12, 13, 14].includes(digits2.length))
+    return void 0;
+  const padded = digits2.padStart(14, "0");
+  return gtinCheckDigitOk(padded) ? padded : void 0;
+}
+function recordSiteOf(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/\.$/, "");
+    const site = host.startsWith("www.") ? host.slice(4) : host;
+    return isRecordSite(site) ? site : void 0;
+  } catch {
+    return void 0;
+  }
+}
+const PRODUCT_AVAILABILITY = ["in_stock", "out_of_stock", "preorder", "backorder", "limited", "discontinued"];
+const PRODUCT_CONDITION = ["new", "used", "refurbished", "damaged"];
+const PRODUCT_OBJECT_RESERVED_KEYS = [
+  "site",
+  "site_id",
+  "url",
+  "name",
+  "brand",
+  "mpn",
+  "gtin",
+  "variant",
+  "category",
+  "images",
+  "offer",
+  "rating_permille",
+  "lang"
+];
+const PRODUCT_SHAPE = obj([
+  F("site", str, { req: true }),
+  F("site_id", str),
+  F("url", str, { req: true }),
+  F("name", str, { req: true }),
+  F("brand", str),
+  F("mpn", str),
+  F("gtin", str),
+  F("variant", strmap, OPT_LIST),
+  F("category", str),
+  F("images", arr(str), OPT_LIST),
+  F("offer", obj([
+    F("price", MONEY),
+    F("low_price", MONEY),
+    F("high_price", MONEY),
+    F("list_price", MONEY),
+    F("availability", str),
+    F("condition", str),
+    F("seller", str),
+    F("shipping", MONEY)
+  ])),
+  F("rating_permille", u64),
+  F("lang", str)
+], true);
+function validateProductObject(p) {
+  checkSite("site", p.site);
+  checkOptLine("site_id", p.site_id, 128);
+  checkUrl("url", p.url);
+  checkLine("name", p.name, 300);
+  checkOptLine("brand", p.brand, 120);
+  checkOptLine("mpn", p.mpn, 64);
+  if (p.gtin !== void 0 && (p.gtin.length !== 14 || !gtinCheckDigitOk(p.gtin))) {
+    throw invalid$2("gtin must be 14 digits with a valid check digit");
+  }
+  checkVariant("variant", p.variant);
+  checkOptLine("category", p.category, 300);
+  checkImages("images", p.images ?? []);
+  const offer = p.offer;
+  if (offer) {
+    if (isEmpty(offer))
+      throw invalid$2("offer is empty");
+    checkOptMoney("offer.list_price", offer.list_price);
+    checkOptMoney("offer.shipping", offer.shipping);
+    checkPriceSet("offer", offer.price, offer.low_price, offer.high_price, [offer.list_price, offer.shipping]);
+    checkOptOneOf("offer.availability", offer.availability, PRODUCT_AVAILABILITY);
+    checkOptOneOf("offer.condition", offer.condition, PRODUCT_CONDITION);
+    checkOptLine("offer.seller", offer.seller, 120);
+  }
+  if (p.rating_permille !== void 0 && p.rating_permille > 1e3)
+    throw invalid$2("rating_permille must be 0–1000");
+  checkOptLang("lang", p.lang);
+  checkMeta(p, PRODUCT_OBJECT_RESERVED_KEYS);
+  checkSize(p);
+}
+function productObjectFromJsonChecked(value) {
+  return fromJsonChecked(OBJ_TYPE_PRODUCT, value, PRODUCT_SHAPE, validateProductObject);
+}
+const ORDER_STATUS = ["placed", "processing", "shipped", "delivered", "cancelled", "returned", "refunded"];
+const ORDER_FINAL_STATUS = ["delivered", "cancelled", "returned", "refunded"];
+const ORDER_CHARGE_KIND = ["subtotal", "shipping", "tax", "discount", "fee", "gift_card", "other"];
+const ORDER_SHIPMENT_STATUS = ["shipped", "delivered", "returned"];
+const ORDER_DOCUMENT_KIND = ["invoice", "receipt", "credit_note", "packing_slip", "return_label", "other"];
+const ORDER_MAX_ITEMS = 100;
+const ORDER_MAX_QUANTITY = 1e6;
+const ORDER_OBJECT_RESERVED_KEYS = [
+  "site",
+  "order_id",
+  "url",
+  "placed_on",
+  "status",
+  "seller",
+  "buyer",
+  "items",
+  "total",
+  "charges",
+  "payments",
+  "ship_to",
+  "bill_to",
+  "shipments",
+  "refunds",
+  "documents",
+  "notes"
+];
+const INDEXES = arr(u64);
+const ORDER_SHAPE = obj([
+  F("site", str, { req: true }),
+  F("order_id", str, { req: true }),
+  F("url", str),
+  F("placed_on", str, { req: true }),
+  F("status", str, { req: true }),
+  F("seller", PARTY),
+  F("buyer", PARTY),
+  F("items", arr(obj([
+    F("name", str, { req: true }),
+    F("site_id", str),
+    F("url", str),
+    F("variant", strmap, OPT_LIST),
+    F("image", str),
+    F("quantity", u64, { req: true }),
+    F("unit_price", MONEY),
+    F("total", MONEY),
+    F("seller", PARTY),
+    F("condition", str),
+    F("status", str),
+    F("return_by", str),
+    F("review_url", str)
+  ])), { req: true }),
+  F("total", MONEY),
+  F("charges", arr(obj([F("label", str, { req: true }), F("kind", str), F("amount", MONEY, { req: true })])), OPT_LIST),
+  F("payments", arr(obj([F("method", str, { req: true }), F("last4", str), F("amount", MONEY)])), OPT_LIST),
+  F("ship_to", RECIPIENT),
+  F("bill_to", RECIPIENT),
+  F("shipments", arr(obj([
+    F("carrier", str),
+    F("tracking", str),
+    F("tracking_url", str),
+    F("status", str),
+    F("shipped_on", str),
+    F("expected_on", str),
+    F("delivered_on", str),
+    F("items", INDEXES, OPT_LIST)
+  ])), OPT_LIST),
+  F("refunds", arr(obj([F("amount", MONEY, { req: true }), F("on", str), F("reason", str), F("items", INDEXES, OPT_LIST)])), OPT_LIST),
+  F("documents", arr(obj([
+    F("kind", str, { req: true }),
+    F("number", str),
+    F("issued_on", str),
+    F("name", str),
+    F("object", str, { req: true })
+  ])), OPT_LIST),
+  F("notes", str)
+], true);
+function checkOrderItem(field, item) {
+  checkLine(`${field}.name`, item.name, 300);
+  checkOptLine(`${field}.site_id`, item.site_id, 128);
+  checkOptUrl(`${field}.url`, item.url);
+  checkVariant(`${field}.variant`, item.variant);
+  checkOptFileRef(`${field}.image`, item.image);
+  if (item.quantity === 0 || item.quantity > ORDER_MAX_QUANTITY)
+    throw invalid$2(`${field}.quantity must be 1–${ORDER_MAX_QUANTITY}`);
+  checkOptMoney(`${field}.unit_price`, item.unit_price);
+  checkOptMoney(`${field}.total`, item.total);
+  checkOptParty(`${field}.seller`, item.seller);
+  checkOptOneOf(`${field}.condition`, item.condition, PRODUCT_CONDITION);
+  checkOptOneOf(`${field}.status`, item.status, ORDER_STATUS);
+  checkOptDate(`${field}.return_by`, item.return_by);
+  checkOptUrl(`${field}.review_url`, item.review_url);
+}
+function validateOrderObject(o) {
+  checkSite("site", o.site);
+  checkLine("order_id", o.order_id, 128);
+  checkOptUrl("url", o.url);
+  checkDate("placed_on", o.placed_on);
+  checkOneOf("status", o.status, ORDER_STATUS);
+  checkOptParty("seller", o.seller);
+  checkOptParty("buyer", o.buyer);
+  if (o.items.length === 0)
+    throw invalid$2("items has no entries");
+  checkMax("items", o.items.length, ORDER_MAX_ITEMS);
+  o.items.forEach((item, i) => checkOrderItem(`items[${i}]`, item));
+  checkOptMoney("total", o.total);
+  const charges = o.charges ?? [];
+  checkMax("charges", charges.length, 20);
+  charges.forEach((charge, i) => {
+    const field = `charges[${i}]`;
+    checkLine(`${field}.label`, charge.label, 120);
+    checkOptOneOf(`${field}.kind`, charge.kind, ORDER_CHARGE_KIND);
+    checkMoney(`${field}.amount`, charge.amount);
+  });
+  const payments = o.payments ?? [];
+  checkMax("payments", payments.length, 10);
+  payments.forEach((payment, i) => {
+    const field = `payments[${i}]`;
+    checkLine(`${field}.method`, payment.method, 60);
+    if (payment.last4 !== void 0 && !/^\d{4}$/.test(payment.last4))
+      throw invalid$2(`${field}.last4 must be 4 digits`);
+    checkOptMoney(`${field}.amount`, payment.amount);
+  });
+  if (o.ship_to)
+    checkRecipient("ship_to", o.ship_to);
+  if (o.bill_to)
+    checkRecipient("bill_to", o.bill_to);
+  const shipments = o.shipments ?? [];
+  checkMax("shipments", shipments.length, 20);
+  shipments.forEach((shipment, i) => {
+    const field = `shipments[${i}]`;
+    if (isEmpty(shipment))
+      throw invalid$2(`${field} is empty`);
+    checkOptLine(`${field}.carrier`, shipment.carrier, 60);
+    checkOptLine(`${field}.tracking`, shipment.tracking, 64);
+    checkOptUrl(`${field}.tracking_url`, shipment.tracking_url);
+    checkOptOneOf(`${field}.status`, shipment.status, ORDER_SHIPMENT_STATUS);
+    checkOptDate(`${field}.shipped_on`, shipment.shipped_on);
+    checkOptDate(`${field}.expected_on`, shipment.expected_on);
+    checkOptDate(`${field}.delivered_on`, shipment.delivered_on);
+    checkItemIndexes(`${field}.items`, shipment.items, o.items.length);
+  });
+  const refunds = o.refunds ?? [];
+  checkMax("refunds", refunds.length, 20);
+  refunds.forEach((refund, i) => {
+    const field = `refunds[${i}]`;
+    checkMoney(`${field}.amount`, refund.amount);
+    checkOptDate(`${field}.on`, refund.on);
+    if (refund.reason !== void 0)
+      checkPara(`${field}.reason`, refund.reason, 300);
+    checkItemIndexes(`${field}.items`, refund.items, o.items.length);
+  });
+  const documents = o.documents ?? [];
+  checkMax("documents", documents.length, 20);
+  documents.forEach((document2, i) => {
+    const field = `documents[${i}]`;
+    checkOneOf(`${field}.kind`, document2.kind, ORDER_DOCUMENT_KIND);
+    checkOptLine(`${field}.number`, document2.number, 64);
+    checkOptDate(`${field}.issued_on`, document2.issued_on);
+    checkOptLine(`${field}.name`, document2.name, 200);
+    checkFileRef(`${field}.object`, document2.object);
+  });
+  if (o.notes !== void 0)
+    checkPara("notes", o.notes, 1e3);
+  checkMeta(o, ORDER_OBJECT_RESERVED_KEYS);
+  checkSize(o);
+}
+function orderObjectFromJsonChecked(value) {
+  return fromJsonChecked(OBJ_TYPE_ORDER, value, ORDER_SHAPE, validateOrderObject);
+}
+const EVENT_STATUS = ["confirmed", "tentative", "cancelled", "postponed"];
+const EVENT_ATTENDANCE = ["offline", "online", "mixed"];
+const EVENT_MAX_EXDATE = 1e3;
+const EVENT_OBJECT_RESERVED_KEYS = [
+  "uid",
+  "recurrence_id",
+  "sequence",
+  "url",
+  "title",
+  "summary",
+  "body",
+  "all_day",
+  "start",
+  "end",
+  "start_date",
+  "end_date",
+  "tz",
+  "rrule",
+  "exdate",
+  "status",
+  "attendance",
+  "place",
+  "online_url",
+  "organizer",
+  "performers",
+  "attendees",
+  "tickets",
+  "images",
+  "categories",
+  "lang"
+];
+const EVENT_SHAPE = obj([
+  F("uid", str, { req: true }),
+  F("recurrence_id", str),
+  F("sequence", u64),
+  F("url", str),
+  F("title", str, { req: true }),
+  F("summary", str),
+  F("body", str),
+  F("all_day", bool, { omit: "false" }),
+  F("start", str),
+  F("end", str),
+  F("start_date", str),
+  F("end_date", str),
+  F("tz", str),
+  F("rrule", str),
+  F("exdate", arr(str), OPT_LIST),
+  F("status", str),
+  F("attendance", str),
+  F("place", PLACE),
+  F("online_url", str),
+  F("organizer", PARTY),
+  F("performers", arr(PARTY), OPT_LIST),
+  F("attendees", arr(PARTY), OPT_LIST),
+  F("tickets", arr(obj([F("name", str), F("price", MONEY), F("low_price", MONEY), F("high_price", MONEY), F("availability", str)])), OPT_LIST),
+  F("images", arr(str), OPT_LIST),
+  F("categories", arr(str), OPT_LIST),
+  F("lang", str)
+], true);
+function validateEventObject(e) {
+  const allDay = e.all_day === true;
+  const startLike = (field, value) => allDay ? checkDate(field, value) : checkLocalDatetime(field, value);
+  checkLine("uid", e.uid, 512);
+  if (e.sequence !== void 0)
+    checkSafe("sequence", e.sequence);
+  checkOptUrl("url", e.url);
+  checkLine("title", e.title, 300);
+  if (e.summary !== void 0)
+    checkPara("summary", e.summary, 1e3);
+  checkOptFileRef("body", e.body);
+  if (allDay) {
+    if (e.start !== void 0 || e.end !== void 0)
+      throw invalid$2("an all-day event has start_date / end_date, not start / end");
+    if (e.start_date === void 0)
+      throw invalid$2("an all-day event needs start_date");
+    checkDate("start_date", e.start_date);
+    if (e.end_date !== void 0) {
+      checkDate("end_date", e.end_date);
+      if (e.end_date < e.start_date)
+        throw invalid$2("end_date is before start_date");
+    }
+  } else {
+    if (e.start_date !== void 0 || e.end_date !== void 0)
+      throw invalid$2("a timed event has start / end, not start_date / end_date");
+    if (e.start === void 0)
+      throw invalid$2("a timed event needs start");
+    checkLocalDatetime("start", e.start);
+    if (e.end !== void 0) {
+      checkLocalDatetime("end", e.end);
+      if (e.end < e.start)
+        throw invalid$2("end is before start");
+    }
+  }
+  if (e.recurrence_id !== void 0)
+    startLike("recurrence_id", e.recurrence_id);
+  if (e.tz !== void 0)
+    checkTz("tz", e.tz);
+  checkOptLine("rrule", e.rrule, 1e3);
+  const exdate = e.exdate ?? [];
+  checkMax("exdate", exdate.length, EVENT_MAX_EXDATE);
+  exdate.forEach((x, i) => startLike(`exdate[${i}]`, x));
+  checkOptOneOf("status", e.status, EVENT_STATUS);
+  checkOptOneOf("attendance", e.attendance, EVENT_ATTENDANCE);
+  if (e.place)
+    checkPlace("place", e.place, true);
+  checkOptUrl("online_url", e.online_url);
+  checkOptParty("organizer", e.organizer);
+  checkParties("performers", e.performers, 50);
+  const attendees = e.attendees ?? [];
+  checkMax("attendees", attendees.length, 200);
+  attendees.forEach((a, i) => checkParty(`attendees[${i}]`, a, true));
+  if (attendees.filter((a) => a.self === true).length > 1)
+    throw invalid$2("attendees has more than one self");
+  const tickets = e.tickets ?? [];
+  checkMax("tickets", tickets.length, 10);
+  tickets.forEach((ticket, i) => {
+    const field = `tickets[${i}]`;
+    if (isEmpty(ticket))
+      throw invalid$2(`${field} is empty`);
+    checkOptLine(`${field}.name`, ticket.name, 120);
+    checkPriceSet(field, ticket.price, ticket.low_price, ticket.high_price, []);
+    checkOptOneOf(`${field}.availability`, ticket.availability, PRODUCT_AVAILABILITY);
+  });
+  checkImages("images", e.images ?? []);
+  const categories = e.categories ?? [];
+  checkMax("categories", categories.length, 8);
+  categories.forEach((c, i) => checkLine(`categories[${i}]`, c, 120));
+  checkOptLang("lang", e.lang);
+  checkMeta(e, EVENT_OBJECT_RESERVED_KEYS);
+  checkSize(e);
+}
+function eventObjectFromJsonChecked(value) {
+  return fromJsonChecked(OBJ_TYPE_EVENT, value, EVENT_SHAPE, validateEventObject, { floatPaths: ["place.geo"] });
+}
+const MAIL_MAX_TEXT = 8e3;
+const MAIL_MAX_HEADER = 998;
+const MAIL_MAX_REFERENCES = 20;
+const MAIL_MAX_RECIPIENTS = 200;
+const MAIL_MAX_ATTACHMENTS = 32;
+const MAIL_OBJECT_RESERVED_KEYS = [
+  "message_id",
+  "from",
+  "sender",
+  "reply_to",
+  "to",
+  "cc",
+  "bcc",
+  "subject",
+  "date_ms",
+  "in_reply_to",
+  "references",
+  "list_id",
+  "text",
+  "body",
+  "html",
+  "raw",
+  "attachments",
+  "lang"
+];
+const MAIL_SHAPE = obj([
+  F("message_id", str),
+  F("from", PARTY, { req: true }),
+  F("sender", PARTY),
+  F("reply_to", arr(PARTY), OPT_LIST),
+  F("to", arr(PARTY), OPT_LIST),
+  F("cc", arr(PARTY), OPT_LIST),
+  F("bcc", arr(PARTY), OPT_LIST),
+  F("subject", str),
+  F("date_ms", u64),
+  F("in_reply_to", str),
+  F("references", arr(str), OPT_LIST),
+  F("list_id", str),
+  F("text", str),
+  F("body", str),
+  F("html", str),
+  F("raw", str),
+  F("attachments", arr(obj([F("name", str), F("mime", str), F("size", u64), F("object", str), F("cid", str)])), OPT_LIST),
+  F("lang", str)
+], true);
+function validateMailObject(m) {
+  checkOptLine("message_id", m.message_id, MAIL_MAX_HEADER);
+  checkParty("from", m.from, false);
+  checkOptParty("sender", m.sender);
+  checkParties("reply_to", m.reply_to, MAIL_MAX_RECIPIENTS);
+  checkParties("to", m.to, MAIL_MAX_RECIPIENTS);
+  checkParties("cc", m.cc, MAIL_MAX_RECIPIENTS);
+  checkParties("bcc", m.bcc, MAIL_MAX_RECIPIENTS);
+  checkOptLine("subject", m.subject, MAIL_MAX_HEADER);
+  if (m.date_ms !== void 0)
+    checkSafe("date_ms", m.date_ms);
+  checkOptLine("in_reply_to", m.in_reply_to, MAIL_MAX_HEADER);
+  const references = m.references ?? [];
+  checkMax("references", references.length, MAIL_MAX_REFERENCES);
+  references.forEach((r, i) => checkLine(`references[${i}]`, r, MAIL_MAX_HEADER));
+  checkOptLine("list_id", m.list_id, MAIL_MAX_HEADER);
+  if (m.text !== void 0)
+    checkPara("text", m.text, MAIL_MAX_TEXT);
+  checkOptFileRef("body", m.body);
+  checkOptFileRef("html", m.html);
+  checkOptFileRef("raw", m.raw);
+  const attachments = m.attachments ?? [];
+  checkMax("attachments", attachments.length, MAIL_MAX_ATTACHMENTS);
+  attachments.forEach((a, i) => {
+    const field = `attachments[${i}]`;
+    if (isEmpty(a))
+      throw invalid$2(`${field} is empty`);
+    checkOptLine(`${field}.name`, a.name, 255);
+    checkOptLine(`${field}.mime`, a.mime, 255);
+    if (a.size !== void 0)
+      checkSafe(`${field}.size`, a.size);
+    checkOptFileRef(`${field}.object`, a.object);
+    checkOptLine(`${field}.cid`, a.cid, MAIL_MAX_HEADER);
+  });
+  checkOptLang("lang", m.lang);
+  checkMeta(m, MAIL_OBJECT_RESERVED_KEYS);
+  checkSize(m);
+}
+function mailObjectFromJsonChecked(value) {
+  return fromJsonChecked(OBJ_TYPE_MAIL, value, MAIL_SHAPE, validateMailObject);
+}
+const RECORD_OBJ_TYPES = [OBJ_TYPE_PRODUCT, OBJ_TYPE_ORDER, OBJ_TYPE_EVENT, OBJ_TYPE_MAIL];
+function recordObjectFromJsonChecked(objType, value) {
+  switch (objType) {
+    case OBJ_TYPE_PRODUCT:
+      return productObjectFromJsonChecked(value);
+    case OBJ_TYPE_ORDER:
+      return orderObjectFromJsonChecked(value);
+    case OBJ_TYPE_EVENT:
+      return eventObjectFromJsonChecked(value);
+    case OBJ_TYPE_MAIL:
+      return mailObjectFromJsonChecked(value);
+    default:
+      throw invalid$2(`not a record type: ${String(objType)}`);
+  }
+}
+function validateRecordObject(objType, record2) {
+  switch (objType) {
+    case OBJ_TYPE_PRODUCT:
+      return validateProductObject(record2);
+    case OBJ_TYPE_ORDER:
+      return validateOrderObject(record2);
+    case OBJ_TYPE_EVENT:
+      return validateEventObject(record2);
+    case OBJ_TYPE_MAIL:
+      return validateMailObject(record2);
+    default:
+      throw invalid$2(`not a record type: ${String(objType)}`);
+  }
+}
+function recordObjectId(objType, record2) {
+  return buildNamedObjectByJson(objType, record2)[0];
+}
+function recordKey(objType, record2) {
+  switch (objType) {
+    case OBJ_TYPE_PRODUCT: {
+      const p = record2;
+      return p.site_id !== void 0 ? `prod:${p.site}/${p.site_id}` : `prod:${p.url}`;
+    }
+    case OBJ_TYPE_ORDER: {
+      const o = record2;
+      return `order:${o.site}/${o.order_id}`;
+    }
+    case OBJ_TYPE_EVENT: {
+      const e = record2;
+      return e.recurrence_id !== void 0 ? `event:${e.uid}#${e.recurrence_id}` : `event:${e.uid}`;
+    }
+    case OBJ_TYPE_MAIL: {
+      const m = record2;
+      if (m.message_id !== void 0)
+        return `mail:${m.message_id}`;
+      if (m.raw !== void 0)
+        return `mail:${m.raw}`;
+      const subject = bytesToHex$2(sha256Utf8(m.subject ?? "")).slice(0, 16);
+      return `mail:${m.from.email ?? ""}/${m.date_ms ?? ""}/${subject}`;
+    }
+    default:
+      throw invalid$2(`not a record type: ${String(objType)}`);
+  }
+}
+function recordChildObjs(objType, record2) {
+  switch (objType) {
+    case OBJ_TYPE_PRODUCT:
+      return [...record2.images ?? []];
+    case OBJ_TYPE_ORDER: {
+      const o = record2;
+      return [...o.items.flatMap((i) => i.image ? [i.image] : []), ...(o.documents ?? []).map((d) => d.object)];
+    }
+    case OBJ_TYPE_EVENT: {
+      const e = record2;
+      return [...e.body ? [e.body] : [], ...e.images ?? []];
+    }
+    case OBJ_TYPE_MAIL: {
+      const m = record2;
+      return [m.body, m.html, m.raw, ...(m.attachments ?? []).map((a) => a.object)].filter((x) => x !== void 0);
+    }
+    default:
+      return [];
+  }
+}
 const ndn = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
   __proto__: null,
   ACTION_TYPE_DOWNLOAD,
@@ -28448,11 +29800,35 @@ const ndn = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty(
   ChunkType,
   DEFAULT_HASH_METHOD,
   DirObject,
+  EVENT_ATTENDANCE,
+  EVENT_MAX_EXDATE,
+  EVENT_OBJECT_RESERVED_KEYS,
+  EVENT_STATUS,
+  FEED_ACTS,
+  FEED_COMMENT_TYPES,
+  FEED_KINDS,
+  FEED_MAX_INLINE_TEXT,
+  FEED_MAX_MEDIA_PARTS,
+  FEED_MAX_MENTIONS,
+  FEED_MAX_OBJECT_BYTES,
+  FEED_MAX_SOURCE_NAME,
+  FEED_MAX_STATUS_PRESET,
+  FEED_MAX_STATUS_TEXT,
+  FEED_MAX_TAG_CHARS,
+  FEED_NOUN_TYPES,
+  FEED_OBJECT_RESERVED_KEYS,
+  FEED_TAG_LIMITS,
   FILE_META_READ_LIMIT,
   FileObject,
   HashMethod,
   InclusionProof,
   KnownStandardObject,
+  MAIL_MAX_ATTACHMENTS,
+  MAIL_MAX_HEADER,
+  MAIL_MAX_RECIPIENTS,
+  MAIL_MAX_REFERENCES,
+  MAIL_MAX_TEXT,
+  MAIL_OBJECT_RESERVED_KEYS,
   MSG_OBJECT_RESERVED_KEYS,
   MSG_REACTION_KEY_MAX_BYTES,
   MSG_SESSION_ID_MAX_CHARS,
@@ -28461,18 +29837,41 @@ const ndn = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty(
   OBJ_TYPE_ACTION,
   OBJ_TYPE_CHUNK_LIST,
   OBJ_TYPE_DIR,
+  OBJ_TYPE_EVENT,
+  OBJ_TYPE_FEED,
   OBJ_TYPE_FILE,
   OBJ_TYPE_INCLUSION_PROOF,
   OBJ_TYPE_LIST,
+  OBJ_TYPE_MAIL,
   OBJ_TYPE_MSG,
   OBJ_TYPE_OBJMAP,
+  OBJ_TYPE_ORDER,
   OBJ_TYPE_PACK,
   OBJ_TYPE_PATH,
   OBJ_TYPE_PKG,
+  OBJ_TYPE_PRODUCT,
   OBJ_TYPE_RECEIPT,
   OBJ_TYPE_RELATION,
+  ORDER_CHARGE_KIND,
+  ORDER_DOCUMENT_KIND,
+  ORDER_FINAL_STATUS,
+  ORDER_MAX_ITEMS,
+  ORDER_MAX_QUANTITY,
+  ORDER_OBJECT_RESERVED_KEYS,
+  ORDER_SHIPMENT_STATUS,
+  ORDER_STATUS,
   ObjId,
+  PARTY_RSVP,
+  PRODUCT_AVAILABILITY,
+  PRODUCT_CONDITION,
+  PRODUCT_OBJECT_RESERVED_KEYS,
   PathObject,
+  RECORD_MAX_IMAGES,
+  RECORD_MAX_OBJECT_BYTES,
+  RECORD_MAX_SAFE_INTEGER,
+  RECORD_MAX_URL_CHARS,
+  RECORD_MAX_VARIANT_ITEMS,
+  RECORD_OBJ_TYPES,
   RELATION_TYPE_PART_OF,
   RELATION_TYPE_SAME,
   RelationObject,
@@ -28489,25 +29888,60 @@ const ndn = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty(
   bytesToHex: bytesToHex$2,
   calcPkgMetaObjId,
   canonicalizeJson,
+  cleanLine,
+  cleanPara,
+  currencyMinorUnits,
   decodeMsgObjectJwt,
+  eventObjectFromJsonChecked,
   extractObjIdByPath,
+  feedChildObjs,
+  feedCommentTarget,
+  feedObjectFromJsonChecked,
+  feedObjectId,
+  feedTagDimension,
+  feedTagValue,
+  gtinCheckDigitOk,
   hexToBytes: hexToBytes$1,
   isCyfsNamedObjectContentType,
+  isFileRef,
+  isLocalDatetime,
+  isRecordDate,
+  isRecordSite,
   isValidMsgSessionId,
   loadNamedObj,
   loadNamedObjAndVerify,
   loadNamedObjectFromObjStr,
+  mailObjectFromJsonChecked,
+  moneyFromDecimal,
   msgJwtKidDid,
   msgObjectFromJsonChecked,
   namedObjectEncodingFromContentType,
+  normalizeGtin,
   normalizePackageMetaForObjId,
+  orderObjectFromJsonChecked,
   probeFileMeta,
+  productObjectFromJsonChecked,
+  pruneEmpty,
   randomMsgNonce,
   receiptObjFromJson,
+  recordChildObjs,
+  recordKey,
+  recordObjectFromJsonChecked,
+  recordObjectId,
+  recordSiteOf,
   sha256Bytes,
   sha256Utf8,
   toCanonicalJsonString,
+  validateEventObject,
+  validateFeedMentions,
+  validateFeedObject,
+  validateFeedTags,
+  validateFeedUserStatus,
+  validateMailObject,
   validateMsgObject,
+  validateOrderObject,
+  validateProductObject,
+  validateRecordObject,
   varintDecode,
   varintEncode,
   verifyMsgObjectJwt,
@@ -28628,8 +30062,8 @@ function fix(name) {
   }
   if (utf8Length(out) > MAX_NAME_BYTES) {
     const [stem, ext] = splitExtension(out);
-    const cut = trimTail(truncate(stem, MAX_NAME_BYTES - utf8Length(ext)));
-    out = cut === "" ? trimTail(truncate(out, MAX_NAME_BYTES)) : cut + ext;
+    const cut2 = trimTail(truncate(stem, MAX_NAME_BYTES - utf8Length(ext)));
+    out = cut2 === "" ? trimTail(truncate(out, MAX_NAME_BYTES)) : cut2 + ext;
   }
   return out;
 }
@@ -29688,7 +31122,7 @@ async function uploadChunkViaTus(endpoint, file, chunkInfo, chunkIndex, fileHash
   const logicalPath = chunkInfo.chunkId;
   let tusModule;
   try {
-    tusModule = await import("./tus_client-dc74332d.mjs");
+    tusModule = await import("./tus_client-69f38968.mjs");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new NdmError("UPLOAD_FAILED", `Failed to load tus-js-client: ${message}`);
@@ -30110,17 +31544,17 @@ class SHA2_32B extends HashMD {
     this.H = IV2[7] | 0;
   }
   get() {
-    const { A, B, C, D, E, F, G, H } = this;
-    return [A, B, C, D, E, F, G, H];
+    const { A, B, C, D, E, F: F2, G, H } = this;
+    return [A, B, C, D, E, F2, G, H];
   }
   // prettier-ignore
-  set(A, B, C, D, E, F, G, H) {
+  set(A, B, C, D, E, F2, G, H) {
     this.A = A | 0;
     this.B = B | 0;
     this.C = C | 0;
     this.D = D | 0;
     this.E = E | 0;
-    this.F = F | 0;
+    this.F = F2 | 0;
     this.G = G | 0;
     this.H = H | 0;
   }
@@ -30138,15 +31572,15 @@ class SHA2_32B extends HashMD {
       const s1 = rotr$1(W2, 17) ^ rotr$1(W2, 19) ^ W2 >>> 10;
       SHA256_W[i] = s1 + SHA256_W[i - 7] + s0 + SHA256_W[i - 16] | 0;
     }
-    let { A, B, C, D, E, F, G, H } = this;
+    let { A, B, C, D, E, F: F2, G, H } = this;
     for (let i = 0; i < 64; i++) {
       const sigma1 = rotr$1(E, 6) ^ rotr$1(E, 11) ^ rotr$1(E, 25);
-      const T12 = H + sigma1 + Chi$1(E, F, G) + SHA256_K[i] + SHA256_W[i] | 0;
+      const T12 = H + sigma1 + Chi$1(E, F2, G) + SHA256_K[i] + SHA256_W[i] | 0;
       const sigma0 = rotr$1(A, 2) ^ rotr$1(A, 13) ^ rotr$1(A, 22);
       const T22 = sigma0 + Maj$1(A, B, C) | 0;
       H = G;
-      G = F;
-      F = E;
+      G = F2;
+      F2 = E;
       E = D + T12 | 0;
       D = C;
       C = B;
@@ -30158,10 +31592,10 @@ class SHA2_32B extends HashMD {
     C = C + this.C | 0;
     D = D + this.D | 0;
     E = E + this.E | 0;
-    F = F + this.F | 0;
+    F2 = F2 + this.F | 0;
     G = G + this.G | 0;
     H = H + this.H | 0;
-    this.set(A, B, C, D, E, F, G, H);
+    this.set(A, B, C, D, E, F2, G, H);
   }
   roundClean() {
     clean(SHA256_W);
@@ -34645,12 +36079,12 @@ function canvasCreate(parentId, title, opts = {}) {
   ];
 }
 function nameFromTitle(title, taken = /* @__PURE__ */ new Set()) {
-  const cut = [...title.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").replace(/\//g, "-").replace(/^[\s~]+/, "").trim()].slice(0, 64).join("").trim();
-  if (cut === "" || cut === "." || cut === "..")
+  const cut2 = [...title.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").replace(/\//g, "-").replace(/^[\s~]+/, "").trim()].slice(0, 64).join("").trim();
+  if (cut2 === "" || cut2 === "." || cut2 === "..")
     return void 0;
-  let name = cut;
+  let name = cut2;
   for (let n2 = 2; taken.has(name); n2 += 1)
-    name = `${cut}-${n2}`;
+    name = `${cut2}-${n2}`;
   return name;
 }
 function blockCreate(parentId, contentFolderId, data, opts = {}) {
@@ -35318,4 +36752,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-b6689609.mjs.map
+//# sourceMappingURL=aiws_write-9d60ab85.mjs.map
