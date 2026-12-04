@@ -100,6 +100,60 @@ Deno.test('distribution policy grants Docker only to pikg and excludes the syste
   assertEquals(skillInstall.network, true)
 })
 
+Deno.test('distribution policy lets pikg sign reach the Control Panel and write the signed package', () => {
+  const host = getHost()
+  const common = {
+    distribution: 'system' as const,
+    cwd: host.cwd(),
+    packageRoot: host.cwd(),
+    homeDir: host.homeDir(),
+    environment: { HOME: host.homeDir() },
+    buckyosRoot: host.path.resolve(host.homeDir(), 'test-buckyos-root'),
+    path: host.path,
+  }
+  const dist = host.path.resolve(host.homeDir(), 'garden', 'dapp_dist')
+  const pikgPath = host.path.join(dist, 'garden-garden-0.1.0.pikg')
+  // `--as-agent` is a flag: before the path it must not swallow it
+  for (
+    const argv of [
+      ['pikg', 'sign', pikgPath, '--as-agent'],
+      ['pikg', 'sign', '--as-agent', pikgPath],
+    ]
+  ) {
+    const sign = buildDistributionPolicy({ ...common, argv })
+    assertEquals(sign.network, true, argv.join(' '))
+    assertEquals(sign.readPaths.includes(pikgPath), true, argv.join(' '))
+    // signed in place through a temporary file beside the package
+    assertEquals(sign.writePaths.includes(dist), true, argv.join(' '))
+  }
+  const outDir = host.path.resolve(host.homeDir(), 'signed')
+  const keyPath = host.path.resolve(host.homeDir(), 'keys', 'owner.pem')
+  const withKey = buildDistributionPolicy({
+    ...common,
+    argv: [
+      'pikg',
+      'sign',
+      pikgPath,
+      '--out',
+      host.path.join(outDir, 'signed.pikg'),
+      '--key',
+      keyPath,
+      '--did',
+      'did:bns:owner',
+    ],
+  })
+  assertEquals(withKey.writePaths.includes(outDir), true)
+  assertEquals(withKey.readPaths.includes(keyPath), true)
+  // the other pikg commands stay offline
+  for (const verb of ['doctor', 'init', 'build', 'pack', 'info', 'clean']) {
+    assertEquals(
+      buildDistributionPolicy({ ...common, argv: ['pikg', verb, './dapp_meta'] }).network,
+      false,
+      verb,
+    )
+  }
+})
+
 Deno.test('invalid token errors are not misclassified as missing resources', () => {
   const error = normalizeError(
     new Error('RPC call error: Invalid token: users/ood1/settings not found'),

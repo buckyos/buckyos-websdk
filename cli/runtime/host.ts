@@ -262,8 +262,10 @@ export function buildDistributionPolicy(options: PolicyOptions): DistributionPol
     : options.distribution === 'system' && parsed.module === 'obj' && parsed.verb === 'call'
     ? [path.join(buckyosRoot, 'bin', 'opendan', path.sep === '\\' ? 'agent_tool.exe' : 'agent_tool')]
     : []
+  // `pikg sign` is the one local pikg command that may ask the Control Panel to sign (an Agent's key)
   const network = parsed.module !== undefined &&
-    !['pikg', 'command', 'completion', 'config', 'provision'].includes(parsed.module)
+    (!['pikg', 'command', 'completion', 'config', 'provision'].includes(parsed.module) ||
+      (parsed.module === 'pikg' && parsed.verb === 'sign'))
   const allowedEnvironment = options.distribution === 'developer'
     ? TOOL_ENVIRONMENT_NAMES.filter((name) => name !== 'BUCKYOS_ROOT')
     : TOOL_ENVIRONMENT_NAMES
@@ -340,6 +342,7 @@ function collectArgumentPaths(argv: string[]): {
     'verbose',
     'help',
     'version',
+    'as-agent',
   ])
   for (let index = 0; index < argv.length; index++) {
     const token = argv[index]
@@ -370,6 +373,11 @@ function collectArgumentPaths(argv: string[]): {
         read.push(value)
       } else if (name === 'source' && module === 'pikg') {
         read.push(value)
+      } else if (name === 'key' && module === 'pikg' && verb === 'sign') {
+        read.push(value)
+      } else if (name === 'out' && module === 'pikg' && verb === 'sign') {
+        // written through a temporary file beside it
+        writeParents.push(value)
       } else if (name === 'plan') {
         read.push(value)
         if (module === 'app' && verb === 'fetch') write.push(value)
@@ -395,7 +403,7 @@ function collectArgumentPaths(argv: string[]): {
     } else if (module === 'pikg' && positional++ === 0) {
       read.push(token)
       if (verb === 'init' || verb === 'pack') write.push(token)
-      else if (verb === 'build' || verb === 'clean') writeParents.push(token)
+      else if (verb === 'build' || verb === 'clean' || verb === 'sign') writeParents.push(token)
     }
   }
   return { read, readParents, write, writeParents, module, verb }
