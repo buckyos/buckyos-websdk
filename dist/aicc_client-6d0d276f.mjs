@@ -236,7 +236,9 @@ const AICC_POLICY_METHODS = {
   CREDIT_LEDGER_LIST: "credit.ledger.list",
   CREDIT_RECHARGE: "credit.recharge",
   CREDIT_RECHARGE_GET: "credit.recharge.get",
-  CREDIT_ADJUST: "credit.adjust"
+  CREDIT_ADJUST: "credit.adjust",
+  CREDIT_EXPORT: "credit.export",
+  CREDIT_IMPORT: "credit.import"
 };
 const AICC_ROUTING_METHODS = {
   ROUTING_USECASES: "routing.usecases",
@@ -680,6 +682,12 @@ class AiccClient {
   adjustCredit(r) {
     return this.call(AICC_POLICY_METHODS.CREDIT_ADJUST, r);
   }
+  exportCredit(r) {
+    return this.call(AICC_POLICY_METHODS.CREDIT_EXPORT, r);
+  }
+  importCredit(page) {
+    return this.call(AICC_POLICY_METHODS.CREDIT_IMPORT, page);
+  }
   apiTokenCreate(r) {
     return this.call(AICC_API_TOKEN_METHODS.API_TOKEN_CREATE, r);
   }
@@ -1097,4 +1105,4 @@ export {
   AiccClient as y,
   decisionRequirements as z
 };
-//# sourceMappingURL=aicc_client-0eddb678.mjs.map
+//# sourceMappingURL=aicc_client-6d0d276f.mjs.map

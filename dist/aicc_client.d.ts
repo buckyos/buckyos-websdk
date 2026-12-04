@@ -73,6 +73,8 @@ export declare const AICC_POLICY_METHODS: {
     readonly CREDIT_RECHARGE: "credit.recharge";
     readonly CREDIT_RECHARGE_GET: "credit.recharge.get";
     readonly CREDIT_ADJUST: "credit.adjust";
+    readonly CREDIT_EXPORT: "credit.export";
+    readonly CREDIT_IMPORT: "credit.import";
 };
 /** The usecase table, routing groups and App bindings (buckyos doc/aicc/aicc_router.md §11–§12). */
 export declare const AICC_ROUTING_METHODS: {
@@ -129,6 +131,8 @@ export declare const AICC_METHODS: {
     readonly CREDIT_RECHARGE: "credit.recharge";
     readonly CREDIT_RECHARGE_GET: "credit.recharge.get";
     readonly CREDIT_ADJUST: "credit.adjust";
+    readonly CREDIT_EXPORT: "credit.export";
+    readonly CREDIT_IMPORT: "credit.import";
     readonly SERVICE_RELOAD_SETTINGS: "service.reload_settings";
     readonly USAGE_QUERY: "usage.query";
     readonly TRACE_QUERY: "trace.query";
@@ -1514,10 +1518,13 @@ export interface CreditAccount {
     updated_at_ms: number;
     label?: string;
 }
+/** `transfer_out` / `transfer_in`: a balance moved to or from another Zone's AICC; neither a recharge nor a charge. */
+export type CreditEntryKind = 'recharge' | 'adjust' | 'transfer_out' | 'transfer_in';
+/** `origin_zone`: the Zone (DID) that wrote a record imported with `credit.import`; absent for this Zone's own. */
 export interface CreditEntry {
     entry_id: string;
     user_id: string;
-    kind: 'recharge' | 'adjust';
+    kind: CreditEntryKind;
     amount: string;
     balance_after: string;
     recharge_id?: string;
@@ -1525,6 +1532,7 @@ export interface CreditEntry {
     operator: string;
     note?: string;
     created_at_ms: number;
+    origin_zone?: string;
 }
 export type CreditChargeStatus = 'charged' | 'free' | 'unpriced' | 'unknown_usage';
 export interface CreditCharge {
@@ -1540,6 +1548,7 @@ export interface CreditCharge {
     amount: string;
     status: CreditChargeStatus;
     settled_at_ms: number;
+    origin_zone?: string;
 }
 export type CreditLedgerItem = ({
     type: 'entry';
@@ -1578,6 +1587,48 @@ export interface CreditEntryResponse {
     entry: CreditEntry;
     account: CreditAccount;
     replayed: boolean;
+}
+/** `credit.export`: one page of the Credit data of the account `did` is bound to; `transfer_id` also moves the balance out
+ * (once per id). `limit` defaults to 500, at most 1000. */
+export interface CreditExportRequest {
+    did: string;
+    transfer_id?: string;
+    cursor?: string;
+    limit?: number;
+}
+/** `amount`: what the target adds (the balance before the transfer; negative for a debt). */
+export interface CreditTransfer {
+    transfer_id: string;
+    amount: string;
+    created_at_ms: number;
+}
+export type CreditExportRecord = ({
+    type: 'entry';
+} & CreditEntry) | ({
+    type: 'charge';
+} & CreditCharge) | ({
+    type: 'usage';
+} & AiccUsageEvent);
+/** The answer of `credit.export` and, unchanged, the request of `credit.import`. */
+export interface CreditExport {
+    did: string;
+    source_zone: string;
+    user_id: string;
+    exported_at_ms: number;
+    balance: string;
+    transfer?: CreditTransfer;
+    records: CreditExportRecord[];
+    next_cursor?: string;
+}
+export interface CreditImportResponse {
+    user_id: string;
+    inserted: number;
+    updated: number;
+    skipped: number;
+    conflicts?: string[];
+    transfer?: CreditEntry;
+    transfer_replayed?: boolean;
+    account: CreditAccount;
 }
 export interface QuotaBlockingLimit {
     policy_id: string;
@@ -1937,10 +1988,14 @@ export interface QueryUsageRequest {
     time_bucket?: 'five_minutes' | 'hour' | 'day';
     output_mode?: UsageQueryOutputMode;
     limit?: number;
+    /** `next_cursor` of the previous page, from a query with the same `sort_order`. */
     cursor?: string;
+    /** Order of the event page by time, then `event_id`: `desc` (newest first, the default) or `asc`. */
+    sort_order?: UsageSortOrder;
     /** Admins only: every user of the Zone instead of the caller alone. */
     zone_wide?: boolean;
 }
+export type UsageSortOrder = 'asc' | 'desc';
 /** Metered `AiUsage` fields summed by `UsageAggregate.dimensions`. */
 export type UsageDimension = 'cache_read_input_tokens' | 'cache_write_input_tokens' | 'cache_write_1h_input_tokens' | 'reasoning_tokens' | 'audio_input_tokens' | 'audio_output_tokens' | 'image_input_tokens' | 'image_output_tokens' | 'video_input_tokens' | 'video_output_tokens' | 'image_units' | 'reference_images' | 'characters' | 'audio_seconds' | 'video_seconds' | 'compute_seconds' | 'megapixels';
 export interface UsageAggregate {
@@ -1984,6 +2039,8 @@ export interface AiccUsageEvent {
     created_at_ms: number;
     /** The exact model the usecase's "when unavailable" policy replaced. */
     fallback_from?: string;
+    /** The Zone (DID) that recorded the usage, for usage imported with `credit.import`. */
+    origin_zone?: string;
 }
 export interface UsageGroupedRow {
     group: Record<string, string>;
@@ -2176,6 +2233,8 @@ export declare class AiccClient {
         account?: CreditAccount | undefined;
     }>;
     adjustCredit(r: CreditAdjustRequest): Promise<CreditEntryResponse>;
+    exportCredit(r: CreditExportRequest): Promise<CreditExport>;
+    importCredit(page: CreditExport): Promise<CreditImportResponse>;
     apiTokenCreate(r: ApiTokenCreateRequest): Promise<ApiTokenCreateResponse>;
     apiTokenList(r?: ApiTokenListRequest): Promise<ApiTokenListResponse>;
     apiTokenRevoke(tokenId: string): Promise<ApiTokenRevokeResponse>;

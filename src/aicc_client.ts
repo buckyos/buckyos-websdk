@@ -78,6 +78,8 @@ export const AICC_POLICY_METHODS = {
   CREDIT_RECHARGE: 'credit.recharge',
   CREDIT_RECHARGE_GET: 'credit.recharge.get',
   CREDIT_ADJUST: 'credit.adjust',
+  CREDIT_EXPORT: 'credit.export',
+  CREDIT_IMPORT: 'credit.import',
 } as const
 
 /** The usecase table, routing groups and App bindings (buckyos doc/aicc/aicc_router.md §11–§12). */
@@ -586,12 +588,15 @@ export interface PriceUpdateRequest { expected_revision: number; upserts?: Price
   credit_rates?: Record<string, number> }
 /** `user_id`: an account of the Zone, or `token:<id>` for a group API Token (`label`: its name). */
 export interface CreditAccount { user_id: string; balance: string; updated_at_ms: number; label?: string }
-export interface CreditEntry { entry_id: string; user_id: string; kind: 'recharge' | 'adjust'; amount: string; balance_after: string;
-  recharge_id?: string; external_ref?: JsonValue; operator: string; note?: string; created_at_ms: number }
+/** `transfer_out` / `transfer_in`: a balance moved to or from another Zone's AICC; neither a recharge nor a charge. */
+export type CreditEntryKind = 'recharge' | 'adjust' | 'transfer_out' | 'transfer_in'
+/** `origin_zone`: the Zone (DID) that wrote a record imported with `credit.import`; absent for this Zone's own. */
+export interface CreditEntry { entry_id: string; user_id: string; kind: CreditEntryKind; amount: string; balance_after: string;
+  recharge_id?: string; external_ref?: JsonValue; operator: string; note?: string; created_at_ms: number; origin_zone?: string }
 export type CreditChargeStatus = 'charged' | 'free' | 'unpriced' | 'unknown_usage'
 export interface CreditCharge { attempt_id: string; task_id: string; user_id: string; app_id?: string; operator_id?: string;
   provider_instance_name: string; exact_model: string; admitted_at_ms: number; tokens: number; amount: string;
-  status: CreditChargeStatus; settled_at_ms: number }
+  status: CreditChargeStatus; settled_at_ms: number; origin_zone?: string }
 export type CreditLedgerItem = ({ type: 'entry' } & CreditEntry) | ({ type: 'charge' } & CreditCharge)
 export interface CreditLedgerListRequest { user_id?: string; start_time_ms?: number; end_time_ms?: number; cursor?: string; limit?: number }
 export interface CreditLedgerListResponse { user_id: string; balance: string; items: CreditLedgerItem[]; next_cursor?: string }
@@ -599,6 +604,18 @@ export interface CreditLedgerListResponse { user_id: string; balance: string; it
 export interface CreditRechargeRequest { user_id: string; recharge_id: string; amount: string; note?: string; external_ref?: JsonValue }
 export interface CreditAdjustRequest { user_id: string; adjust_id: string; amount: string; note: string; external_ref?: JsonValue }
 export interface CreditEntryResponse { entry: CreditEntry; account: CreditAccount; replayed: boolean }
+/** `credit.export`: one page of the Credit data of the account `did` is bound to; `transfer_id` also moves the balance out
+ * (once per id). `limit` defaults to 500, at most 1000. */
+export interface CreditExportRequest { did: string; transfer_id?: string; cursor?: string; limit?: number }
+/** `amount`: what the target adds (the balance before the transfer; negative for a debt). */
+export interface CreditTransfer { transfer_id: string; amount: string; created_at_ms: number }
+export type CreditExportRecord = ({ type: 'entry' } & CreditEntry) | ({ type: 'charge' } & CreditCharge) |
+  ({ type: 'usage' } & AiccUsageEvent)
+/** The answer of `credit.export` and, unchanged, the request of `credit.import`. */
+export interface CreditExport { did: string; source_zone: string; user_id: string; exported_at_ms: number; balance: string;
+  transfer?: CreditTransfer; records: CreditExportRecord[]; next_cursor?: string }
+export interface CreditImportResponse { user_id: string; inserted: number; updated: number; skipped: number;
+  conflicts?: string[]; transfer?: CreditEntry; transfer_replayed?: boolean; account: CreditAccount }
 export interface QuotaBlockingLimit { policy_id: string; source: PolicySource; subject: PolicySubject; resource: LimitResource;
   period: LimitPeriod; unit: LimitUnit; used: string; amount: string; reset_at_ms?: number }
 /** `details` of `quota_exhausted`. */
@@ -721,9 +738,14 @@ export interface QueryUsageRequest { time_range: UsageQueryTimeRange; filters?: 
   group_limit?: number
   /** The previous page's `next_group_offset`. */
   group_offset?: number
-  time_bucket?: 'five_minutes' | 'hour' | 'day'; output_mode?: UsageQueryOutputMode; limit?: number; cursor?: string;
+  time_bucket?: 'five_minutes' | 'hour' | 'day'; output_mode?: UsageQueryOutputMode; limit?: number;
+  /** `next_cursor` of the previous page, from a query with the same `sort_order`. */
+  cursor?: string
+  /** Order of the event page by time, then `event_id`: `desc` (newest first, the default) or `asc`. */
+  sort_order?: UsageSortOrder
   /** Admins only: every user of the Zone instead of the caller alone. */
   zone_wide?: boolean }
+export type UsageSortOrder = 'asc' | 'desc'
 /** Metered `AiUsage` fields summed by `UsageAggregate.dimensions`. */
 export type UsageDimension = 'cache_read_input_tokens' | 'cache_write_input_tokens' | 'cache_write_1h_input_tokens' |
   'reasoning_tokens' | 'audio_input_tokens' | 'audio_output_tokens' | 'image_input_tokens' | 'image_output_tokens' |
@@ -741,7 +763,9 @@ export interface AiccUsageEvent { event_id: string; tenant_id: string; user_id: 
   usage_json: AiUsage; finance_snapshot_json?: JsonValue; operator_id?: string; attribution?: JsonValue;
   credit?: string; credit_status?: CreditChargeStatus; subjects?: string[]; created_at_ms: number;
   /** The exact model the usecase's "when unavailable" policy replaced. */
-  fallback_from?: string }
+  fallback_from?: string
+  /** The Zone (DID) that recorded the usage, for usage imported with `credit.import`. */
+  origin_zone?: string }
 export interface UsageGroupedRow { group: Record<string, string>; aggregate: UsageAggregate }
 export interface UsageBucketedRow { bucket_start_ms: number; group?: Record<string, string>; aggregate: UsageAggregate }
 export interface QueryUsageResponse {
@@ -965,6 +989,8 @@ export class AiccClient {
   rechargeCredit(r: CreditRechargeRequest) { return this.call<CreditEntryResponse, CreditRechargeRequest>(AICC_POLICY_METHODS.CREDIT_RECHARGE, r) }
   getCreditRecharge(rechargeId: string) { return this.call<{ entry?: CreditEntry; account?: CreditAccount }, { recharge_id: string }>(AICC_POLICY_METHODS.CREDIT_RECHARGE_GET, { recharge_id: rechargeId }) }
   adjustCredit(r: CreditAdjustRequest) { return this.call<CreditEntryResponse, CreditAdjustRequest>(AICC_POLICY_METHODS.CREDIT_ADJUST, r) }
+  exportCredit(r: CreditExportRequest) { return this.call<CreditExport, CreditExportRequest>(AICC_POLICY_METHODS.CREDIT_EXPORT, r) }
+  importCredit(page: CreditExport) { return this.call<CreditImportResponse, CreditExport>(AICC_POLICY_METHODS.CREDIT_IMPORT, page) }
   apiTokenCreate(r: ApiTokenCreateRequest) { return this.call<ApiTokenCreateResponse, ApiTokenCreateRequest>(AICC_API_TOKEN_METHODS.API_TOKEN_CREATE, r) }
   apiTokenList(r: ApiTokenListRequest = {}) { return this.call<ApiTokenListResponse, ApiTokenListRequest>(AICC_API_TOKEN_METHODS.API_TOKEN_LIST, r) }
   apiTokenRevoke(tokenId: string) { return this.call<ApiTokenRevokeResponse, ApiTokenRevokeRequest>(AICC_API_TOKEN_METHODS.API_TOKEN_REVOKE, { token_id: tokenId }) }
