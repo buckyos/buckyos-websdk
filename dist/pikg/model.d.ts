@@ -4,8 +4,12 @@ import { type DirWalk } from './dir';
 export declare const MODEL_PACKAGE_SCHEMA = "buckyos.model/1";
 export declare const MODEL_APP_FEED_SCHEMA_VERSION = 1;
 export declare const MODEL_APP_FEED_SUFFIX = ".model_app.json";
-export declare const MODEL_MODES: readonly ["chat", "embedding", "rerank"];
+export declare const MODEL_MODES: readonly ["chat", "embedding", "rerank", "tts"];
 export declare const MODEL_FILE_ROLE_MODEL = "model";
+/** Formats whose weights are a whole directory the engine reads (`format_is_directory` in Rust): `files` may be empty,
+ * names no `model` file and may name files below the top. */
+export declare const MODEL_DIRECTORY_FORMATS: readonly ["mlx"];
+export declare function modelFormatIsDirectory(format: string): boolean;
 export interface ModelPackageInfo {
     schema: string;
     catalog: {
@@ -67,7 +71,9 @@ export declare function modelAppName(catalogId: string, variant: string): string
 export declare function modelPackageInfoErrors(value: unknown): string[];
 /** A model App: its AppDoc (`app_type` `model`, only `pkg_list.model`) and the PackageMeta it pins — id, identity,
  * owner and author, a `cydir` content with its total size, a valid `model` section. With the closure's objects, the
- * DirObject is walked too: its size is the PackageMeta's and every file the section names sits at its top. */
+ * DirObject is walked too: its size is the PackageMeta's and every file `files` names is in it. `upstream` is where
+ * the weights come from: the same files, or for converted weights the sources of the conversion, which are not in
+ * the directory (the files of it that are, `pikg build` checks against their digests). */
 export declare function validateModelApp(appDoc: Record<string, unknown>, packageMeta: Record<string, unknown>, objects?: Map<string, unknown>): ValidatedModelApp;
 /** The `local-models` config_feed item of a checked model App (`<app name>.model_app.json` under `model_apps/apps/`). */
 export declare function modelAppFeedItem(appDoc: Record<string, unknown>, packageMeta: Record<string, unknown>): ModelAppFeedItem;

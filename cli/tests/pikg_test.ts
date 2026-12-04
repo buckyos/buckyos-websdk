@@ -1777,6 +1777,46 @@ Deno.test('L3-3: pikg build of a model App makes the AppDoc, PackageMeta, .cyobj
   }
 })
 
+Deno.test('phase 2: a TTS model, converted weights whose upstream is the source repository, and a directory-format model', async () => {
+  const base = await modelSection()
+  assertEquals(pikg.modelPackageInfoErrors({ ...base, mode: 'tts' }), [])
+  assertEquals(pikg.modelPackageInfoErrors({ ...base, mode: 'speech' }), ['model.mode is one of chat, embedding, rerank, tts'])
+  // converted weights name the files of the repository they were converted from, below its top too
+  const sources = [{ name: 'speech_tokenizer/model.safetensors', url: 'https://huggingface.co/Qwen/x/resolve/1/speech_tokenizer/model.safetensors', sha256: 'a'.repeat(64), size: 3 }]
+  assertEquals(pikg.modelPackageInfoErrors({ ...base, upstream: sources }), [])
+  assertEquals(pikg.modelPackageInfoErrors({ ...base, upstream: [{ ...sources[0], name: '../x' }] }).length, 1)
+  // a directory format: no `model` file needed, paths allowed; gguf keeps both rules
+  const mlx = { ...base, format: 'mlx', variant: 'mlx-4bit', files: [] }
+  assertEquals(pikg.modelPackageInfoErrors(mlx), [])
+  assertEquals(pikg.modelPackageInfoErrors({ ...mlx, files: [{ role: 'config', name: 'sub/config.json' }] }), [])
+  assertEquals(pikg.modelPackageInfoErrors({ ...mlx, files: [{ role: 'config', name: 'sub/../x' }] }).length, 1)
+  assertEquals(pikg.modelPackageInfoErrors({ ...base, files: [] }), ['model.files needs a file with role `model`'])
+  assertEquals(pikg.modelPackageInfoErrors({ ...base, files: [{ role: 'model', name: 'sub/x.gguf' }] }).length, 1)
+
+  // built end to end: the converted model's sources are not in its folder, and the build still checks what is
+  const root = await Deno.makeTempDir()
+  try {
+    const io = new CaptureStdio()
+    const { app, project, weights, metaPath, meta } = await modelProject(root, io)
+    const converted = structuredClone(meta)
+    converted.sub_pkgs.model.model = { ...base, mode: 'tts', upstream: [...(base.upstream as unknown[]), ...sources] }
+    await Deno.writeTextFile(metaPath, JSON.stringify(converted))
+    assertEquals(await app.run(['pikg', 'build', '--content-dir', weights]), 0, io.stdoutText)
+    const built = io.takeEnvelope().data
+    const packageMeta = JSON.parse(await Deno.readTextFile(join(project, 'dapp_dist', 'model.package_meta.json')))
+    assertEquals(packageMeta.model.mode, 'tts')
+    const closure = JSON.parse(await Deno.readTextFile(join(project, 'dapp_dist', 'model.closure.json')))
+    assertEquals(pikg.validateModelApp(JSON.parse(await Deno.readTextFile(join(project, 'dapp_dist', 'APPDOC.json'))), packageMeta, new Map(Object.entries(closure.objects))).package_meta_id, built.package_meta_id)
+    const directory = structuredClone(meta)
+    directory.sub_pkgs.model.model = { ...base, format: 'mlx', variant: 'mlx-4bit', files: [] }
+    await Deno.writeTextFile(metaPath, JSON.stringify(directory))
+    assertEquals(await app.run(['pikg', 'build', '--content-dir', weights]), 0, io.stdoutText)
+    assertEquals(io.takeEnvelope().data.content, built.content)
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
 Deno.test('L3-3: a model AppDoc holds only pkg_list.model by reference, runs nothing, and is refused in a .pikg', async () => {
   const pkgObjid = `pkg:${'1'.repeat(64)}`
   const appDoc: Record<string, unknown> = {

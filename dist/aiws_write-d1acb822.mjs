@@ -32533,8 +32533,12 @@ function asInvalid(stage, check2) {
 const MODEL_PACKAGE_SCHEMA = "buckyos.model/1";
 const MODEL_APP_FEED_SCHEMA_VERSION = 1;
 const MODEL_APP_FEED_SUFFIX = ".model_app.json";
-const MODEL_MODES = ["chat", "embedding", "rerank"];
+const MODEL_MODES = ["chat", "embedding", "rerank", "tts"];
 const MODEL_FILE_ROLE_MODEL = "model";
+const MODEL_DIRECTORY_FORMATS = ["mlx"];
+function modelFormatIsDirectory(format) {
+  return MODEL_DIRECTORY_FORMATS.includes(format);
+}
 const PACKAGE_META_FIELDS = ["name", "author", "owner", "create_time", "last_update_time", "size", "content", "version", "model"];
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 function modelAppName(catalogId, variant) {
@@ -32560,11 +32564,15 @@ function modelPackageInfoErrors(value) {
   if (value.mode !== void 0 && !MODEL_MODES.includes(value.mode)) {
     errors.push(`model.mode is one of ${MODEL_MODES.join(", ")}`);
   }
+  const directory = typeof value.format === "string" && modelFormatIsDirectory(value.format);
   const files = Array.isArray(value.files) ? value.files : [];
-  if (!Array.isArray(value.files) || files.some((file) => !isRecord$1(file) || !nonEmpty(file.role) || !safeName(file.name) || Object.keys(file).length !== 2)) {
-    errors.push("model.files is a list of {role, name}, each name a file at the top of the weight directory");
+  const fileName = directory ? safePath : safeName;
+  if (!Array.isArray(value.files) || files.some((file) => !isRecord$1(file) || !nonEmpty(file.role) || !fileName(file.name) || Object.keys(file).length !== 2)) {
+    errors.push(
+      directory ? "model.files is a list of {role, name}, each name a path in the weight directory" : "model.files is a list of {role, name}, each name a file at the top of the weight directory"
+    );
   } else {
-    if (!files.some((file) => file.role === MODEL_FILE_ROLE_MODEL))
+    if (!directory && !files.some((file) => file.role === MODEL_FILE_ROLE_MODEL))
       errors.push("model.files needs a file with role `model`");
     if (new Set(files.map((file) => file.name)).size !== files.length)
       errors.push("model.files names a file twice");
@@ -32589,7 +32597,7 @@ function modelPackageInfoErrors(value) {
   if (value.upstream !== void 0) {
     const upstream = value.upstream;
     if (!Array.isArray(upstream) || upstream.some(
-      (item) => !isRecord$1(item) || !safeName(item.name) || !nonEmpty(item.url) || typeof item.sha256 !== "string" || !SHA256_HEX.test(item.sha256) || item.size !== void 0 && !uint(item.size) || Object.keys(item).some((key) => !["name", "url", "sha256", "size"].includes(key))
+      (item) => !isRecord$1(item) || !safePath(item.name) || !nonEmpty(item.url) || typeof item.sha256 !== "string" || !SHA256_HEX.test(item.sha256) || item.size !== void 0 && !uint(item.size) || Object.keys(item).some((key) => !["name", "url", "sha256", "size"].includes(key))
     )) {
       errors.push("model.upstream is a list of {name, url, sha256 (64 lower-case hex), size?}");
     }
@@ -32633,10 +32641,10 @@ function validateModelApp(appDoc, packageMeta, objects) {
     dir = walkDirClosure(content, objects);
     if (dir.totalSize !== size)
       throw invalid("dir", "the weight directory is not the size the PackageMeta gives");
-    const top = new Set(dir.files.map((file) => file.path));
-    const missing = [...model.files, ...model.upstream ?? []].map((file) => file.name).filter((name) => !top.has(name));
+    const present = new Set(dir.files.map((file) => file.path));
+    const missing = model.files.map((file) => file.name).filter((name) => !present.has(name));
     if (missing.length)
-      throw invalid("dir", `the weight directory has no ${[...new Set(missing)].join(", ")} at its top`);
+      throw invalid("dir", `the weight directory has no ${[...new Set(missing)].join(", ")}`);
   }
   const appDid = String(appDoc.did);
   return {
@@ -32676,6 +32684,9 @@ function nonEmpty(value) {
 }
 function uint(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+function safePath(value) {
+  return typeof value === "string" && value.length > 0 && value.split("/").every(safeName);
 }
 function safeName(value) {
   return typeof value === "string" && value.length > 0 && value !== "." && value !== ".." && !/[/\\\0]/.test(value);
@@ -33012,6 +33023,7 @@ const index = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.definePropert
   MODEL_APP_FEED_SCHEMA_VERSION,
   MODEL_APP_FEED_SUFFIX,
   MODEL_APP_TYPE,
+  MODEL_DIRECTORY_FORMATS,
   MODEL_FILE_ROLE_MODEL,
   MODEL_MODES,
   MODEL_PACKAGE_SCHEMA,
@@ -33059,6 +33071,7 @@ const index = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.definePropert
   mixChunkLength,
   modelAppFeedItem,
   modelAppName,
+  modelFormatIsDirectory,
   modelPackageInfoErrors,
   namedObjectId,
   normalizeArch,
@@ -35304,4 +35317,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-3a0bb62c.mjs.map
+//# sourceMappingURL=aiws_write-d1acb822.mjs.map

@@ -18,8 +18,15 @@ import { checkPinnedPackage } from './graph'
 export const MODEL_PACKAGE_SCHEMA = 'buckyos.model/1'
 export const MODEL_APP_FEED_SCHEMA_VERSION = 1
 export const MODEL_APP_FEED_SUFFIX = '.model_app.json'
-export const MODEL_MODES = ['chat', 'embedding', 'rerank'] as const
+export const MODEL_MODES = ['chat', 'embedding', 'rerank', 'tts'] as const
 export const MODEL_FILE_ROLE_MODEL = 'model'
+/** Formats whose weights are a whole directory the engine reads (`format_is_directory` in Rust): `files` may be empty,
+ * names no `model` file and may name files below the top. */
+export const MODEL_DIRECTORY_FORMATS = ['mlx'] as const
+
+export function modelFormatIsDirectory(format: string): boolean {
+  return MODEL_DIRECTORY_FORMATS.includes(format as never)
+}
 
 export interface ModelPackageInfo {
   schema: string
@@ -89,11 +96,17 @@ export function modelPackageInfoErrors(value: unknown): string[] {
   if (value.mode !== undefined && !MODEL_MODES.includes(value.mode as never)) {
     errors.push(`model.mode is one of ${MODEL_MODES.join(', ')}`)
   }
+  const directory = typeof value.format === 'string' && modelFormatIsDirectory(value.format)
   const files = Array.isArray(value.files) ? value.files : []
-  if (!Array.isArray(value.files) || files.some((file) => !isRecord(file) || !nonEmpty(file.role) || !safeName(file.name) || Object.keys(file).length !== 2)) {
-    errors.push('model.files is a list of {role, name}, each name a file at the top of the weight directory')
+  const fileName = directory ? safePath : safeName
+  if (!Array.isArray(value.files) || files.some((file) => !isRecord(file) || !nonEmpty(file.role) || !fileName(file.name) || Object.keys(file).length !== 2)) {
+    errors.push(
+      directory
+        ? 'model.files is a list of {role, name}, each name a path in the weight directory'
+        : 'model.files is a list of {role, name}, each name a file at the top of the weight directory',
+    )
   } else {
-    if (!files.some((file) => file.role === MODEL_FILE_ROLE_MODEL)) errors.push('model.files needs a file with role `model`')
+    if (!directory && !files.some((file) => file.role === MODEL_FILE_ROLE_MODEL)) errors.push('model.files needs a file with role `model`')
     if (new Set(files.map((file) => file.name)).size !== files.length) errors.push('model.files names a file twice')
   }
   if (value.mem_mb !== undefined) {
@@ -118,7 +131,7 @@ export function modelPackageInfoErrors(value: unknown): string[] {
     if (
       !Array.isArray(upstream) ||
       upstream.some((item) =>
-        !isRecord(item) || !safeName(item.name) || !nonEmpty(item.url) || typeof item.sha256 !== 'string' || !SHA256_HEX.test(item.sha256) ||
+        !isRecord(item) || !safePath(item.name) || !nonEmpty(item.url) || typeof item.sha256 !== 'string' || !SHA256_HEX.test(item.sha256) ||
         (item.size !== undefined && !uint(item.size)) || Object.keys(item).some((key) => !['name', 'url', 'sha256', 'size'].includes(key))
       )
     ) {
@@ -131,7 +144,9 @@ export function modelPackageInfoErrors(value: unknown): string[] {
 
 /** A model App: its AppDoc (`app_type` `model`, only `pkg_list.model`) and the PackageMeta it pins — id, identity,
  * owner and author, a `cydir` content with its total size, a valid `model` section. With the closure's objects, the
- * DirObject is walked too: its size is the PackageMeta's and every file the section names sits at its top. */
+ * DirObject is walked too: its size is the PackageMeta's and every file `files` names is in it. `upstream` is where
+ * the weights come from: the same files, or for converted weights the sources of the conversion, which are not in
+ * the directory (the files of it that are, `pikg build` checks against their digests). */
 export function validateModelApp(
   appDoc: Record<string, unknown>,
   packageMeta: Record<string, unknown>,
@@ -166,9 +181,9 @@ export function validateModelApp(
   if (objects) {
     dir = walkDirClosure(content as string, objects)
     if (dir.totalSize !== size) throw invalid('dir', 'the weight directory is not the size the PackageMeta gives')
-    const top = new Set(dir.files.map((file) => file.path))
-    const missing = [...model.files, ...(model.upstream ?? [])].map((file) => file.name).filter((name) => !top.has(name))
-    if (missing.length) throw invalid('dir', `the weight directory has no ${[...new Set(missing)].join(', ')} at its top`)
+    const present = new Set(dir.files.map((file) => file.path))
+    const missing = model.files.map((file) => file.name).filter((name) => !present.has(name))
+    if (missing.length) throw invalid('dir', `the weight directory has no ${[...new Set(missing)].join(', ')}`)
   }
   const appDid = String(appDoc.did)
   return {
@@ -216,6 +231,11 @@ function nonEmpty(value: unknown): boolean {
 
 function uint(value: unknown): boolean {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+/** A relative path of safe names: no empty, `.` or `..` part, no `\\`. */
+function safePath(value: unknown): boolean {
+  return typeof value === 'string' && value.length > 0 && value.split('/').every(safeName)
 }
 
 function safeName(value: unknown): boolean {

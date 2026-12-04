@@ -4799,7 +4799,7 @@ function createPikgModule(dependencies = {}) {
       {
         verb: "build",
         summary: "Build a managed dapp_dist snapshot",
-        description: `A model App (categories ["model"]) has no .pikg: build takes its weights as --content-dir <dir> (the cydir is computed where the files are, PIKG dir form, root name \`model\`; upstream sha256 values are checked against the files) or as --content cydir:<hex> --size <bytes>, and writes APPDOC.json, ${MODEL_PACKAGE_META_FILE} (the weight PackageMeta, its \`model\` section included), pkg:<id>.cyobj (that PackageMeta for the download server, served at <prefix>/<id>), <name>${MODEL_APP_FEED_SUFFIX} (the local-models config_feed item) and, with --content-dir, ${MODEL_CLOSURE_FILE} (the cydir closure). Set SOURCE_DATE_EPOCH for the same object ids on every run.`,
+        description: `A model App (categories ["model"]) has no .pikg: build takes its weights as --content-dir <dir> (the cydir is computed where the files are, PIKG dir form, root name \`model\`; the upstream files that are in it are checked against their sha256 values, the others are the sources of converted weights) or as --content cydir:<hex> --size <bytes>, and writes APPDOC.json, ${MODEL_PACKAGE_META_FILE} (the weight PackageMeta, its \`model\` section included), pkg:<id>.cyobj (that PackageMeta for the download server, served at <prefix>/<id>), <name>${MODEL_APP_FEED_SUFFIX} (the local-models config_feed item) and, with --content-dir, ${MODEL_CLOSURE_FILE} (the cydir closure). Set SOURCE_DATE_EPOCH for the same object ids on every run.`,
         positionals: [
           { name: "meta_dir", description: "dapp_meta directory", required: false }
         ],
@@ -4807,7 +4807,7 @@ function createPikgModule(dependencies = {}) {
           {
             name: "content-dir",
             property: "content_dir",
-            description: "model: the weight directory (upstream file names, files at its top)",
+            description: "model: the weight directory (the files `model.files` names; the whole directory for a directory format such as mlx)",
             type: "string"
           },
           { name: "content", description: "model: the cydir of weights already objectified, with --size", type: "string" },
