@@ -5,8 +5,13 @@ export declare const SUMMARIZE_MODEL_ALIAS = "llm.summarize";
 export declare const REPORT_CHARS = 4096;
 /** Rendered history one summary call takes at most; a larger range is folded chunk by chunk. */
 export declare const DEFAULT_SUMMARY_CHUNK_TOKENS = 100000;
-/** `max_completion_tokens` of one summary call; also what a rewrite reserves for the summary block. */
+/** What a rewrite reserves for the summary block. */
 export declare const SUMMARY_MAX_TOKENS = 6144;
+/**
+ * `max_completion_tokens` of one summary call: room for the reasoning a model on `llm.summarize` may spend, plus
+ * twice the summary's length, so that reasoning cannot eat the summary (prompt review TODO C-1).
+ */
+export declare const SUMMARY_CALL_MAX_TOKENS: number;
 /** Upper bound of the rendered keep_exact block. */
 export declare const KEEP_EXACT_MAX_TOKENS = 2048;
 export declare const MAX_FOLD_PASSES = 4;

@@ -1645,6 +1645,9 @@ async function modelSection(): Promise<Record<string, unknown>> {
   }
 }
 
+/** `pikg build` refuses a model App on Windows: its `pkg:<id>.cyobj` file name has a colon. */
+const modelAppBuildRefusedHere = Deno.build.os === 'windows'
+
 /** A model project (init + the filled-in `model` section) and its weight folder. */
 async function modelProject(root: string, io: CaptureStdio) {
   const project = join(root, 'tiny-model')
@@ -1682,7 +1685,7 @@ async function modelProject(root: string, io: CaptureStdio) {
   return { app, project, weights, metaPath, meta }
 }
 
-Deno.test('L3-3: pikg build of a model App makes the AppDoc, PackageMeta, .cyobj and feed item, no .pikg, with golden ids', async () => {
+Deno.test('L3-3: pikg build of a model App makes the AppDoc, PackageMeta, .cyobj and feed item, no .pikg, with golden ids', { ignore: modelAppBuildRefusedHere }, async () => {
   const root = await Deno.makeTempDir()
   try {
     const io = new CaptureStdio()
@@ -1778,7 +1781,22 @@ Deno.test('L3-3: pikg build of a model App makes the AppDoc, PackageMeta, .cyobj
   }
 })
 
-Deno.test('phase 2: a TTS model, converted weights whose upstream is the source repository, and a directory-format model', async () => {
+Deno.test('L3-3: pikg build refuses a model App on Windows', async () => {
+  const root = await Deno.makeTempDir()
+  try {
+    const io = new CaptureStdio()
+    const { app, project, weights } = await modelProject(root, io)
+    await asHost('windows', 'x86_64', async () => {
+      assert(await app.run(['pikg', 'build', '--content-dir', weights]) !== 0, io.stdoutText)
+      assertEquals(io.takeEnvelope().error.code, 'UNSUPPORTED_PLATFORM')
+    })
+    assertEquals(await Array.fromAsync(Deno.readDir(join(project, 'dapp_dist'))).catch(() => []), [])
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test('phase 2: a TTS model, converted weights whose upstream is the source repository, and a directory-format model', { ignore: modelAppBuildRefusedHere }, async () => {
   const base = await modelSection()
   assertEquals(pikg.modelPackageInfoErrors({ ...base, mode: 'tts' }), [])
   assertEquals(pikg.modelPackageInfoErrors({ ...base, mode: 'speech' }), ['model.mode is one of chat, embedding, rerank, tts'])
@@ -1818,7 +1836,7 @@ Deno.test('phase 2: a TTS model, converted weights whose upstream is the source 
   }
 })
 
-Deno.test('O4: --content-dir leaves out what the download service leaves out, and refuses what the two would read differently', async () => {
+Deno.test('O4: --content-dir leaves out what the download service leaves out, and refuses what the two would read differently', { ignore: modelAppBuildRefusedHere }, async () => {
   const root = await Deno.makeTempDir()
   try {
     const io = new CaptureStdio()

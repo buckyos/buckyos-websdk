@@ -1,4 +1,4 @@
-import { n as canonicalJson, r as rustTrim, o as jsonEqual, L as LLMComputeException, i as isObject, m as cloneJson, t as textMessage, q as nowMs, u as textContent, c as computeErrorMessage, v as validateResponse, w as toolCalls, a as asComputeError, x as toolObservationMessage, y as mergeUsage, l as llmCorrectable, f as rustTrimEnd, X as XllmError, z as rustTextContent, B as compareCodePoints, s as serdeJson, C as charOffset, D as collapseWhitespace, d as charCount, e as errorSource, E as addRecordUsage, F as refusedCode } from "./aicc-8916cfbc.mjs";
+import { n as canonicalJson, r as rustTrim, o as jsonEqual, L as LLMComputeException, i as isObject, m as cloneJson, t as textMessage, q as nowMs, u as textContent, c as computeErrorMessage, v as validateResponse, w as toolCalls, a as asComputeError, x as toolObservationMessage, y as mergeUsage, l as llmCorrectable, f as rustTrimEnd, X as XllmError, z as rustTextContent, B as compareCodePoints, s as serdeJson, C as charOffset, D as collapseWhitespace, d as charCount, e as errorSource, E as addRecordUsage, F as refusedCode } from "./aicc-fe39e330.mjs";
 function utf8Length(s) {
   let n = 0;
   for (let i = 0; i < s.length; i++) {
@@ -4687,6 +4687,7 @@ const SUMMARIZE_MODEL_ALIAS = "llm.summarize";
 const REPORT_CHARS = 4096;
 const DEFAULT_SUMMARY_CHUNK_TOKENS = 1e5;
 const SUMMARY_MAX_TOKENS = 6144;
+const SUMMARY_CALL_MAX_TOKENS = 8192 + 2 * 4096;
 const KEEP_EXACT_MAX_TOKENS = 2048;
 const KEEP_EXACT_ENTRY_CHARS = 1024;
 const HEAD_MAX_SHARE = 0.25;
@@ -4828,8 +4829,9 @@ async function compressHistory(history, deps, opts) {
   return { messages, head_end: headEnd, tail_start: tailStart, summary: compressed(current), memory_candidates: candidates, report };
 }
 function summaryMessage(summary, note) {
-  let s = `${SUMMARY_OPEN}${rustTrim(summary.summary)}${SUMMARY_CLOSE}`;
-  const keep = summary.keep_exact ?? [];
+  const body = rustTrim(summary.summary);
+  let s = `${SUMMARY_OPEN}${body}${SUMMARY_CLOSE}`;
+  const keep = (summary.keep_exact ?? []).filter((e) => !body.includes(e));
   if (keep.length > 0)
     s += `
 ${renderKeepExact(keep)}`;
@@ -4915,11 +4917,24 @@ function chooseHead(history, units, prefixEnd, target, est) {
   if (!first || first.kind !== "round")
     return prefixEnd;
   const cap = Math.floor(target * HEAD_MAX_SHARE);
-  if (est(history.slice(first.start, first.end)) <= cap)
-    return first.end;
   const p = history.slice(first.start, first.end).findIndex((m) => m.role !== "user");
   const usersEnd = p < 0 ? first.end : first.start + p;
-  return usersEnd > first.start && est(history.slice(first.start, usersEnd)) <= cap ? usersEnd : prefixEnd;
+  const r = history.slice(first.start, usersEnd).findIndex(isRequest);
+  if (r < 0)
+    return prefixEnd;
+  const end = first.start + r + 1;
+  return est(history.slice(first.start, end)) <= cap ? end : prefixEnd;
+}
+function isRequest(m) {
+  let rest = rustTrim(rustTextContent(m));
+  const open = "<<background_context>>";
+  const close = "<</background_context>>";
+  if (rest.startsWith(open)) {
+    const at2 = rest.indexOf(close, open.length);
+    if (at2 >= 0)
+      rest = rustTrim(rest.slice(at2 + close.length));
+  }
+  return rest !== "" && !rest.startsWith("[") && !rest.startsWith("── turn");
 }
 function splitRange(range) {
   const previous = { summary: "", keep_exact: [] };
@@ -4972,6 +4987,7 @@ ${text}`;
   return current;
 }
 async function summarizeOnce(deps, opts, previous, chunk, rounds) {
+  var _a, _b;
   let system = SUMMARY_SYSTEM_PROMPT;
   const extra = opts.extra_focus_prompt === void 0 ? "" : rustTrim(opts.extra_focus_prompt);
   if (extra !== "")
@@ -4995,7 +5011,7 @@ ${chunk}
     messages: [textMessage("system", system), textMessage("user", prompt)],
     model_alias: opts.model_alias,
     fallbacks: [],
-    max_completion_tokens: SUMMARY_MAX_TOKENS,
+    max_completion_tokens: SUMMARY_CALL_MAX_TOKENS,
     force_json: true,
     json_schema: summarySchema(),
     disable_capabilities: [],
@@ -5004,11 +5020,20 @@ ${chunk}
     signal: deps.signal ?? new AbortController().signal
   };
   const resp = await deps.llm.infer(req);
-  const out = parseSummaryOutput(rustTrim(rustTextContent(resp.message)));
-  if (rustTrim(out.summary) === "") {
-    throw new LLMComputeException({ kind: "output_parse", message: "compress: summarizer returned empty text" });
+  const text = rustTextContent(resp.message);
+  const count = (n) => n === void 0 ? "-" : String(n);
+  const facts = `finish_reason=${resp.finish_reason ?? "-"}, reasoning_tokens=${count((_a = resp.usage) == null ? void 0 : _a.reasoning_tokens)}, output_tokens=${count((_b = resp.usage) == null ? void 0 : _b.output_tokens)}, output_chars=${[...text].length}`;
+  const fail = (message) => new LLMComputeException({ kind: "output_parse", message: `${message} (${facts})` });
+  if (rustTrim(text) === "") {
+    const spent = ["max_output_tokens", "length", "max_tokens"].includes(resp.finish_reason ?? "");
+    throw fail(`compress: summarizer returned empty text${spent ? ": the output budget went into reasoning" : ""}`);
   }
-  return out;
+  const parsed = parseSummaryOutput(rustTrim(text));
+  if (typeof parsed === "string")
+    throw fail(`compress: ${parsed}`);
+  if (rustTrim(parsed.summary) === "")
+    throw fail("compress: the summary object has an empty `summary`");
+  return parsed;
 }
 function summarySchema() {
   return {
@@ -5031,28 +5056,43 @@ function summaryOutputOf(v) {
   return { summary, verbatim, memory_candidates: memory };
 }
 function parseSummaryOutput(text) {
-  let fenced = text;
-  while (fenced.startsWith("```json"))
-    fenced = fenced.slice(7);
-  while (fenced.startsWith("```"))
-    fenced = fenced.slice(3);
-  while (fenced.endsWith("```"))
-    fenced = fenced.slice(0, -3);
-  fenced = rustTrim(fenced);
-  for (const candidate of [text, fenced]) {
-    let v;
-    try {
-      v = JSON.parse(candidate);
-    } catch {
-      continue;
-    }
-    if (isObject(v)) {
-      const out = summaryOutputOf(v);
-      if (out)
-        return out;
+  const object = outermostJsonObject(text);
+  if (object === void 0) {
+    return `the summarizer's reply has no complete JSON object (it starts \`${[...text].slice(0, 80).join("")}\`)`;
+  }
+  let v;
+  try {
+    v = JSON.parse(object);
+  } catch (e) {
+    return `the summary object does not parse: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  const out = isObject(v) ? summaryOutputOf(v) : void 0;
+  return out ?? "the summary object is not of the asked shape";
+}
+function outermostJsonObject(text) {
+  const start = text.indexOf("{");
+  if (start < 0)
+    return void 0;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (escaped)
+      escaped = false;
+    else if (c === "\\" && inString)
+      escaped = true;
+    else if (c === '"')
+      inString = !inString;
+    else if (c === "{" && !inString)
+      depth++;
+    else if (c === "}" && !inString) {
+      depth--;
+      if (depth === 0)
+        return text.slice(start, i + 1);
     }
   }
-  return { summary: text, verbatim: [], memory_candidates: [] };
+  return void 0;
 }
 function valueText(v) {
   return typeof v === "string" ? v : serdeJson(v);
@@ -6523,4 +6563,4 @@ export {
   assemblePrompt as y,
   RUNTIME_PROTOCOL_VERSION as z
 };
-//# sourceMappingURL=site_manager-f6b3e920.mjs.map
+//# sourceMappingURL=site_manager-56db160e.mjs.map

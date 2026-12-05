@@ -210,6 +210,7 @@ const AICC_MANAGEMENT_METHODS = {
   PROVIDER_PREVIEW_RULES: "provider.preview_rules",
   PROVIDER_CATALOG: "provider.catalog",
   PROTOCOL_ADAPTER_LIST: "protocol_adapter.list",
+  PROVIDER_PROBE: "provider.probe",
   PROVIDER_VALIDATE: "provider.validate",
   PROVIDER_ADD: "provider.add",
   PROVIDER_LIST: "provider.list",
@@ -437,11 +438,12 @@ const schemas = {
   [AICC_MANAGEMENT_METHODS.PROVIDER_PREVIEW_RULES]: ["provider_instance_name", "rules_catalog", "model_ids"],
   [AICC_MANAGEMENT_METHODS.PROVIDER_CATALOG]: [],
   [AICC_MANAGEMENT_METHODS.PROTOCOL_ADAPTER_LIST]: [],
-  [AICC_MANAGEMENT_METHODS.PROVIDER_VALIDATE]: ["provider_instance_name", "provider_type", "provider_profile_id", "protocol_family_id", "protocol_adapter_id", "base_url", "credentials", "region", "workspace", "account", "provider_rules_id", "auth", "discovery", "instance_rules", "timeout_ms", "auto_sync_models"],
-  [AICC_MANAGEMENT_METHODS.PROVIDER_ADD]: ["provider_instance_name", "provider_type", "provider_profile_id", "protocol_family_id", "protocol_adapter_id", "base_url", "credentials", "region", "workspace", "account", "provider_rules_id", "auth", "discovery", "instance_rules", "timeout_ms", "auto_sync_models"],
+  [AICC_MANAGEMENT_METHODS.PROVIDER_PROBE]: ["base_url", "credentials"],
+  [AICC_MANAGEMENT_METHODS.PROVIDER_VALIDATE]: ["provider_instance_name", "provider_type", "provider_profile_id", "protocol_adapters", "base_url", "credentials", "region", "workspace", "account", "provider_rules_id", "auth", "discovery", "instance_rules", "timeout_ms", "auto_sync_models"],
+  [AICC_MANAGEMENT_METHODS.PROVIDER_ADD]: ["provider_instance_name", "provider_type", "provider_profile_id", "protocol_adapters", "base_url", "credentials", "region", "workspace", "account", "provider_rules_id", "auth", "discovery", "instance_rules", "timeout_ms", "auto_sync_models"],
   [AICC_MANAGEMENT_METHODS.PROVIDER_LIST]: ["method", "view"],
   [AICC_MANAGEMENT_METHODS.PROVIDER_HEALTH]: ["exact_model"],
-  [AICC_MANAGEMENT_METHODS.PROVIDER_UPDATE]: ["provider_rules_id", "provider_instance_name", "settings_revision", "enabled", "base_url", "credential", "provider_profile_id", "protocol_adapter_id", "discovery", "instance_rules", "marked_faulty"],
+  [AICC_MANAGEMENT_METHODS.PROVIDER_UPDATE]: ["provider_rules_id", "provider_instance_name", "settings_revision", "enabled", "base_url", "credential", "provider_profile_id", "discovery", "instance_rules", "marked_faulty"],
   [AICC_MANAGEMENT_METHODS.PROVIDER_DELETE]: ["provider_instance_name"],
   [AICC_MANAGEMENT_METHODS.PROVIDER_REFRESH_MODELS]: ["provider_instance_name"],
   [AICC_MANAGEMENT_METHODS.MODELS_LIST]: ["view"],
@@ -614,6 +616,10 @@ class AiccClient {
   }
   listProtocolAdapters() {
     return this.call(AICC_MANAGEMENT_METHODS.PROTOCOL_ADAPTER_LIST, {});
+  }
+  /** Asks an endpoint which protocol clients it serves; nothing is stored. */
+  probeProvider(r) {
+    return this.call(AICC_MANAGEMENT_METHODS.PROVIDER_PROBE, r);
   }
   validateProvider(r) {
     return this.call(AICC_MANAGEMENT_METHODS.PROVIDER_VALIDATE, r);
@@ -1105,4 +1111,4 @@ export {
   AiccClient as y,
   decisionRequirements as z
 };
-//# sourceMappingURL=aicc_client-6d0d276f.mjs.map
+//# sourceMappingURL=aicc_client-c43e5f3e.mjs.map

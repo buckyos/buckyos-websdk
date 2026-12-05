@@ -45,6 +45,7 @@ export declare const AICC_MANAGEMENT_METHODS: {
     readonly PROVIDER_PREVIEW_RULES: "provider.preview_rules";
     readonly PROVIDER_CATALOG: "provider.catalog";
     readonly PROTOCOL_ADAPTER_LIST: "protocol_adapter.list";
+    readonly PROVIDER_PROBE: "provider.probe";
     readonly PROVIDER_VALIDATE: "provider.validate";
     readonly PROVIDER_ADD: "provider.add";
     readonly PROVIDER_LIST: "provider.list";
@@ -142,6 +143,7 @@ export declare const AICC_METHODS: {
     readonly PROVIDER_PREVIEW_RULES: "provider.preview_rules";
     readonly PROVIDER_CATALOG: "provider.catalog";
     readonly PROTOCOL_ADAPTER_LIST: "protocol_adapter.list";
+    readonly PROVIDER_PROBE: "provider.probe";
     readonly PROVIDER_VALIDATE: "provider.validate";
     readonly PROVIDER_ADD: "provider.add";
     readonly PROVIDER_LIST: "provider.list";
@@ -1783,24 +1785,95 @@ export interface ProtocolAdapterOperation {
     supports_cancel: boolean;
     supports_webhook: boolean;
 }
+/** How `provider.probe` tells whether an endpoint serves a client: an empty JSON POST to `path` under the rendered `base_url` template. */
+export interface ProtocolAdapterProbe {
+    base_url: string;
+    path: string;
+}
 export interface ProtocolAdapterView {
     default_operations?: Record<string, string>;
     protocol_family_id: string;
     protocol_adapter_id: string;
+    /** Custom Provider instances may list this client. */
+    custom_provider_selectable?: boolean;
     interface_generation: string;
     status: ProtocolAdapterStatus;
-    probe_priority: number;
+    /** The client's base URL template when an instance names none: `{base}` is the instance base URL, `{origin}` its scheme and host. */
+    default_base_url: string;
+    probe?: ProtocolAdapterProbe;
     base_adapter_id?: string;
     operations: ProtocolAdapterOperation[];
 }
 export interface ProtocolAdapterListResponse {
     adapters: ProtocolAdapterView[];
 }
+export type ProviderCredentialKind = 'bearer' | 'named_header' | 'fal_key' | 'glm_jwt';
+/** How the instance secret is presented to one protocol client. */
+export interface ProviderClientCredential {
+    kind: ProviderCredentialKind;
+    header_name?: string;
+}
+/** One protocol client of a custom Provider instance; the first item of the list is the default client. */
+export interface ProviderProtocolAdapter {
+    id: string;
+    /** `{base}` is the instance base URL, `{origin}` its scheme and host, or an absolute URL for another host; the client's own default when absent. */
+    base_url?: string;
+    /** The client's own credential contract when absent. */
+    credential?: ProviderClientCredential;
+}
+/** `provider.probe`: the endpoint's base URL and the secret the instance would carry, if any. The probe writes no settings. */
+export interface ProviderProbeRequest {
+    base_url: string;
+    credentials?: JsonValue;
+}
+/** `present`: 2xx, 400, 415 or 422; `unauthorized`: 401 or 403; `absent`: 404 or 405; `unknown`: a timeout, 5xx or any other answer. */
+export type ProviderProbeStatus = 'present' | 'unauthorized' | 'absent' | 'unknown';
+export interface ProviderProbeEvidence {
+    method: string;
+    url: string;
+    http_status?: number;
+    error?: string;
+}
+/** A Known Provider whose software signature the endpoint answers. */
+export interface ProviderProbeSoftware {
+    provider_profile_id: string;
+    display_name: string;
+    evidence: ProviderProbeEvidence;
+}
+export interface ProviderProbeFamily {
+    protocol_family_id: string;
+    status: ProviderProbeStatus;
+    evidence: ProviderProbeEvidence;
+    /** How the list accepted the secret, when that differs from the family's own credential header. */
+    credential?: ProviderClientCredential;
+    models?: string[];
+}
+export interface ProviderProbeClient {
+    protocol_adapter_id: string;
+    protocol_family_id: string;
+    status: ProviderProbeStatus;
+    evidence: ProviderProbeEvidence;
+    /** In `protocol_adapters`: the client is present and no ecosystem-style client derived from it is. */
+    selected: boolean;
+    /** The status is `unknown` or `unauthorized`: the user decides whether to list the client. */
+    needs_confirmation: boolean;
+    base_url?: string;
+    credential?: ProviderClientCredential;
+}
+/** A draft custom instance: `base_url` and `protocol_adapters` go unchanged into `provider.validate` and `provider.add`. */
+export interface ProviderProbeResponse {
+    base_url: string;
+    recognized: ProviderProbeSoftware[];
+    families: ProviderProbeFamily[];
+    clients: ProviderProbeClient[];
+    protocol_adapters: ProviderProtocolAdapter[];
+    needs_confirmation: boolean;
+}
 interface ProviderConfig {
     provider_type: string;
     provider_profile_id: string;
-    protocol_family_id?: string;
-    protocol_adapter_id?: string;
+    /** A custom instance's protocol clients, the default first; empty for a Known Provider. */
+    protocol_adapters?: ProviderProtocolAdapter[];
     base_url: string;
     credentials: JsonValue;
     region?: string;
@@ -1908,6 +1981,8 @@ export interface ProviderInstanceView {
     provider_type: string;
     provider_profile_id: string;
     protocol_adapter_id: string;
+    /** A custom instance's protocol clients, in order; read-only: delete and re-add the instance to change them. */
+    protocol_adapters?: ProviderProtocolAdapter[];
     base_url: string;
     enabled: boolean;
     marked_faulty?: boolean;
@@ -1934,7 +2009,6 @@ export interface ProviderUpdateRequest {
     base_url?: string;
     credential?: JsonValue;
     provider_profile_id?: string;
-    protocol_adapter_id?: string;
     discovery?: JsonValue;
     instance_rules?: JsonValue;
     /** Routing is unchanged, calls are not sent: usecases with a "when unavailable" policy switch at once, others fail. */
@@ -2209,6 +2283,8 @@ export declare class AiccClient {
     previewProviderRules(request: ProviderRulesPreviewRequest): Promise<ProviderRulesPreviewResponse>;
     providerCatalog(): Promise<ProviderCatalogResponse>;
     listProtocolAdapters(): Promise<ProtocolAdapterListResponse>;
+    /** Asks an endpoint which protocol clients it serves; nothing is stored. */
+    probeProvider(r: ProviderProbeRequest): Promise<ProviderProbeResponse>;
     validateProvider(r: ProviderValidateRequest): Promise<ProviderValidateResponse>;
     addProvider(r: ProviderAddRequest): Promise<ProviderAddResponse>;
     listProviders(r?: ProviderListRequest): Promise<ProviderListResponse>;

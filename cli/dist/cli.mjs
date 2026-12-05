@@ -4670,7 +4670,7 @@ async function readSkillDirectory(root, limit) {
   await walk(realRoot, "");
   return { files, ignored };
 }
-const PACKAGE_VERSION = "0.7.221";
+const PACKAGE_VERSION = "0.7.222";
 const TOOL_VERSION = PACKAGE_VERSION;
 const SDK_VERSION = PACKAGE_VERSION;
 const PROTOCOL_VERSION = "1";
@@ -5342,7 +5342,6 @@ async function writeAgentSkeleton(dir, name) {
   );
   await host2.writeTextFile(join(dir, "role.md"), `You are ${name}, a personal Agent running on BuckyOS. Say here what you are for and how you work.
 `);
-  await host2.writeTextFile(join(dir, "self.md"), "What this Agent has learned about itself and its owner; it keeps this file up to date.\n");
   await host2.writeTextFile(
     join(dir, "behaviors", "chat.toml"),
     [
