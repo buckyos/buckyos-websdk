@@ -27,7 +27,8 @@ const GROUPS = [
   'user_group',
 ]
 const ON_UNAVAILABLE = ['none', 'same_model', 'not_pricier', 'next_model']
-const USECASE_FIELDS = ['model', 'on_unavailable']
+const USECASE_FIELDS = ['model', 'on_unavailable', 'profile']
+const SCHEDULER_PROFILES = ['latency_first', 'quality_first', 'balanced', 'local_first', 'strict_local']
 const GROUP_ACTIONS = ['list', 'create', 'delete', 'bind', 'unbind']
 const TOKEN_ACTIONS = ['create', 'list', 'revoke']
 const DURATION_MS: Record<string, number> = { h: 3_600_000, d: 86_400_000, w: 7 * 86_400_000 }
@@ -353,7 +354,7 @@ function routingCommand(): CommandDefinition {
     verb: 'routing',
     summary: 'Show the usecase table: the model each usecase routes to, who set it, and what happens when it is unavailable',
     description:
-      'Without --view it is the caller\'s own table. source is the layer that chose the model: default, zone (administrator), user, group:<id> or fallback_llm; "locked" means an administrator fixed it. on_unavailable is none (return the real error), same_model, not_pricier or next_model, with the layer that set it when not the default; would_switch_to is what that policy would use if the model\'s Provider were unavailable. coverage is covered, fallback_llm (served by the fallback LLM) or uncovered, with the reason. The row llm.fallback is the fallback LLM (enabled: whether it is on; off by default). --json returns the whole routing.usecases response: every layer with its value, lock and model state, and the revision a change passes.',
+      'Without --view it is the caller\'s own table. source is the layer that chose the model: default, zone (administrator), user, group:<id> or fallback_llm; "locked" means an administrator fixed it. on_unavailable is none (return the real error), same_model, not_pricier or next_model, with the layer that set it when not the default; profile is the scheduler profile of the usecase\'s default route (used only when no layer chose a model), with zone when the administrator set it; would_switch_to is what that policy would use if the model\'s Provider were unavailable. coverage is covered, fallback_llm (served by the fallback LLM) or uncovered, with the reason. The row llm.fallback is the fallback LLM (enabled: whether it is on; off by default). --json returns the whole routing.usecases response: every layer with its value, lock and model state, and the revision a change passes.',
     options: [
       { name: 'view', description: 'zone (administrators), group:<id> or app:<app_id>; defaults to the caller', type: 'string' },
       { name: 'json', description: 'The whole routing.usecases response instead of one line per usecase', type: 'boolean' },
@@ -383,11 +384,15 @@ function routingCommand(): CommandDefinition {
           const policySource = row.on_unavailable_source === 'default' && row.on_unavailable_locked !== true
             ? ''
             : ` (${row.on_unavailable_source}${lock(row.on_unavailable_locked)})`
+          const profileSource = row.profile_source === 'default' && row.profile_locked !== true
+            ? ''
+            : ` (${row.profile_source}${lock(row.profile_locked)})`
           return {
             usecase: row.usecase,
             model: row.model ?? '',
             source: row.model_source ? `${row.model_source}${lock(row.model_locked)}` : '',
             on_unavailable: `${row.on_unavailable}${policySource}`,
+            profile: `${row.profile}${profileSource}`,
             would_switch_to: row.fallback_to ?? (row.fallback_note ? `(${row.fallback_note})` : ''),
             coverage: row.coverage_reason ? `${row.coverage} (${row.coverage_reason})` : row.coverage,
             ...(row.enabled !== undefined ? { enabled: row.enabled } : {}),
@@ -401,9 +406,9 @@ function routingCommand(): CommandDefinition {
 function usecaseCommand(): CommandDefinition {
   return {
     verb: 'usecase',
-    summary: 'Set the model of a usecase, or what it does when that model is unavailable, in your layer, a routing group or the Zone',
+    summary: 'Set the model of a usecase, what it does when that model is unavailable, or (Zone default) its scheduler profile, in your layer, a routing group or the Zone',
     description:
-      'set <usecase> changes one usecase of a layer: your own by default, one of your routing groups with --group <id>, the administrator layer (the Zone default) with --zone-default (administrators; --lock keeps users and groups from changing what it sets). --model is an exact model <model>@<provider> with the usecase\'s API type that meets its requirements. --on-unavailable: none (return the real error), same_model (the same model on another Provider), not_pricier (route again without that Provider, only to a model known not to cost more), next_model (route again without that Provider). --clear model,on_unavailable makes them follow the layer below again. The layer\'s revision is read first; when it changed in between the call fails with settings_revision_conflict: run it again.',
+      'set <usecase> changes one usecase of a layer: your own by default, one of your routing groups with --group <id>, the administrator layer (the Zone default) with --zone-default (administrators; --lock keeps users and groups from changing what it sets). --model is an exact model <model>@<provider> with the usecase\'s API type that meets its requirements. --on-unavailable: none (return the real error), same_model (the same model on another Provider), not_pricier (route again without that Provider, only to a model known not to cost more), next_model (route again without that Provider). --profile (with --zone-default only) sets the scheduler profile of the usecase\'s default route, which only matters when no layer chose a model: latency_first, quality_first, balanced, local_first (prefer models on the Zone\'s own nodes) or strict_local (only those; a chosen model elsewhere is skipped too); with --lock requests cannot pick another profile. --clear model,on_unavailable,profile makes them follow the layer below (for profile: the logical tree) again. The layer\'s revision is read first; when it changed in between the call fails with settings_revision_conflict: run it again.',
     positionals: [
       { name: 'action', description: 'set', required: true },
       { name: 'usecase', description: 'A usecase such as llm.code or image.txt2img (buckyos ai routing lists them)', required: true },
@@ -411,10 +416,11 @@ function usecaseCommand(): CommandDefinition {
     options: [
       { name: 'model', description: 'Exact model <model>@<provider>', type: 'string' },
       { name: 'on-unavailable', description: ON_UNAVAILABLE.join(' | '), type: 'string', enum: ON_UNAVAILABLE },
+      { name: 'profile', description: `With --zone-default: ${SCHEDULER_PROFILES.join(' | ')}`, type: 'string', enum: SCHEDULER_PROFILES },
       { name: 'clear', description: `Comma-separated: ${USECASE_FIELDS.join(', ')}`, type: 'string' },
       { name: 'zone-default', description: 'The administrator layer, the Zone default (administrators)', type: 'boolean' },
       { name: 'group', description: 'One of your routing groups, by id', type: 'string' },
-      { name: 'lock', description: 'With --zone-default: what this sets cannot be changed by users or groups', type: 'boolean' },
+      { name: 'lock', description: 'With --zone-default: users and groups cannot change the model or policy this sets, and requests cannot pick another profile', type: 'boolean' },
     ],
     inputSchema: {
       type: 'object',
@@ -423,6 +429,7 @@ function usecaseCommand(): CommandDefinition {
         usecase: { type: 'string', minLength: 1 },
         model: { type: 'string', minLength: 1 },
         on_unavailable: { type: 'string', enum: ON_UNAVAILABLE },
+        profile: { type: 'string', enum: SCHEDULER_PROFILES },
         clear: { type: 'string', minLength: 1 },
         zone_default: { type: 'boolean' },
         group: { type: 'string', minLength: 1 },
@@ -440,6 +447,7 @@ function usecaseCommand(): CommandDefinition {
       'buckyos ai usecase set llm.code --model gpt-6@openai-main --on-unavailable same_model',
       'buckyos ai usecase set llm.chat --group rg_1 --clear model',
       'buckyos ai usecase set image.txt2img --zone-default --model gpt-image-2@openai-main --lock',
+      'buckyos ai usecase set llm.code --zone-default --profile local_first',
     ],
     handler: async (ctx, input) => {
       const group = inputString(input, 'group')
@@ -447,13 +455,17 @@ function usecaseCommand(): CommandDefinition {
       if (input.lock === true && input.zone_default !== true) throw new UsageError('INVALID_ARGUMENT', '--lock requires --zone-default')
       const model = inputString(input, 'model')
       const onUnavailable = inputString(input, 'on_unavailable')
+      const profile = inputString(input, 'profile')
       const clear = splitServices(input.clear)
       const unknown = clear.filter((field) => !USECASE_FIELDS.includes(field))
       if (unknown.length > 0) {
         throw new UsageError('INVALID_ARGUMENT', `unknown --clear ${unknown.join(', ')}; use ${USECASE_FIELDS.join(', ')}`)
       }
-      if (!model && !onUnavailable && clear.length === 0) {
-        throw new UsageError('MISSING_ARGUMENT', 'give --model, --on-unavailable or --clear')
+      if ((profile || clear.includes('profile')) && input.zone_default !== true) {
+        throw new UsageError('INVALID_ARGUMENT', 'the profile is set only with --zone-default')
+      }
+      if (!model && !onUnavailable && !profile && clear.length === 0) {
+        throw new UsageError('MISSING_ARGUMENT', 'give --model, --on-unavailable, --profile or --clear')
       }
       const target = input.zone_default === true ? 'zone' : group ? `group:${group}` : 'user'
       const current = expectObject(
@@ -467,6 +479,7 @@ function usecaseCommand(): CommandDefinition {
           usecase: requiredInputString(input, 'usecase'),
           ...(model ? { model: value(model) } : {}),
           ...(onUnavailable ? { on_unavailable: value(onUnavailable) } : {}),
+          ...(profile ? { profile: value(profile) } : {}),
           ...(clear.length > 0 ? { clear } : {}),
           revision: current.revision,
         }),

@@ -646,7 +646,7 @@ function collectArgumentPaths(argv) {
           read2.push(value);
       } else if (name === "catalog" && module === "pikg") {
         read2.push(value);
-      } else if (name === "source" && module === "pikg") {
+      } else if (["source", "content-dir"].includes(name) && module === "pikg") {
         read2.push(value);
       } else if (name === "key" && module === "pikg" && verb === "sign") {
         read2.push(value);
@@ -3296,6 +3296,16 @@ const ZIP64_EOCD_SIGNATURE = 101075792;
 const ZIP64_LOCATOR_SIGNATURE = 117853008;
 const MAX_PIKG_ENTRIES = pikg.MAX_PIKG_ENTRIES;
 const MAX_PIKG_DIR_ENTRIES = pikg.MAX_PIKG_DIR_ENTRIES;
+const NOT_SERVED_NAMES = /* @__PURE__ */ new Set([
+  "dirobj.meta",
+  "object.template",
+  "__MACOSX",
+  "Thumbs.db",
+  "ehthumbs.db",
+  "desktop.ini",
+  "$RECYCLE.BIN",
+  "System Volume Information"
+]);
 function toolError(error) {
   if (!(error instanceof Error) || error.name !== "PikgError")
     return error;
@@ -3454,7 +3464,7 @@ async function createDirSnapshot(sourceDir, rootName, jsonPath, chunksPath) {
   const output = await getHost().open(chunksPath, { createNew: true, write: true, mode: 384 });
   let closure;
   try {
-    closure = await chunkTree(sourceDir, rootName, true, async (id, piece) => {
+    closure = await chunkTree(sourceDir, rootName, { digest: true, served: false }, async (id, piece) => {
       if (placed.has(id))
         return;
       await writeAll(output, piece);
@@ -3475,10 +3485,10 @@ async function createDirSnapshot(sourceDir, rootName, jsonPath, chunksPath) {
   return { root: closure.root, totalSize: closure.totalSize, objects: closure.objects.size, chunks: placed.size };
 }
 async function dirClosureInPlace(sourceDir, rootName) {
-  return await chunkTree(sourceDir, rootName, false);
+  return await chunkTree(sourceDir, rootName, { digest: false, served: true });
 }
-async function chunkTree(sourceDir, rootName, digest, piece) {
-  const before = await snapshotTree(sourceDir, { digest });
+async function chunkTree(sourceDir, rootName, options, piece) {
+  const before = await snapshotTree(sourceDir, options);
   const files = [];
   const directories = [];
   const sha256 = /* @__PURE__ */ new Map();
@@ -3514,7 +3524,7 @@ async function chunkTree(sourceDir, rootName, digest, piece) {
     files.push({ path: source.path, size: source.size, chunks });
     sha256.set(source.path, whole.digestHex());
   }
-  const after = await snapshotTree(sourceDir, { digest });
+  const after = await snapshotTree(sourceDir, options);
   if (after.identity !== before.identity)
     throw new ToolError("SOURCE_CHANGED", "subpackage source changed while it was read");
   const closure = mapErrors(pikg.buildDirClosure)(rootName, files, directories);
@@ -3536,7 +3546,7 @@ async function copyZipEntryToWriter(archive, entry, output) {
   }
 }
 async function snapshotTree(root, options = {}) {
-  const sources = await collectTarSources(await getHost().realPath(root), options.digest ?? true);
+  const sources = await collectTarSources(await getHost().realPath(root), options);
   return {
     sources: sources.map((source) => ({
       path: source.archivePath.replace(/\/$/, ""),
@@ -3697,7 +3707,10 @@ async function writeStoredZip(destination, sources, maxEntries = MAX_PIKG_ENTRIE
     await output.close();
   }
 }
-async function collectTarSources(root, digest = true) {
+function notServed(name) {
+  return name.startsWith(".") || name.endsWith(".cyobj") || NOT_SERVED_NAMES.has(name);
+}
+async function collectTarSources(root, { digest = true, served = false } = {}) {
   const output = [];
   const activeDirectories = /* @__PURE__ */ new Set();
   async function walk(physicalDirectory, archivePrefix) {
@@ -3713,16 +3726,21 @@ async function collectTarSources(root, digest = true) {
         children.push(child);
       children.sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0);
       for (const child of children) {
+        if (served && notServed(child.name))
+          continue;
         if (child.name.includes("\0") || child.name.includes("/") || child.name.includes("\\")) {
           throw new UsageError("INVALID_SOURCE", "source contains an unsafe file name");
         }
         const archivePath = archivePrefix ? `${archivePrefix}/${child.name}` : child.name;
         const unresolved = resolve$3(realDirectory2, child.name);
         const info = await getHost().lstat(unresolved);
-        const physical = info.isSymlink ? await getHost().realPath(unresolved) : unresolved;
+        const physical = info.isSymlink ? await linkTarget(unresolved, archivePath) : unresolved;
         assertWithin(root, physical, archivePath);
         const target = info.isSymlink ? await getHost().stat(physical) : info;
         if (target.isDirectory) {
+          if (served && info.isSymlink) {
+            throw new UsageError("INVALID_SOURCE", `symlink to a folder, which the download service does not follow: ${archivePath}`);
+          }
           output.push({
             archivePath: `${archivePath}/`,
             physicalPath: physical,
@@ -3752,6 +3770,15 @@ async function collectTarSources(root, digest = true) {
   }
   await walk(root, "");
   return output;
+}
+async function linkTarget(link, archivePath) {
+  try {
+    return await getHost().realPath(link);
+  } catch (error) {
+    if (isHostError(error, "NotFound"))
+      throw new UsageError("INVALID_SOURCE", `dangling symlink: ${archivePath}`);
+    throw error;
+  }
 }
 function fileIdentity(link, realPath, target) {
   return JSON.stringify({
@@ -4804,7 +4831,7 @@ function createPikgModule(dependencies = {}) {
       {
         verb: "build",
         summary: "Build a managed dapp_dist snapshot",
-        description: `A model App (categories ["model"]) has no .pikg: build takes its weights as --content-dir <dir> (the cydir is computed where the files are, PIKG dir form, root name \`model\`; the upstream files that are in it are checked against their sha256 values, the others are the sources of converted weights) or as --content cydir:<hex> --size <bytes>, and writes APPDOC.json, ${MODEL_PACKAGE_META_FILE} (the weight PackageMeta, its \`model\` section included), pkg:<id>.cyobj (that PackageMeta for the download server, served at <prefix>/<id>), <name>${MODEL_APP_FEED_SUFFIX} (the local-models config_feed item) and, with --content-dir, ${MODEL_CLOSURE_FILE} (the cydir closure). Set SOURCE_DATE_EPOCH for the same object ids on every run.`,
+        description: `A model App (categories ["model"]) has no .pikg: build takes its weights as --content-dir <dir> (the cydir is computed where the files are, PIKG dir form, root name \`model\`, without what the download service leaves out: hidden names, *.cyobj, dirobj.meta, object.template, __MACOSX, Thumbs.db, ehthumbs.db, desktop.ini, $RECYCLE.BIN, System Volume Information; a symlink to a folder or a special file is refused; the upstream files that are in it are checked against their sha256 values, the others are the sources of converted weights) or as --content cydir:<hex> --size <bytes>, and writes APPDOC.json, ${MODEL_PACKAGE_META_FILE} (the weight PackageMeta, its \`model\` section included), pkg:<id>.cyobj (that PackageMeta for the download server, served at <prefix>/<id>), <name>${MODEL_APP_FEED_SUFFIX} (the local-models config_feed item) and, with --content-dir, ${MODEL_CLOSURE_FILE} (the cydir closure). Set SOURCE_DATE_EPOCH for the same object ids on every run.`,
         positionals: [
           { name: "meta_dir", description: "dapp_meta directory", required: false }
         ],
@@ -12358,7 +12385,8 @@ const GROUPS = [
   "user_group"
 ];
 const ON_UNAVAILABLE = ["none", "same_model", "not_pricier", "next_model"];
-const USECASE_FIELDS = ["model", "on_unavailable"];
+const USECASE_FIELDS = ["model", "on_unavailable", "profile"];
+const SCHEDULER_PROFILES = ["latency_first", "quality_first", "balanced", "local_first", "strict_local"];
 const GROUP_ACTIONS = ["list", "create", "delete", "bind", "unbind"];
 const TOKEN_ACTIONS = ["create", "list", "revoke"];
 const DURATION_MS = { h: 36e5, d: 864e5, w: 7 * 864e5 };
@@ -12661,7 +12689,7 @@ function routingCommand() {
   return {
     verb: "routing",
     summary: "Show the usecase table: the model each usecase routes to, who set it, and what happens when it is unavailable",
-    description: `Without --view it is the caller's own table. source is the layer that chose the model: default, zone (administrator), user, group:<id> or fallback_llm; "locked" means an administrator fixed it. on_unavailable is none (return the real error), same_model, not_pricier or next_model, with the layer that set it when not the default; would_switch_to is what that policy would use if the model's Provider were unavailable. coverage is covered, fallback_llm (served by the fallback LLM) or uncovered, with the reason. The row llm.fallback is the fallback LLM (enabled: whether it is on; off by default). --json returns the whole routing.usecases response: every layer with its value, lock and model state, and the revision a change passes.`,
+    description: `Without --view it is the caller's own table. source is the layer that chose the model: default, zone (administrator), user, group:<id> or fallback_llm; "locked" means an administrator fixed it. on_unavailable is none (return the real error), same_model, not_pricier or next_model, with the layer that set it when not the default; profile is the scheduler profile of the usecase's default route (used only when no layer chose a model), with zone when the administrator set it; would_switch_to is what that policy would use if the model's Provider were unavailable. coverage is covered, fallback_llm (served by the fallback LLM) or uncovered, with the reason. The row llm.fallback is the fallback LLM (enabled: whether it is on; off by default). --json returns the whole routing.usecases response: every layer with its value, lock and model state, and the revision a change passes.`,
     options: [
       { name: "view", description: "zone (administrators), group:<id> or app:<app_id>; defaults to the caller", type: "string" },
       { name: "json", description: "The whole routing.usecases response instead of one line per usecase", type: "boolean" }
@@ -12690,11 +12718,13 @@ function routingCommand() {
         usecases: rows.map((row) => {
           const lock = (locked) => locked === true ? ", locked" : "";
           const policySource = row.on_unavailable_source === "default" && row.on_unavailable_locked !== true ? "" : ` (${row.on_unavailable_source}${lock(row.on_unavailable_locked)})`;
+          const profileSource = row.profile_source === "default" && row.profile_locked !== true ? "" : ` (${row.profile_source}${lock(row.profile_locked)})`;
           return {
             usecase: row.usecase,
             model: row.model ?? "",
             source: row.model_source ? `${row.model_source}${lock(row.model_locked)}` : "",
             on_unavailable: `${row.on_unavailable}${policySource}`,
+            profile: `${row.profile}${profileSource}`,
             would_switch_to: row.fallback_to ?? (row.fallback_note ? `(${row.fallback_note})` : ""),
             coverage: row.coverage_reason ? `${row.coverage} (${row.coverage_reason})` : row.coverage,
             ...row.enabled !== void 0 ? { enabled: row.enabled } : {}
@@ -12707,8 +12737,8 @@ function routingCommand() {
 function usecaseCommand() {
   return {
     verb: "usecase",
-    summary: "Set the model of a usecase, or what it does when that model is unavailable, in your layer, a routing group or the Zone",
-    description: "set <usecase> changes one usecase of a layer: your own by default, one of your routing groups with --group <id>, the administrator layer (the Zone default) with --zone-default (administrators; --lock keeps users and groups from changing what it sets). --model is an exact model <model>@<provider> with the usecase's API type that meets its requirements. --on-unavailable: none (return the real error), same_model (the same model on another Provider), not_pricier (route again without that Provider, only to a model known not to cost more), next_model (route again without that Provider). --clear model,on_unavailable makes them follow the layer below again. The layer's revision is read first; when it changed in between the call fails with settings_revision_conflict: run it again.",
+    summary: "Set the model of a usecase, what it does when that model is unavailable, or (Zone default) its scheduler profile, in your layer, a routing group or the Zone",
+    description: "set <usecase> changes one usecase of a layer: your own by default, one of your routing groups with --group <id>, the administrator layer (the Zone default) with --zone-default (administrators; --lock keeps users and groups from changing what it sets). --model is an exact model <model>@<provider> with the usecase's API type that meets its requirements. --on-unavailable: none (return the real error), same_model (the same model on another Provider), not_pricier (route again without that Provider, only to a model known not to cost more), next_model (route again without that Provider). --profile (with --zone-default only) sets the scheduler profile of the usecase's default route, which only matters when no layer chose a model: latency_first, quality_first, balanced, local_first (prefer models on the Zone's own nodes) or strict_local (only those; a chosen model elsewhere is skipped too); with --lock requests cannot pick another profile. --clear model,on_unavailable,profile makes them follow the layer below (for profile: the logical tree) again. The layer's revision is read first; when it changed in between the call fails with settings_revision_conflict: run it again.",
     positionals: [
       { name: "action", description: "set", required: true },
       { name: "usecase", description: "A usecase such as llm.code or image.txt2img (buckyos ai routing lists them)", required: true }
@@ -12716,10 +12746,11 @@ function usecaseCommand() {
     options: [
       { name: "model", description: "Exact model <model>@<provider>", type: "string" },
       { name: "on-unavailable", description: ON_UNAVAILABLE.join(" | "), type: "string", enum: ON_UNAVAILABLE },
+      { name: "profile", description: `With --zone-default: ${SCHEDULER_PROFILES.join(" | ")}`, type: "string", enum: SCHEDULER_PROFILES },
       { name: "clear", description: `Comma-separated: ${USECASE_FIELDS.join(", ")}`, type: "string" },
       { name: "zone-default", description: "The administrator layer, the Zone default (administrators)", type: "boolean" },
       { name: "group", description: "One of your routing groups, by id", type: "string" },
-      { name: "lock", description: "With --zone-default: what this sets cannot be changed by users or groups", type: "boolean" }
+      { name: "lock", description: "With --zone-default: users and groups cannot change the model or policy this sets, and requests cannot pick another profile", type: "boolean" }
     ],
     inputSchema: {
       type: "object",
@@ -12728,6 +12759,7 @@ function usecaseCommand() {
         usecase: { type: "string", minLength: 1 },
         model: { type: "string", minLength: 1 },
         on_unavailable: { type: "string", enum: ON_UNAVAILABLE },
+        profile: { type: "string", enum: SCHEDULER_PROFILES },
         clear: { type: "string", minLength: 1 },
         zone_default: { type: "boolean" },
         group: { type: "string", minLength: 1 },
@@ -12744,7 +12776,8 @@ function usecaseCommand() {
     examples: [
       "buckyos ai usecase set llm.code --model gpt-6@openai-main --on-unavailable same_model",
       "buckyos ai usecase set llm.chat --group rg_1 --clear model",
-      "buckyos ai usecase set image.txt2img --zone-default --model gpt-image-2@openai-main --lock"
+      "buckyos ai usecase set image.txt2img --zone-default --model gpt-image-2@openai-main --lock",
+      "buckyos ai usecase set llm.code --zone-default --profile local_first"
     ],
     handler: async (ctx, input) => {
       const group = inputString(input, "group");
@@ -12754,13 +12787,17 @@ function usecaseCommand() {
         throw new UsageError("INVALID_ARGUMENT", "--lock requires --zone-default");
       const model = inputString(input, "model");
       const onUnavailable = inputString(input, "on_unavailable");
+      const profile = inputString(input, "profile");
       const clear = splitServices(input.clear);
       const unknown = clear.filter((field) => !USECASE_FIELDS.includes(field));
       if (unknown.length > 0) {
         throw new UsageError("INVALID_ARGUMENT", `unknown --clear ${unknown.join(", ")}; use ${USECASE_FIELDS.join(", ")}`);
       }
-      if (!model && !onUnavailable && clear.length === 0) {
-        throw new UsageError("MISSING_ARGUMENT", "give --model, --on-unavailable or --clear");
+      if ((profile || clear.includes("profile")) && input.zone_default !== true) {
+        throw new UsageError("INVALID_ARGUMENT", "the profile is set only with --zone-default");
+      }
+      if (!model && !onUnavailable && !profile && clear.length === 0) {
+        throw new UsageError("MISSING_ARGUMENT", "give --model, --on-unavailable, --profile or --clear");
       }
       const target = input.zone_default === true ? "zone" : group ? `group:${group}` : "user";
       const current = expectObject$4(
@@ -12774,6 +12811,7 @@ function usecaseCommand() {
           usecase: requiredInputString(input, "usecase"),
           ...model ? { model: value(model) } : {},
           ...onUnavailable ? { on_unavailable: value(onUnavailable) } : {},
+          ...profile ? { profile: value(profile) } : {},
           ...clear.length > 0 ? { clear } : {},
           revision: current.revision
         }),

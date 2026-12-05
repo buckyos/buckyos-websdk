@@ -270,11 +270,14 @@ export type UsecaseCoverage = 'covered' | 'fallback_llm' | 'uncovered'
 /** `layer`: `zone`, `user` or `group:<id>`. */
 export interface UsecaseLayerValue { layer: string; model?: string; model_locked?: boolean; model_state?: UsecaseModelState;
   on_unavailable?: OnUnavailable; on_unavailable_locked?: boolean; enabled?: boolean }
-/** `model`: what this view routes the usecase to now; `*_source`: `default` or the layer that set it; `fallback_to`: what the policy
- * would use if the Provider of `model` were unavailable (`fallback_note` says why it is empty); `detail`: the routing error, for
- * administrators; `enabled`: the row of `llm.fallback`. */
+/** `model`: what this view routes the usecase to now; `*_source`: `default` or the layer that set it; `profile`: the scheduler profile of
+ * the usecase's default route, used only when no layer chose a model (`profile_source`: `default`, the logical tree, or `zone`, the
+ * administrator; `profile_locked`: requests cannot pick another); `fallback_to`: what the policy would use if the Provider of `model`
+ * were unavailable (`fallback_note` says why it is empty); `detail`: the routing error, for administrators; `enabled`: the row of
+ * `llm.fallback`. */
 export interface UsecaseRow { usecase: string; api_type: string; model?: string; model_source?: string; on_unavailable: OnUnavailable;
-  on_unavailable_source: string; model_locked?: boolean; on_unavailable_locked?: boolean; layers?: UsecaseLayerValue[];
+  on_unavailable_source: string; model_locked?: boolean; on_unavailable_locked?: boolean; profile: AiccSchedulerProfile;
+  profile_source: string; profile_locked?: boolean; layers?: UsecaseLayerValue[];
   fallback_to?: string; fallback_note?: string; coverage: UsecaseCoverage; coverage_reason?: string; detail?: string; enabled?: boolean;
   /** The logical tree marks the usecase essential: AI Center warns only while an essential usecase has no model. */
   essential?: boolean
@@ -288,11 +291,12 @@ export interface RoutingUsecasesRequest { view?: string; without_provider?: stri
 export interface DefaultTreeSource { kind: 'preinstalled' | 'publisher' | 'local'; publisher?: string; layer?: string; iat: number }
 export interface RoutingUsecasesResponse { view: string; revision: number; settings_revision: number; fallback_llm_enabled: boolean;
   can_edit: boolean; rows: UsecaseRow[]; default_tree?: DefaultTreeSource }
-export type UsecaseField = 'model' | 'on_unavailable'
-/** `target`: `zone`, `user` or `group:<id>`; `locked` only for `zone`; `enabled` only for `llm.fallback` in `zone`. A stale
- * `revision` fails with `settings_revision_conflict`. */
+export type UsecaseField = 'model' | 'on_unavailable' | 'profile'
+/** `target`: `zone`, `user` or `group:<id>`; `locked` only for `zone`; `enabled` only for `llm.fallback` in `zone`; `profile` (and
+ * clearing it) only for `zone`. A stale `revision` fails with `settings_revision_conflict`. */
 export interface RoutingUsecaseSetRequest { target: string; usecase: string; model?: LockedValue<string>;
-  on_unavailable?: LockedValue<OnUnavailable>; enabled?: boolean; clear?: UsecaseField[]; revision: number }
+  on_unavailable?: LockedValue<OnUnavailable>; enabled?: boolean; profile?: LockedValue<AiccSchedulerProfile>; clear?: UsecaseField[];
+  revision: number }
 export interface RoutingUsecaseSetResponse { ok: boolean; revision: number }
 /** `app_ids`: the Apps (or Agents) the group is bound to. */
 export interface AiccRoutingGroup { group_id: string; name: string; usecases?: AiccUsecaseRoutes; version: number; updated_at_ms: number;
