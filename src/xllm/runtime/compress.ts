@@ -40,13 +40,18 @@ export const SUMMARIZE_MODEL_ALIAS = 'llm.summarize'
 export const REPORT_CHARS = 4096
 /** Rendered history one summary call takes at most; a larger range is folded chunk by chunk. */
 export const DEFAULT_SUMMARY_CHUNK_TOKENS = 100_000
-/** `max_completion_tokens` of one summary call; also what a rewrite reserves for the summary block. */
+/** What a rewrite reserves for the summary block. */
 export const SUMMARY_MAX_TOKENS = 6144
+/**
+ * `max_completion_tokens` of one summary call: room for the reasoning a model on `llm.summarize` may spend, plus
+ * twice the summary's length, so that reasoning cannot eat the summary (prompt review TODO C-1).
+ */
+export const SUMMARY_CALL_MAX_TOKENS = 8_192 + 2 * 4_096
 /** Upper bound of the rendered keep_exact block. */
 export const KEEP_EXACT_MAX_TOKENS = 2048
 /** A verbatim entry longer than this is not an exact string to keep. */
 const KEEP_EXACT_ENTRY_CHARS = 1024
-/** The head (opening input + first round) is kept when it takes at most this share of the target. */
+/** The head (the opening request) is kept when it takes at most this share of the target. */
 const HEAD_MAX_SHARE = 0.25
 export const MAX_FOLD_PASSES = 4
 const PROMPT_VERSION = 'llm_history_compress_v2'
@@ -290,8 +295,10 @@ export async function compressHistory(history: AiMessage[], deps: CompressDeps, 
 
 /** The summary block as one user message (`summary_message`). */
 export function summaryMessage(summary: CompressedSummary, note?: string): AiMessage {
-  let s = `${SUMMARY_OPEN}${rustTrim(summary.summary)}${SUMMARY_CLOSE}`
-  const keep = summary.keep_exact ?? []
+  const body = rustTrim(summary.summary)
+  let s = `${SUMMARY_OPEN}${body}${SUMMARY_CLOSE}`
+  // Entries the summary already says word for word are not listed again.
+  const keep = (summary.keep_exact ?? []).filter(e => !body.includes(e))
   if (keep.length > 0) s += `\n${renderKeepExact(keep)}`
   const n = note === undefined ? '' : rustTrim(note)
   if (n !== '') s += `\n${n}`
@@ -377,16 +384,34 @@ function startsRound(prev: AiMessage, m: AiMessage, hasAssistant: boolean): bool
   return false
 }
 
-/** End of the head: the first round when it fits its share of the target, else its opening user messages alone, else nothing. */
+/**
+ * End of the head kept ahead of a summary: the opening user messages up to the first one that asks something (not a
+ * host note or a lone background block) when they fit their share of the target, else nothing. The first round's
+ * calls and results go into the summary like any other (prompt review TODO C-2).
+ */
 function chooseHead(history: AiMessage[], units: Unit[], prefixEnd: number, target: number,
   est: (msgs: AiMessage[]) => number): number {
   const first = units[0]
   if (!first || first.kind !== 'round') return prefixEnd
   const cap = Math.floor(target * HEAD_MAX_SHARE)
-  if (est(history.slice(first.start, first.end)) <= cap) return first.end
   const p = history.slice(first.start, first.end).findIndex(m => m.role !== 'user')
   const usersEnd = p < 0 ? first.end : first.start + p
-  return usersEnd > first.start && est(history.slice(first.start, usersEnd)) <= cap ? usersEnd : prefixEnd
+  const r = history.slice(first.start, usersEnd).findIndex(isRequest)
+  if (r < 0) return prefixEnd
+  const end = first.start + r + 1
+  return est(history.slice(first.start, end)) <= cap ? end : prefixEnd
+}
+
+/** A user message that asks something: not a host note (`[control] …`, `[outcome …]`, a Turn line) and not a background block alone. */
+function isRequest(m: AiMessage): boolean {
+  let rest = rustTrim(rustTextContent(m))
+  const open = '<<background_context>>'
+  const close = '<</background_context>>'
+  if (rest.startsWith(open)) {
+    const at = rest.indexOf(close, open.length)
+    if (at >= 0) rest = rustTrim(rest.slice(at + close.length))
+  }
+  return rest !== '' && !rest.startsWith('[') && !rest.startsWith('── turn')
 }
 
 /** The previous summary blocks (merged) and the raw messages of a range. */
@@ -454,7 +479,7 @@ async function summarizeOnce(deps: CompressDeps, opts: CompressOptions, previous
     messages: [textMessage('system', system), textMessage('user', prompt)],
     model_alias: opts.model_alias,
     fallbacks: [],
-    max_completion_tokens: SUMMARY_MAX_TOKENS,
+    max_completion_tokens: SUMMARY_CALL_MAX_TOKENS,
     force_json: true,
     json_schema: summarySchema(),
     disable_capabilities: [],
@@ -463,11 +488,19 @@ async function summarizeOnce(deps: CompressDeps, opts: CompressOptions, previous
     signal: deps.signal ?? new AbortController().signal,
   }
   const resp = await deps.llm.infer(req)
-  const out = parseSummaryOutput(rustTrim(rustTextContent(resp.message)))
-  if (rustTrim(out.summary) === '') {
-    throw new LLMComputeException({ kind: 'output_parse', message: 'compress: summarizer returned empty text' })
+  const text = rustTextContent(resp.message)
+  const count = (n: number | undefined) => n === undefined ? '-' : String(n)
+  const facts = `finish_reason=${resp.finish_reason ?? '-'}, reasoning_tokens=${count(resp.usage?.reasoning_tokens)}, ` +
+    `output_tokens=${count(resp.usage?.output_tokens)}, output_chars=${[...text].length}`
+  const fail = (message: string) => new LLMComputeException({ kind: 'output_parse', message: `${message} (${facts})` })
+  if (rustTrim(text) === '') {
+    const spent = ['max_output_tokens', 'length', 'max_tokens'].includes(resp.finish_reason ?? '')
+    throw fail(`compress: summarizer returned empty text${spent ? ': the output budget went into reasoning' : ''}`)
   }
-  return out
+  const parsed = parseSummaryOutput(rustTrim(text))
+  if (typeof parsed === 'string') throw fail(`compress: ${parsed}`)
+  if (rustTrim(parsed.summary) === '') throw fail('compress: the summary object has an empty `summary`')
+  return parsed
 }
 
 function summarySchema(): JsonValue {
@@ -492,25 +525,45 @@ function summaryOutputOf(v: { [key: string]: JsonValue }): SummaryOutput | undef
   return { summary, verbatim, memory_candidates: memory }
 }
 
-function parseSummaryOutput(text: string): SummaryOutput {
-  let fenced = text
-  while (fenced.startsWith('```json')) fenced = fenced.slice(7)
-  while (fenced.startsWith('```')) fenced = fenced.slice(3)
-  while (fenced.endsWith('```')) fenced = fenced.slice(0, -3)
-  fenced = rustTrim(fenced)
-  for (const candidate of [text, fenced]) {
-    let v: unknown
-    try {
-      v = JSON.parse(candidate)
-    } catch {
-      continue
-    }
-    if (isObject(v)) {
-      const out = summaryOutputOf(v)
-      if (out) return out
+/**
+ * The summary object of the reply: its outermost JSON object, wherever it is (a sentence or a fence around it is
+ * fine). A reply without a complete object, or with one of another shape, is a failure (a string saying why): the
+ * raw text never becomes the summary (prompt review TODO C-3).
+ */
+function parseSummaryOutput(text: string): SummaryOutput | string {
+  const object = outermostJsonObject(text)
+  if (object === undefined) {
+    return `the summarizer's reply has no complete JSON object (it starts \`${[...text].slice(0, 80).join('')}\`)`
+  }
+  let v: unknown
+  try {
+    v = JSON.parse(object)
+  } catch (e) {
+    return `the summary object does not parse: ${e instanceof Error ? e.message : String(e)}`
+  }
+  const out = isObject(v) ? summaryOutputOf(v) : undefined
+  return out ?? 'the summary object is not of the asked shape'
+}
+
+/** The first balanced `{…}` of `text`, braces inside JSON strings not counted. */
+function outermostJsonObject(text: string): string | undefined {
+  const start = text.indexOf('{')
+  if (start < 0) return undefined
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let i = start; i < text.length; i++) {
+    const c = text[i]
+    if (escaped) escaped = false
+    else if (c === '\\' && inString) escaped = true
+    else if (c === '"') inString = !inString
+    else if (c === '{' && !inString) depth++
+    else if (c === '}' && !inString) {
+      depth--
+      if (depth === 0) return text.slice(start, i + 1)
     }
   }
-  return { summary: text, verbatim: [], memory_candidates: [] }
+  return undefined
 }
 
 function valueText(v: JsonValue): string {

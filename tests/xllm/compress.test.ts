@@ -105,13 +105,14 @@ describe('llm_compress', () => {
     expect(out.report.strategy).toBe('llm')
     expect(models(llm)).toEqual([SUMMARIZE_MODEL_ALIAS])
     // system + head (opening input + first round) + summary + raw tail.
-    expect(out.head_end).toBe(4)
-    expect(msgs.slice(0, 4)).toEqual(history.slice(0, 4))
-    expect(isSummaryMessage(msgs[4])).toBe(true)
-    expect(textContent(msgs[4])).toContain('SUMMARY_1')
-    expect(textContent(msgs[4]).endsWith('NOTE')).toBe(true)
-    expect(msgs.slice(5)).toEqual(history.slice(out.tail_start))
-    expect(msgs[5].role).toBe('assistant')
+    // The head is the opening request; its first round is summarized (prompt review TODO C-2).
+    expect(out.head_end).toBe(2)
+    expect(msgs.slice(0, 2)).toEqual(history.slice(0, 2))
+    expect(isSummaryMessage(msgs[2])).toBe(true)
+    expect(textContent(msgs[2])).toContain('SUMMARY_1')
+    expect(textContent(msgs[2]).endsWith('NOTE')).toBe(true)
+    expect(msgs.slice(3)).toEqual(history.slice(out.tail_start))
+    expect(msgs[3].role).toBe('assistant')
     expect(summaries(msgs)).toBe(1)
     assertPaired(msgs)
     expect(est(msgs)).toBeLessThanOrEqual(target)
@@ -145,10 +146,10 @@ describe('llm_compress', () => {
     const second = await compressHistory(history, deps, o)
     const msgs = second.messages
     expect(summaries(msgs)).toBe(1)
-    expect(msgs.slice(0, 4)).toEqual(first.messages.slice(0, 4))
-    expect(isSummaryMessage(msgs[4])).toBe(true)
-    expect(textContent(msgs[4])).toContain('SECOND')
-    expect(textContent(msgs[4])).not.toContain('FIRST')
+    expect(msgs.slice(0, 2)).toEqual(first.messages.slice(0, 2))
+    expect(isSummaryMessage(msgs[2])).toBe(true)
+    expect(textContent(msgs[2])).toContain('SECOND')
+    expect(textContent(msgs[2])).not.toContain('FIRST')
     expect(second.report.previous_summary).toBe(true)
     const p = prompts(llm)
     expect(p[1]).toContain('<previous_summary>\nFIRST\n</previous_summary>')
@@ -180,7 +181,7 @@ describe('llm_compress', () => {
     const second = await compressHistory(history, deps, o)
     const kept = second.summary
     expect(kept?.keep_exact).toEqual([phone, sha, url])
-    expect(parseSummaryMessage(second.messages[4])).toEqual(kept)
+    expect(parseSummaryMessage(second.messages[2])).toEqual(kept)
     // The summarizer saw the kept entries as read-only input.
     expect(prompts(llm)[1]).toContain(`- ${phone}`)
   })
@@ -221,7 +222,7 @@ describe('llm_compress', () => {
     expect(llm.requests).toHaveLength(2)
     expect(out.report.reached_target).toBe(true)
     expect(est(out.messages)).toBeLessThanOrEqual(target)
-    expect(textContent(out.messages[4])).toContain('SMALL')
+    expect(textContent(out.messages[2])).toContain('SMALL')
     assertPaired(out.messages)
   })
 
@@ -232,10 +233,39 @@ describe('llm_compress', () => {
     expect((err as LLMComputeException).error.kind).toBe('output_parse')
   })
 
-  test('plain_text_reply_is_the_summary', async () => {
-    const { deps } = depsWith(['just markdown'])
-    const out = await compressHistory(fcHistory(12, 8_000), deps, opts(16_000, 'm'))
-    expect(out.summary?.summary).toBe('just markdown')
+  test('the_summary_is_the_object_in_the_reply_or_a_failure', async () => {
+    const object = '{"summary": "the {braces} and \\"quotes\\" stay", "verbatim": ["C:\\\\x"]}'
+    for (const text of [object, `Here is the summary:\n\`\`\`json\n${object}\n\`\`\``, `${object}\nDone.`]) {
+      const { deps } = depsWith([text])
+      const out = await compressHistory(fcHistory(12, 8_000), deps, opts(16_000, 'm'))
+      expect(out.summary?.summary).toBe('the {braces} and "quotes" stay')
+      expect(out.summary?.keep_exact).toEqual(['C:\\x'])
+    }
+    for (const text of ['just markdown', '{"summary": "cut off here', '{"summary": 3}']) {
+      const { deps } = depsWith([text])
+      const err = await compressHistory(fcHistory(12, 8_000), deps, opts(16_000, 'm')).catch(e => e)
+      expect(err).toBeInstanceOf(LLMComputeException)
+      expect((err as LLMComputeException).error.kind).toBe('output_parse')
+      expect((err as LLMComputeException).message).toContain('output_chars=')
+    }
+  })
+
+  test('keep_exact_lists_only_what_the_summary_does_not_say', () => {
+    const s = { summary: 'Deploy to 10.0.0.7 on Friday.', keep_exact: ['10.0.0.7', 'ticket BK-42'] }
+    expect(textContent(summaryMessage(s)).endsWith('<keep_exact>\n- ticket BK-42\n</keep_exact>')).toBe(true)
+    expect(textContent(summaryMessage({ ...s, keep_exact: ['10.0.0.7'] }))).not.toContain('keep_exact')
+  })
+
+  test('the_head_is_the_opening_request', async () => {
+    const headOf = async (opening: string[]) => {
+      const { deps } = depsWith([reply('S', [])])
+      const h = [textMessage('system', 'sys'), ...opening.map(t => textMessage('user', t))]
+      for (let i = 0; i < 12; i++) h.push(...round(i, 8_000))
+      return (await compressHistory(h, deps, opts(16_000, 'm'))).head_end
+    }
+    expect(await headOf(['[control] perceive', '<<background_context>>\n- old\n<</background_context>>', 'fix the bug'])).toBe(4)
+    expect(await headOf(['<<background_context>>\n- old\n<</background_context>>\nfix the bug', '[control] later'])).toBe(2)
+    expect(await headOf(['[control] perceive', '── turn 1 ──'])).toBe(1)
   })
 
   test('an_oversized_head_is_summarized', async () => {
@@ -288,7 +318,7 @@ describe('llm_compress exact text', () => {
     expect(textContent(out.messages[2])).toBe('<history_summary>\nS1\n</history_summary>\n<keep_exact>\n- a b\n- 7\n</keep_exact>\nN')
     const req = llm.requests[0]
     expect(req).toMatchObject({
-      model_alias: 'llm.summarize', fallbacks: [], max_completion_tokens: 6144, force_json: true, allow_tool_calls: false,
+      model_alias: 'llm.summarize', fallbacks: [], max_completion_tokens: 16384, force_json: true, allow_tool_calls: false,
       tool_specs: [], disable_capabilities: [],
     })
     expect(req.messages[0].role).toBe('system')
@@ -328,7 +358,7 @@ describe('LlmSummarizeCompressor', () => {
     const compressor = new LlmSummarizeCompressor(llm, SUMMARIZE_MODEL_ALIAS, 16_000, tokenizer, '/')
     const out = await compressor.compress(fcHistory(12, 8_000))
     expect(llm.calls).toBe(1)
-    expect(textContent(out[4]).endsWith('\nEverything before this point was compressed; files in / are intact — re-read only what you need')).toBe(true)
+    expect(textContent(out[2]).endsWith('\nEverything before this point was compressed; files in / are intact — re-read only what you need')).toBe(true)
   })
 
   test('a summarizer failure is a compressor error', async () => {

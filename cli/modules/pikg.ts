@@ -891,7 +891,6 @@ async function writeAgentSkeleton(dir: string, name: string): Promise<void> {
     ].join('\n'),
   )
   await host.writeTextFile(join(dir, 'role.md'), `You are ${name}, a personal Agent running on BuckyOS. Say here what you are for and how you work.\n`)
-  await host.writeTextFile(join(dir, 'self.md'), 'What this Agent has learned about itself and its owner; it keeps this file up to date.\n')
   await host.writeTextFile(
     join(dir, 'behaviors', 'chat.toml'),
     [

@@ -1239,9 +1239,10 @@ Deno.test('XA5: init --kind agent scaffolds an Agent template that builds, packs
     const init = io.takeEnvelope().data
     assertEquals([init.subpackage.key, init.subpackage.source.skeleton, init.app.categories], ['agent', true, ['agent']])
     assertEquals(init.app.service_config_tips.service_endpoints.www.inner_port, 4060)
-    for (const file of ['agent.toml', 'role.md', 'self.md', join('behaviors', 'chat.toml')]) {
+    for (const file of ['agent.toml', 'role.md', join('behaviors', 'chat.toml')]) {
       assert((await Deno.stat(join(project, 'agent', file))).isFile, file)
     }
+    await assertRejects(() => Deno.stat(join(project, 'agent', 'self.md')))
     assert((await Deno.readTextFile(join(project, 'agent', 'agent.toml'))).includes('default_behavior = "chat"'))
     assertEquals(await app.run(['pikg', 'build']), 0, io.stdoutText)
     const built = io.takeEnvelope().data

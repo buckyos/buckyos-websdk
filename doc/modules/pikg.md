@@ -49,7 +49,7 @@ npx buckyos pikg info ./dapp_dist/demo-0.1.0.pikg
 | `static-web` | `web` | `web` | 已构建目录或 `.tar.gz` |
 | `script` | `dapp` | `script` | 已构建目录或 `.tar.gz` |
 | `docker` | `dapp` | `amd64_docker_image` / `aarch64_docker_image` | 本地 Docker image name/tag/ID |
-| `agent` | `agent` | `agent` | Agent 包目录；不存在时写骨架：`agent.toml`（一条 `msg.chat` 规则、`[session.ui] default_behavior = "chat"`）、`role.md`、`self.md`、`behaviors/chat.toml`、空的 `cmd_skills/`。`app.json` 带 Agent 模板必需的 `www` 端点（`inner_port` 4060） |
+| `agent` | `agent` | `agent` | Agent 包目录；不存在时写骨架：`agent.toml`（一条 `msg.chat` 规则、`[session.ui] default_behavior = "chat"`）、`role.md`、`behaviors/chat.toml`、空的 `cmd_skills/`。`app.json` 带 Agent 模板必需的 `www` 端点（`inner_port` 4060） |
 | `agent-skills` | `agent_skills` | `agent_skills` | skill 内容目录或 `.tar.gz`（布局见 §8）；目录不存在时写一份 `cmd_skills/<name>/SKILL.md` 骨架 |
 | `aiws-controls` | `aiws` | `aiws` | AIWS bundle 目录（`aiws-manifest.json` + `controls/<dir>/`，可加 `templates/<id>/`）；不存在时写一个 declarative 控件骨架（`--composite` 时是 composite 控件） |
 | `ext-tools` | `ext_tools` | `ext_tools_<os>_<arch>`，初始是本机平台 | 扩展包工程目录（`ext-manifest.json` + `payload/<platform>/{bin,smoke,store/<id>}`）；没有 `ext-manifest.json` 时写一个能打包的骨架 |
