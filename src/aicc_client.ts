@@ -49,6 +49,7 @@ export const AICC_MANAGEMENT_METHODS = {
   PROVIDER_PREVIEW_RULES: 'provider.preview_rules',
   PROVIDER_CATALOG: 'provider.catalog',
   PROTOCOL_ADAPTER_LIST: 'protocol_adapter.list',
+  PROVIDER_PROBE: 'provider.probe',
   PROVIDER_VALIDATE: 'provider.validate',
   PROVIDER_ADD: 'provider.add',
   PROVIDER_LIST: 'provider.list',
@@ -671,10 +672,44 @@ export type ProtocolAdapterStatus = 'stable' | 'preview' | 'deprecated'
 export type ProtocolExecutionMode = 'immediate' | 'stream' | 'native_task'
 export interface ProtocolAdapterOperation { operation_id: string; api_types: ApiType[]; capabilities: Capability[];
   supported_features: string[]; execution_modes: ProtocolExecutionMode[]; supports_cancel: boolean; supports_webhook: boolean }
-export interface ProtocolAdapterView { default_operations?: Record<string, string>; protocol_family_id: string; protocol_adapter_id: string; interface_generation: string;
-  status: ProtocolAdapterStatus; probe_priority: number; base_adapter_id?: string; operations: ProtocolAdapterOperation[] }
+/** How `provider.probe` tells whether an endpoint serves a client: an empty JSON POST to `path` under the rendered `base_url` template. */
+export interface ProtocolAdapterProbe { base_url: string; path: string }
+export interface ProtocolAdapterView { default_operations?: Record<string, string>; protocol_family_id: string; protocol_adapter_id: string;
+  /** Custom Provider instances may list this client. */
+  custom_provider_selectable?: boolean; interface_generation: string; status: ProtocolAdapterStatus;
+  /** The client's base URL template when an instance names none: `{base}` is the instance base URL, `{origin}` its scheme and host. */
+  default_base_url: string; probe?: ProtocolAdapterProbe; base_adapter_id?: string; operations: ProtocolAdapterOperation[] }
 export interface ProtocolAdapterListResponse { adapters: ProtocolAdapterView[] }
-interface ProviderConfig { provider_type: string; provider_profile_id: string; protocol_family_id?: string; protocol_adapter_id?: string;
+export type ProviderCredentialKind = 'bearer' | 'named_header' | 'fal_key' | 'glm_jwt'
+/** How the instance secret is presented to one protocol client. */
+export interface ProviderClientCredential { kind: ProviderCredentialKind; header_name?: string }
+/** One protocol client of a custom Provider instance; the first item of the list is the default client. */
+export interface ProviderProtocolAdapter { id: string;
+  /** `{base}` is the instance base URL, `{origin}` its scheme and host, or an absolute URL for another host; the client's own default when absent. */
+  base_url?: string;
+  /** The client's own credential contract when absent. */
+  credential?: ProviderClientCredential }
+/** `provider.probe`: the endpoint's base URL and the secret the instance would carry, if any. The probe writes no settings. */
+export interface ProviderProbeRequest { base_url: string; credentials?: JsonValue }
+/** `present`: 2xx, 400, 415 or 422; `unauthorized`: 401 or 403; `absent`: 404 or 405; `unknown`: a timeout, 5xx or any other answer. */
+export type ProviderProbeStatus = 'present' | 'unauthorized' | 'absent' | 'unknown'
+export interface ProviderProbeEvidence { method: string; url: string; http_status?: number; error?: string }
+/** A Known Provider whose software signature the endpoint answers. */
+export interface ProviderProbeSoftware { provider_profile_id: string; display_name: string; evidence: ProviderProbeEvidence }
+export interface ProviderProbeFamily { protocol_family_id: string; status: ProviderProbeStatus; evidence: ProviderProbeEvidence;
+  /** How the list accepted the secret, when that differs from the family's own credential header. */
+  credential?: ProviderClientCredential; models?: string[] }
+export interface ProviderProbeClient { protocol_adapter_id: string; protocol_family_id: string; status: ProviderProbeStatus; evidence: ProviderProbeEvidence;
+  /** In `protocol_adapters`: the client is present and no ecosystem-style client derived from it is. */
+  selected: boolean;
+  /** The status is `unknown` or `unauthorized`: the user decides whether to list the client. */
+  needs_confirmation: boolean; base_url?: string; credential?: ProviderClientCredential }
+/** A draft custom instance: `base_url` and `protocol_adapters` go unchanged into `provider.validate` and `provider.add`. */
+export interface ProviderProbeResponse { base_url: string; recognized: ProviderProbeSoftware[]; families: ProviderProbeFamily[]; clients: ProviderProbeClient[];
+  protocol_adapters: ProviderProtocolAdapter[]; needs_confirmation: boolean }
+interface ProviderConfig { provider_type: string; provider_profile_id: string;
+  /** A custom instance's protocol clients, the default first; empty for a Known Provider. */
+  protocol_adapters?: ProviderProtocolAdapter[];
   base_url: string; credentials: JsonValue; region?: string; workspace?: string; account?: string; provider_rules_id?: string;
   auth?: JsonValue; discovery?: JsonValue; instance_rules?: JsonValue; timeout_ms?: number; auto_sync_models?: boolean }
 export interface ProviderValidateRequest extends ProviderConfig { provider_instance_name?: string }
@@ -705,13 +740,15 @@ export interface ProviderInstanceView {
   discovered_model_ids?: string[]; rules_catalog?: JsonValue;
   resolved_model_rules?: Record<string, JsonValue>;
   provider_rules_id?: string; instance_rules?: JsonValue; provider_instance_name: string; provider_type: string; provider_profile_id: string;
-  protocol_adapter_id: string; base_url: string; enabled: boolean; marked_faulty?: boolean; auth: ProviderInstanceAuthView;
+  protocol_adapter_id: string;
+  /** A custom instance's protocol clients, in order; read-only: delete and re-add the instance to change them. */
+  protocol_adapters?: ProviderProtocolAdapter[]; base_url: string; enabled: boolean; marked_faulty?: boolean; auth: ProviderInstanceAuthView;
   inventory: ProviderInstanceInventoryView; health: ProviderInstanceHealthView }
 export interface ProviderListResponse { providers: ProviderInstanceView[]; settings_revision: number; inventory_revision: string }
 export interface ProviderHealthRequest { exact_model: string }
 export interface ProviderHealthResponse { health: JsonValue }
 export interface ProviderUpdateRequest { provider_rules_id?: string; provider_instance_name: string; settings_revision: number; enabled?: boolean; base_url?: string;
-  credential?: JsonValue; provider_profile_id?: string; protocol_adapter_id?: string; discovery?: JsonValue; instance_rules?: JsonValue;
+  credential?: JsonValue; provider_profile_id?: string; discovery?: JsonValue; instance_rules?: JsonValue;
   /** Routing is unchanged, calls are not sent: usecases with a "when unavailable" policy switch at once, others fail. */
   marked_faulty?: boolean }
 export interface ProviderUpdateResponse { ok: boolean; settings_revision: number; provider?: JsonValue }
@@ -882,11 +919,12 @@ const schemas: Partial<Record<AiccMethod, string[]>> = {
   [AICC_MANAGEMENT_METHODS.PROVIDER_PREVIEW_RULES]: ['provider_instance_name', 'rules_catalog', 'model_ids'],
   [AICC_MANAGEMENT_METHODS.PROVIDER_CATALOG]: [],
   [AICC_MANAGEMENT_METHODS.PROTOCOL_ADAPTER_LIST]: [],
-  [AICC_MANAGEMENT_METHODS.PROVIDER_VALIDATE]: ['provider_instance_name', 'provider_type', 'provider_profile_id', 'protocol_family_id', 'protocol_adapter_id', 'base_url', 'credentials', 'region', 'workspace', 'account', 'provider_rules_id', 'auth', 'discovery', 'instance_rules', 'timeout_ms', 'auto_sync_models'],
-  [AICC_MANAGEMENT_METHODS.PROVIDER_ADD]: ['provider_instance_name', 'provider_type', 'provider_profile_id', 'protocol_family_id', 'protocol_adapter_id', 'base_url', 'credentials', 'region', 'workspace', 'account', 'provider_rules_id', 'auth', 'discovery', 'instance_rules', 'timeout_ms', 'auto_sync_models'],
+  [AICC_MANAGEMENT_METHODS.PROVIDER_PROBE]: ['base_url', 'credentials'],
+  [AICC_MANAGEMENT_METHODS.PROVIDER_VALIDATE]: ['provider_instance_name', 'provider_type', 'provider_profile_id', 'protocol_adapters', 'base_url', 'credentials', 'region', 'workspace', 'account', 'provider_rules_id', 'auth', 'discovery', 'instance_rules', 'timeout_ms', 'auto_sync_models'],
+  [AICC_MANAGEMENT_METHODS.PROVIDER_ADD]: ['provider_instance_name', 'provider_type', 'provider_profile_id', 'protocol_adapters', 'base_url', 'credentials', 'region', 'workspace', 'account', 'provider_rules_id', 'auth', 'discovery', 'instance_rules', 'timeout_ms', 'auto_sync_models'],
   [AICC_MANAGEMENT_METHODS.PROVIDER_LIST]: ['method', 'view'],
   [AICC_MANAGEMENT_METHODS.PROVIDER_HEALTH]: ['exact_model'],
-  [AICC_MANAGEMENT_METHODS.PROVIDER_UPDATE]: ['provider_rules_id', 'provider_instance_name', 'settings_revision', 'enabled', 'base_url', 'credential', 'provider_profile_id', 'protocol_adapter_id', 'discovery', 'instance_rules', 'marked_faulty'],
+  [AICC_MANAGEMENT_METHODS.PROVIDER_UPDATE]: ['provider_rules_id', 'provider_instance_name', 'settings_revision', 'enabled', 'base_url', 'credential', 'provider_profile_id', 'discovery', 'instance_rules', 'marked_faulty'],
   [AICC_MANAGEMENT_METHODS.PROVIDER_DELETE]: ['provider_instance_name'],
   [AICC_MANAGEMENT_METHODS.PROVIDER_REFRESH_MODELS]: ['provider_instance_name'],
   [AICC_MANAGEMENT_METHODS.MODELS_LIST]: ['view'],
@@ -967,6 +1005,8 @@ export class AiccClient {
   previewProviderRules(request: ProviderRulesPreviewRequest) { return this.call<ProviderRulesPreviewResponse, ProviderRulesPreviewRequest>(AICC_MANAGEMENT_METHODS.PROVIDER_PREVIEW_RULES, request) }
   providerCatalog() { return this.call<ProviderCatalogResponse, EmptyRequest>(AICC_MANAGEMENT_METHODS.PROVIDER_CATALOG, {}) }
   listProtocolAdapters() { return this.call<ProtocolAdapterListResponse, EmptyRequest>(AICC_MANAGEMENT_METHODS.PROTOCOL_ADAPTER_LIST, {}) }
+  /** Asks an endpoint which protocol clients it serves; nothing is stored. */
+  probeProvider(r: ProviderProbeRequest) { return this.call<ProviderProbeResponse, ProviderProbeRequest>(AICC_MANAGEMENT_METHODS.PROVIDER_PROBE, r) }
   validateProvider(r: ProviderValidateRequest) { return this.call<ProviderValidateResponse, ProviderValidateRequest>(AICC_MANAGEMENT_METHODS.PROVIDER_VALIDATE, r) }
   addProvider(r: ProviderAddRequest) { return this.call<ProviderAddResponse, ProviderAddRequest>(AICC_MANAGEMENT_METHODS.PROVIDER_ADD, r) }
   listProviders(r: ProviderListRequest = {}) { return this.call<ProviderListResponse, ProviderListRequest>(AICC_MANAGEMENT_METHODS.PROVIDER_LIST, r) }

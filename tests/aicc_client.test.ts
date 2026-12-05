@@ -202,6 +202,7 @@ describe('canonical AICC contract', () => {
       })],
       [AICC_MANAGEMENT_METHODS.PROVIDER_CATALOG, () => client.providerCatalog()],
       [AICC_MANAGEMENT_METHODS.PROTOCOL_ADAPTER_LIST, () => client.listProtocolAdapters()],
+      [AICC_MANAGEMENT_METHODS.PROVIDER_PROBE, () => client.probeProvider({ base_url: 'http://127.0.0.1:4000' })],
       [AICC_MANAGEMENT_METHODS.PROVIDER_VALIDATE, () => client.validateProvider({ provider_type: 'openai', provider_profile_id: 'openai', base_url: 'https://example.test', credentials: {} })],
       [AICC_MANAGEMENT_METHODS.PROVIDER_ADD, () => client.addProvider({ provider_instance_name: 'p', provider_type: 'openai', provider_profile_id: 'openai', base_url: 'https://example.test', credentials: {} })],
       [AICC_MANAGEMENT_METHODS.PROVIDER_LIST, () => client.listProviders()],
