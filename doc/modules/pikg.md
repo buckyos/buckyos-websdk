@@ -49,7 +49,7 @@ npx buckyos pikg info ./dapp_dist/demo-0.1.0.pikg
 | `static-web` | `web` | `web` | 已构建目录或 `.tar.gz` |
 | `script` | `dapp` | `script` | 已构建目录或 `.tar.gz` |
 | `docker` | `dapp` | `amd64_docker_image` / `aarch64_docker_image` | 本地 Docker image name/tag/ID |
-| `agent` | `agent` | `agent` | Agent 包目录；不存在时写骨架：`agent.toml`（一条 `msg.chat` 规则、`[session.ui] default_behavior = "chat"`）、`role.md`、`self.md`、`behaviors/chat.toml`、空的 `cmd_skills/`。`app.json` 带 Agent 模板必需的 `www` 端点（`inner_port` 4060） |
+| `agent` | `agent` | `agent` | Agent 包目录；不存在时写骨架：`agent.toml`（一条 `msg.chat` 规则、`[session.ui] default_behavior = "chat"`）、`role.md`、`behaviors/chat.toml`、空的 `cmd_skills/`。`app.json` 带 Agent 模板必需的 `www` 端点（`inner_port` 4060） |
 | `agent-skills` | `agent_skills` | `agent_skills` | skill 内容目录或 `.tar.gz`（布局见 §8）；目录不存在时写一份 `cmd_skills/<name>/SKILL.md` 骨架 |
 | `aiws-controls` | `aiws` | `aiws` | AIWS bundle 目录（`aiws-manifest.json` + `controls/<dir>/`，可加 `templates/<id>/`）；不存在时写一个 declarative 控件骨架（`--composite` 时是 composite 控件） |
 | `ext-tools` | `ext_tools` | `ext_tools_<os>_<arch>`，初始是本机平台 | 扩展包工程目录（`ext-manifest.json` + `payload/<platform>/{bin,smoke,store/<id>}`）；没有 `ext-manifest.json` 时写一个能打包的骨架 |
@@ -322,7 +322,14 @@ SOURCE_DATE_EPOCH=1800000000 npx buckyos pikg build ./dapp_meta --content-dir /s
 
 只能有 `model` 这一个子包，没有 `pikg_file`。`model` 段的字段和 Rust 的 `ModelPackageInfo` 一一对应（`mode` 是 `chat`/`embedding`/`rerank`；`files` 至少有一个 `role: "model"`，`name` 是权重目录顶层的文件名；`mem_mb`、`upstream`、`origin` 可选），不认识的字段拒绝：它原样进入 PackageMeta，是对象 ID 的一部分。`doctor` 的 `model_metadata` 一项列出还缺什么。
 
-`build` 的输入二选一：`--content-dir <dir>` 就地读权重目录（不拷贝），按 PIKG `dir` 形式算出 `cydir`（根目录名为 `model`，与 buckyos `PikgDirContent::from_local_dir(dir, "model")` 逐对象一致），并在同一遍读取里核对 `upstream` 每个文件的 sha256 和大小（不符：`UPSTREAM_MISMATCH`）；`files` 和 `upstream` 里的文件必须在目录顶层。`--content cydir:<hex> --size <bytes>` 直接给出已经对象化的结果。PackageMeta 是 FileObject 的形态：`name` 是 `all.model.<AppId>`，`content` 是 `cydir`，`size` 是总字节数，外加 `version` 和 `model` 段；`pkg_list.model` 是 `{pkg_id: "all.model.<AppId>#<版本>", pkg_objid: <PackageMeta ID>, source_url: "<base_url>/<PackageMeta ID>", selector: {}, required: true}`。
+`build` 的输入二选一：`--content-dir <dir>` 就地读权重目录（不拷贝），按 PIKG `dir` 形式算出 `cydir`（根目录名为 `model`），并在同一遍读取里核对 `upstream` 每个文件的 sha256 和大小（不符：`UPSTREAM_MISMATCH`）；`files` 和 `upstream` 里的文件必须在目录顶层。`--content cydir:<hex> --size <bytes>` 直接给出已经对象化的结果。
+
+下载服务（cyfs-ndn 的 `NdnDirServer`，`dirobj.meta` 目录）对象化的是同一个目录，所以 `--content-dir` 的闭包按它的规则算：
+
+- 按名字不算进闭包，在任何一层都一样，也不看它是文件、目录还是链接：以 `.` 开头的名字（`.DS_Store`、`._*`、`.git`、`.cache`、`.Trashes`、`.Spotlight-V100` 等）；下载服务自己的 `*.cyobj`、`dirobj.meta`、`object.template`；文件管理器留下的 `__MACOSX`、`Thumbs.db`、`ehthumbs.db`、`desktop.ini`、`$RECYCLE.BIN`、`System Volume Information`（大小写完全相同才算）。
+- 两边读法会不同的条目直接拒绝（`INVALID_SOURCE`），不会发布出对不上的 `cydir`：指向目录的符号链接、悬空的符号链接、指向目录外的符号链接、特殊文件。指向目录内文件的符号链接按那个文件算，两边一样。
+- 不含上面这些名字的目录，`cydir` 与 buckyos `PikgDirContent::from_local_dir(dir, "model")` 逐对象一致。
+- 只有 `--content-dir` 这样算：打进 `.pikg` 的 `dir` 子包和 `.tar.gz` 子包不跳过任何名字，照旧跟随根内的目录链接。PackageMeta 是 FileObject 的形态：`name` 是 `all.model.<AppId>`，`content` 是 `cydir`，`size` 是总字节数，外加 `version` 和 `model` 段；`pkg_list.model` 是 `{pkg_id: "all.model.<AppId>#<版本>", pkg_objid: <PackageMeta ID>, source_url: "<base_url>/<PackageMeta ID>", selector: {}, required: true}`。
 
 `dapp_dist` 里的产物：
 

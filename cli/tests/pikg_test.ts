@@ -2,7 +2,7 @@ import './setup.ts'
 import { join, parse as parsePath, resolve } from 'node:path'
 import { BuckyOSToolApplication, type ToolStdio } from '../core/app.ts'
 import { AIWS_MANIFEST_VERSION, aiwsTemplateDigest, namelib, pikg } from 'buckyos/node'
-import { createDeterministicTarGz, digestFile, listTarGzStream } from '../modules/pikg_archive.ts'
+import { createDeterministicTarGz, createDirSnapshot, digestFile, dirClosureInPlace, listTarGzStream } from '../modules/pikg_archive.ts'
 import type { DockerClient, DockerImageInfo } from '../modules/pikg.ts'
 import { appDocObjectId, validateAppDocShape } from '../modules/pikg_protocol.ts'
 import { getHost, HostError, installHost, resetHostForTest } from '../runtime/host.ts'
@@ -1239,9 +1239,10 @@ Deno.test('XA5: init --kind agent scaffolds an Agent template that builds, packs
     const init = io.takeEnvelope().data
     assertEquals([init.subpackage.key, init.subpackage.source.skeleton, init.app.categories], ['agent', true, ['agent']])
     assertEquals(init.app.service_config_tips.service_endpoints.www.inner_port, 4060)
-    for (const file of ['agent.toml', 'role.md', 'self.md', join('behaviors', 'chat.toml')]) {
+    for (const file of ['agent.toml', 'role.md', join('behaviors', 'chat.toml')]) {
       assert((await Deno.stat(join(project, 'agent', file))).isFile, file)
     }
+    await assertRejects(() => Deno.stat(join(project, 'agent', 'self.md')))
     assert((await Deno.readTextFile(join(project, 'agent', 'agent.toml'))).includes('default_behavior = "chat"'))
     assertEquals(await app.run(['pikg', 'build']), 0, io.stdoutText)
     const built = io.takeEnvelope().data
@@ -1812,6 +1813,89 @@ Deno.test('phase 2: a TTS model, converted weights whose upstream is the source 
     await Deno.writeTextFile(metaPath, JSON.stringify(directory))
     assertEquals(await app.run(['pikg', 'build', '--content-dir', weights]), 0, io.stdoutText)
     assertEquals(io.takeEnvelope().data.content, built.content)
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test('O4: --content-dir leaves out what the download service leaves out, and refuses what the two would read differently', async () => {
+  const root = await Deno.makeTempDir()
+  try {
+    const io = new CaptureStdio()
+    const { app, weights } = await modelProject(root, io)
+    const build = async () => {
+      const code = await app.run(['pikg', 'build', '--content-dir', weights])
+      return { code, envelope: io.takeEnvelope() }
+    }
+    const clean = (await build()).envelope.data.content
+
+    const junk = [
+      '.DS_Store', '._tiny-q4_k_m.gguf', '.git/HEAD', '.cache/huggingface/x', 'm.gguf.cyobj', 'dirobj.meta', 'object.template',
+      '__MACOSX/._tiny-q4_k_m.gguf', 'Thumbs.db', 'ehthumbs.db', 'desktop.ini', '$RECYCLE.BIN/x', 'System Volume Information/x',
+      'empty/.DS_Store',
+    ]
+    for (const path of junk) {
+      await Deno.mkdir(join(weights, parsePath(path).dir), { recursive: true })
+      await Deno.writeTextFile(join(weights, path), 'junk')
+    }
+    // an ignored name is not looked at, whatever it is
+    await Deno.symlink(join(root, 'nowhere'), join(weights, '.dangling'))
+    await Deno.symlink(root, join(weights, '.outside'))
+    const withJunk = await build()
+    await Deno.remove(join(weights, 'empty', '.DS_Store'))
+    const emptyFolder = (await build()).envelope.data.content
+    assertEquals([withJunk.code, withJunk.envelope.data.content], [0, emptyFolder])
+    await Deno.remove(join(weights, 'empty'))
+    assertEquals((await build()).envelope.data.content, clean)
+
+    // a link to a file inside is that file, as the download service reads it
+    await Deno.symlink(join(weights, 'mmproj-f16.gguf'), join(weights, 'copy.gguf'))
+    const linked = (await build()).envelope.data.content
+    await Deno.remove(join(weights, 'copy.gguf'))
+    await Deno.copyFile(join(weights, 'mmproj-f16.gguf'), join(weights, 'copy.gguf'))
+    assertEquals((await build()).envelope.data.content, linked)
+    assert(linked !== clean)
+
+    // the service does not follow a link to a folder
+    await Deno.mkdir(join(weights, 'sub'))
+    await Deno.symlink(join(weights, 'sub'), join(weights, 'sub-link'))
+    const folderLink = await build()
+    assertEquals([folderLink.code, folderLink.envelope.error.code], [2, 'INVALID_SOURCE'])
+    assert(folderLink.envelope.error.message.includes('sub-link'), folderLink.envelope.error.message)
+    await Deno.remove(join(weights, 'sub-link'))
+    await Deno.symlink(join(root, 'nowhere'), join(weights, 'dangling'))
+    const dangling = await build()
+    assertEquals([dangling.code, dangling.envelope.error.code, dangling.envelope.error.message], [2, 'INVALID_SOURCE', 'dangling symlink: dangling'])
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test('O4: only a dir read in place leaves junk out; a dir sub package and a tar.gz keep every entry', async () => {
+  const root = await Deno.makeTempDir()
+  try {
+    const clean = join(root, 'clean')
+    const source = join(root, 'source')
+    for (const dir of [clean, source]) {
+      await Deno.mkdir(dir)
+      await Deno.writeTextFile(join(dir, 'a.txt'), 'a')
+    }
+    await Deno.writeTextFile(join(source, '.DS_Store'), 'junk')
+    await Deno.writeTextFile(join(source, 'Thumbs.db'), 'junk')
+    assertEquals((await dirClosureInPlace(source, 'model')).root, (await dirClosureInPlace(clean, 'model')).root)
+
+    await Deno.mkdir(join(source, 'linked'))
+    await Deno.symlink(join(source, 'linked'), join(source, 'linked-folder'))
+    const snapshot = await createDirSnapshot(source, 'aiws', join(root, 'aiws.dir.json'), join(root, 'aiws.dir.chunks'))
+    const names = Object.values(JSON.parse(await Deno.readTextFile(join(root, 'aiws.dir.json'))).objects)
+      .map((object) => (object as { name?: string }).name).sort()
+    assertEquals(names, ['.DS_Store', 'Thumbs.db', 'a.txt', 'aiws', 'linked', 'linked-folder'])
+    assertEquals(snapshot.objects, 6)
+    const tar = join(root, 'payload.tar.gz')
+    await createDeterministicTarGz(source, tar)
+    const listing = await listTarGzStream(new Response(await Deno.readFile(tar)).body!, 1024 * 1024, () => false)
+    assertEquals([...listing.files.keys()].sort(), ['.DS_Store', 'Thumbs.db', 'a.txt'])
+    assert(listing.directories.has('linked-folder'))
   } finally {
     await Deno.remove(root, { recursive: true })
   }

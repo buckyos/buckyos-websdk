@@ -173,6 +173,7 @@ Deno.test('ai read views call aicc and usage maps its range options', async () =
         model: 'gpt-6@openai',
         source: 'zone, locked',
         on_unavailable: 'next_model (user)',
+        profile: 'local_first (zone, locked)',
         would_switch_to: 'claude-5@anthropic',
         coverage: 'covered',
       },
@@ -181,6 +182,7 @@ Deno.test('ai read views call aicc and usage maps its range options', async () =
         model: '',
         source: '',
         on_unavailable: 'none',
+        profile: 'quality_first',
         would_switch_to: '',
         coverage: 'uncovered (no_model_for_api_type)',
       },
@@ -242,6 +244,9 @@ const USECASES = {
       model_locked: true,
       on_unavailable: 'next_model',
       on_unavailable_source: 'user',
+      profile: 'local_first',
+      profile_source: 'zone',
+      profile_locked: true,
       fallback_to: 'claude-5@anthropic',
       coverage: 'covered',
     },
@@ -250,6 +255,8 @@ const USECASES = {
       api_type: 'image.txt2img',
       on_unavailable: 'none',
       on_unavailable_source: 'default',
+      profile: 'quality_first',
+      profile_source: 'default',
       coverage: 'uncovered',
       coverage_reason: 'no_model_for_api_type',
     },
@@ -277,6 +284,16 @@ Deno.test('ai usecase set reads the revision of the layer it changes; routing-gr
   ])
   await run('ai', 'usecase', { action: 'set', usecase: 'llm.chat', group: 'rg_1', clear: 'model' }, clients)
   assertEquals(calls.splice(0).map((call) => call.params), [{ view: 'group:rg_1' }, { target: 'group:rg_1', usecase: 'llm.chat', clear: ['model'], revision: 4 }])
+  await run('ai', 'usecase', { action: 'set', usecase: 'llm.code', zone_default: true, lock: true, profile: 'strict_local' }, clients)
+  await run('ai', 'usecase', { action: 'set', usecase: 'llm.code', zone_default: true, clear: 'profile' }, clients)
+  assertEquals(calls.splice(0).map((call) => call.params), [
+    { view: 'zone' },
+    { target: 'zone', usecase: 'llm.code', profile: { value: 'strict_local', locked: true }, revision: 4 },
+    { view: 'zone' },
+    { target: 'zone', usecase: 'llm.code', clear: ['profile'], revision: 4 },
+  ])
+  await assertRejects(() => run('ai', 'usecase', { action: 'set', usecase: 'llm.code', profile: 'local_first' }, clients), 'INVALID_ARGUMENT')
+  await assertRejects(() => run('ai', 'usecase', { action: 'set', usecase: 'llm.code', group: 'rg_1', clear: 'profile' }, clients), 'INVALID_ARGUMENT')
   await assertRejects(() => run('ai', 'usecase', { action: 'set', usecase: 'llm.chat' }, clients), 'MISSING_ARGUMENT')
   await assertRejects(() => run('ai', 'usecase', { action: 'set', usecase: 'llm.chat', zone_default: true, group: 'rg_1', clear: 'model' }, clients), 'ARGUMENT_CONFLICT')
   await assertRejects(() => run('ai', 'usecase', { action: 'set', usecase: 'llm.chat', lock: true, clear: 'model' }, clients), 'INVALID_ARGUMENT')

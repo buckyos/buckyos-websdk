@@ -351,7 +351,7 @@ export function createPikgModule(dependencies: PikgModuleDependencies = {}): Com
         verb: 'build',
         summary: 'Build a managed dapp_dist snapshot',
         description:
-          `A model App (categories ["model"]) has no .pikg: build takes its weights as --content-dir <dir> (the cydir is computed where the files are, PIKG dir form, root name \`model\`; the upstream files that are in it are checked against their sha256 values, the others are the sources of converted weights) or as --content cydir:<hex> --size <bytes>, and writes APPDOC.json, ${MODEL_PACKAGE_META_FILE} (the weight PackageMeta, its \`model\` section included), pkg:<id>.cyobj (that PackageMeta for the download server, served at <prefix>/<id>), <name>${MODEL_APP_FEED_SUFFIX} (the local-models config_feed item) and, with --content-dir, ${MODEL_CLOSURE_FILE} (the cydir closure). Set SOURCE_DATE_EPOCH for the same object ids on every run.`,
+          `A model App (categories ["model"]) has no .pikg: build takes its weights as --content-dir <dir> (the cydir is computed where the files are, PIKG dir form, root name \`model\`, without what the download service leaves out: hidden names, *.cyobj, dirobj.meta, object.template, __MACOSX, Thumbs.db, ehthumbs.db, desktop.ini, $RECYCLE.BIN, System Volume Information; a symlink to a folder or a special file is refused; the upstream files that are in it are checked against their sha256 values, the others are the sources of converted weights) or as --content cydir:<hex> --size <bytes>, and writes APPDOC.json, ${MODEL_PACKAGE_META_FILE} (the weight PackageMeta, its \`model\` section included), pkg:<id>.cyobj (that PackageMeta for the download server, served at <prefix>/<id>), <name>${MODEL_APP_FEED_SUFFIX} (the local-models config_feed item) and, with --content-dir, ${MODEL_CLOSURE_FILE} (the cydir closure). Set SOURCE_DATE_EPOCH for the same object ids on every run.`,
         positionals: [
           { name: 'meta_dir', description: 'dapp_meta directory', required: false },
         ],
@@ -891,7 +891,6 @@ async function writeAgentSkeleton(dir: string, name: string): Promise<void> {
     ].join('\n'),
   )
   await host.writeTextFile(join(dir, 'role.md'), `You are ${name}, a personal Agent running on BuckyOS. Say here what you are for and how you work.\n`)
-  await host.writeTextFile(join(dir, 'self.md'), 'What this Agent has learned about itself and its owner; it keeps this file up to date.\n')
   await host.writeTextFile(
     join(dir, 'behaviors', 'chat.toml'),
     [

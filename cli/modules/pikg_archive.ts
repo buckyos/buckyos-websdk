@@ -20,6 +20,18 @@ const ZIP64_EOCD_SIGNATURE = 0x06064b50
 const ZIP64_LOCATOR_SIGNATURE = 0x07064b50
 export const MAX_PIKG_ENTRIES: number = pikg.MAX_PIKG_ENTRIES
 export const MAX_PIKG_DIR_ENTRIES: number = pikg.MAX_PIKG_DIR_ENTRIES
+/** Besides hidden names and `*.cyobj`, what a `dir` closure read in place leaves out, as the download service
+ * (cyfs-ndn `NdnDirServer`, `is_not_content`) does: its own files and what file managers leave behind. */
+const NOT_SERVED_NAMES = new Set([
+  'dirobj.meta',
+  'object.template',
+  '__MACOSX',
+  'Thumbs.db',
+  'ehthumbs.db',
+  'desktop.ini',
+  '$RECYCLE.BIN',
+  'System Volume Information',
+])
 
 export interface FileDigest {
   size: number
@@ -279,7 +291,7 @@ export async function createDirSnapshot(
   const output = await getHost().open(chunksPath, { createNew: true, write: true, mode: 0o600 })
   let closure: DirClosure
   try {
-    closure = await chunkTree(sourceDir, rootName, true, async (id, piece) => {
+    closure = await chunkTree(sourceDir, rootName, { digest: true, served: false }, async (id, piece) => {
       if (placed.has(id)) return
       await writeAll(output, piece)
       placed.set(id, [offset, piece.length])
@@ -307,21 +319,22 @@ export interface DirClosure {
 }
 
 /** The `dir` closure of a directory read where it is (a model's weights: gigabytes, nothing copied), with the sha256 of
- * every whole file from the same read. A file that changes while it is read fails the build. */
+ * every whole file from the same read. A file that changes while it is read fails the build. The download service
+ * serves the same directory, so the closure holds what it serves (`snapshotTree`'s `served`). */
 export async function dirClosureInPlace(sourceDir: string, rootName: string): Promise<DirClosure> {
-  return await chunkTree(sourceDir, rootName, false)
+  return await chunkTree(sourceDir, rootName, { digest: false, served: true })
 }
 
 /** Cut every file of a tree into 32 MiB `mix256` chunks (`piece` sees each one) and build its closure
  * (`pikg.buildDirClosure`). `digest`: whether the before/after check of the tree hashes the contents too, or only
- * compares what `stat` reports. */
+ * compares what `stat` reports; `served`: as `snapshotTree`. */
 async function chunkTree(
   sourceDir: string,
   rootName: string,
-  digest: boolean,
+  options: { digest: boolean; served: boolean },
   piece?: (id: string, bytes: Uint8Array) => Promise<void>,
 ): Promise<DirClosure> {
-  const before = await snapshotTree(sourceDir, { digest })
+  const before = await snapshotTree(sourceDir, options)
   const files: Array<{ path: string; size: number; chunks: string[] }> = []
   const directories: string[] = []
   const sha256 = new Map<string, string>()
@@ -355,7 +368,7 @@ async function chunkTree(
     files.push({ path: source.path, size: source.size, chunks })
     sha256.set(source.path, whole.digestHex())
   }
-  const after = await snapshotTree(sourceDir, { digest })
+  const after = await snapshotTree(sourceDir, options)
   if (after.identity !== before.identity) throw new ToolError('SOURCE_CHANGED', 'subpackage source changed while it was read')
   const closure = mapErrors(pikg.buildDirClosure)(rootName, files, directories) as Omit<DirClosure, 'sha256'>
   return { ...closure, sha256 }
@@ -377,12 +390,14 @@ async function copyZipEntryToWriter(archive: OpenZip, entry: ZipEntry, output: H
 }
 
 /** Every regular file and directory under `root`, links followed while they stay inside, as `pikg build` archives
- * them; `before`/`after` of the same tree let a build notice a source changing under it. */
+ * them; `before`/`after` of the same tree let a build notice a source changing under it. `served`: only what the
+ * download service serves of it (`notServed` names left out, wherever they are), and a link to a folder, which that
+ * service does not follow, refused. */
 export async function snapshotTree(
   root: string,
-  options: { digest?: boolean } = {},
+  options: { digest?: boolean; served?: boolean } = {},
 ): Promise<{ sources: Array<{ path: string; physicalPath: string; kind: 'file' | 'directory'; size: number }>; identity: string }> {
-  const sources = await collectTarSources(await getHost().realPath(root), options.digest ?? true)
+  const sources = await collectTarSources(await getHost().realPath(root), options)
   return {
     sources: sources.map((source) => ({
       path: source.archivePath.replace(/\/$/, ''),
@@ -565,7 +580,16 @@ export async function writeStoredZip(
   }
 }
 
-async function collectTarSources(root: string, digest = true): Promise<TarSource[]> {
+/** Whether the download service leaves an entry of this name out of a `dir` closure: hidden names (`.DS_Store`, `._*`,
+ * `.git`, `.cache`, …), `*.cyobj` and `NOT_SERVED_NAMES`. */
+function notServed(name: string): boolean {
+  return name.startsWith('.') || name.endsWith('.cyobj') || NOT_SERVED_NAMES.has(name)
+}
+
+async function collectTarSources(
+  root: string,
+  { digest = true, served = false }: { digest?: boolean; served?: boolean } = {},
+): Promise<TarSource[]> {
   const output: TarSource[] = []
   const activeDirectories = new Set<string>()
   async function walk(physicalDirectory: string, archivePrefix: string): Promise<void> {
@@ -580,16 +604,20 @@ async function collectTarSources(root: string, digest = true): Promise<TarSource
       for (const child of await getHost().readDir(realDirectory)) children.push(child)
       children.sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0)
       for (const child of children) {
+        if (served && notServed(child.name)) continue
         if (child.name.includes('\0') || child.name.includes('/') || child.name.includes('\\')) {
           throw new UsageError('INVALID_SOURCE', 'source contains an unsafe file name')
         }
         const archivePath = archivePrefix ? `${archivePrefix}/${child.name}` : child.name
         const unresolved = resolve(realDirectory, child.name)
         const info = await getHost().lstat(unresolved)
-        const physical = info.isSymlink ? await getHost().realPath(unresolved) : unresolved
+        const physical = info.isSymlink ? await linkTarget(unresolved, archivePath) : unresolved
         assertWithin(root, physical, archivePath)
         const target = info.isSymlink ? await getHost().stat(physical) : info
         if (target.isDirectory) {
+          if (served && info.isSymlink) {
+            throw new UsageError('INVALID_SOURCE', `symlink to a folder, which the download service does not follow: ${archivePath}`)
+          }
           output.push({
             archivePath: `${archivePath}/`,
             physicalPath: physical,
@@ -619,6 +647,15 @@ async function collectTarSources(root: string, digest = true): Promise<TarSource
   }
   await walk(root, '')
   return output
+}
+
+async function linkTarget(link: string, archivePath: string): Promise<string> {
+  try {
+    return await getHost().realPath(link)
+  } catch (error) {
+    if (isHostError(error, 'NotFound')) throw new UsageError('INVALID_SOURCE', `dangling symlink: ${archivePath}`)
+    throw error
+  }
 }
 
 function fileIdentity(link: HostFileInfo, realPath: string, target: HostFileInfo): string {

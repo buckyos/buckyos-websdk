@@ -509,9 +509,11 @@ export interface UsecaseLayerValue {
     on_unavailable_locked?: boolean;
     enabled?: boolean;
 }
-/** `model`: what this view routes the usecase to now; `*_source`: `default` or the layer that set it; `fallback_to`: what the policy
- * would use if the Provider of `model` were unavailable (`fallback_note` says why it is empty); `detail`: the routing error, for
- * administrators; `enabled`: the row of `llm.fallback`. */
+/** `model`: what this view routes the usecase to now; `*_source`: `default` or the layer that set it; `profile`: the scheduler profile of
+ * the usecase's default route, used only when no layer chose a model (`profile_source`: `default`, the logical tree, or `zone`, the
+ * administrator; `profile_locked`: requests cannot pick another); `fallback_to`: what the policy would use if the Provider of `model`
+ * were unavailable (`fallback_note` says why it is empty); `detail`: the routing error, for administrators; `enabled`: the row of
+ * `llm.fallback`. */
 export interface UsecaseRow {
     usecase: string;
     api_type: string;
@@ -521,6 +523,9 @@ export interface UsecaseRow {
     on_unavailable_source: string;
     model_locked?: boolean;
     on_unavailable_locked?: boolean;
+    profile: AiccSchedulerProfile;
+    profile_source: string;
+    profile_locked?: boolean;
     layers?: UsecaseLayerValue[];
     fallback_to?: string;
     fallback_note?: string;
@@ -556,15 +561,16 @@ export interface RoutingUsecasesResponse {
     rows: UsecaseRow[];
     default_tree?: DefaultTreeSource;
 }
-export type UsecaseField = 'model' | 'on_unavailable';
-/** `target`: `zone`, `user` or `group:<id>`; `locked` only for `zone`; `enabled` only for `llm.fallback` in `zone`. A stale
- * `revision` fails with `settings_revision_conflict`. */
+export type UsecaseField = 'model' | 'on_unavailable' | 'profile';
+/** `target`: `zone`, `user` or `group:<id>`; `locked` only for `zone`; `enabled` only for `llm.fallback` in `zone`; `profile` (and
+ * clearing it) only for `zone`. A stale `revision` fails with `settings_revision_conflict`. */
 export interface RoutingUsecaseSetRequest {
     target: string;
     usecase: string;
     model?: LockedValue<string>;
     on_unavailable?: LockedValue<OnUnavailable>;
     enabled?: boolean;
+    profile?: LockedValue<AiccSchedulerProfile>;
     clear?: UsecaseField[];
     revision: number;
 }
