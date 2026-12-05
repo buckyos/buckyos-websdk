@@ -45,6 +45,8 @@ Deno.test('distribution policy grants Docker only to pikg and excludes the syste
     ...common,
     argv: ['pikg', 'build', externalMeta],
   })
+  const weights = host.path.resolve(host.homeDir(), 'weights', 'qwen3.5-4b-q4_k_m')
+  const modelBuild = buildDistributionPolicy({ ...common, argv: ['pikg', 'build', externalMeta, '--content-dir', weights] })
   const explicitReadOne = host.path.resolve(host.homeDir(), 'explicit-read-one')
   const explicitReadTwo = host.path.resolve(host.cwd(), '../explicit-read-two')
   const explicitRead = buildDistributionPolicy({
@@ -95,6 +97,9 @@ Deno.test('distribution policy grants Docker only to pikg and excludes the syste
   assertEquals(explicitRead.readPaths.filter((path) => path === explicitReadOne).length, 1)
   assertEquals(explicitRead.writePaths.includes(explicitReadOne), false)
   assertEquals(explicitRead.writePaths.includes(explicitReadTwo), false)
+  // a model App's weights are read where they are, never written
+  assertEquals(modelBuild.readPaths.includes(weights), true)
+  assertEquals(modelBuild.writePaths.includes(weights), false)
   assertEquals(skillInstall.readPaths.includes(skillPikg), true)
   assertEquals(skillInstall.writePaths.includes(skillPikg), false)
   assertEquals(skillInstall.network, true)

@@ -371,7 +371,7 @@ function collectArgumentPaths(argv: string[]): {
         if (value !== '-') read.push(value)
       } else if (name === 'catalog' && module === 'pikg') {
         read.push(value)
-      } else if (name === 'source' && module === 'pikg') {
+      } else if (['source', 'content-dir'].includes(name) && module === 'pikg') {
         read.push(value)
       } else if (name === 'key' && module === 'pikg' && verb === 'sign') {
         read.push(value)
