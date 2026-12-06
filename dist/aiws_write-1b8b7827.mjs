@@ -36199,6 +36199,26 @@ function tableCells(line) {
 function textNode(text, marks) {
   return marks.length ? { type: "text", text, marks } : { type: "text", text };
 }
+function webAddresses(text) {
+  const found = [];
+  const count = (s, c) => s.split(c).length - 1;
+  for (const match of text.matchAll(/https?:\/\/[^\s\p{Cc}<>"`\u2000-\u206f\u3000-\u303f\uff00-\uffff]*/gu)) {
+    const start = match.index ?? 0;
+    if (/[A-Za-z0-9]$/.test(text.slice(0, start)))
+      continue;
+    let url = match[0];
+    for (; ; ) {
+      const last = url[url.length - 1];
+      if (".,;:!?'*_~".includes(last) || last === ")" && count(url, "(") < count(url, ")") || last === "]" && count(url, "[") < count(url, "]"))
+        url = url.slice(0, -1);
+      else
+        break;
+    }
+    if (url.length > (url.startsWith("https") ? 8 : 7))
+      found.push({ start, end: start + url.length });
+  }
+  return found;
+}
 function closingRun(src, from, run) {
   for (let j = src.indexOf(run, from); j >= 0; j = src.indexOf(run, j + 1)) {
     if (src[j - 1] !== "`" && src[j + run.length] !== "`")
@@ -36231,10 +36251,20 @@ function linkAt(src, i) {
 function inline(src, marks, out) {
   let buf = "";
   const flush = () => {
-    if (buf) {
-      out.push(textNode(buf, marks));
-      buf = "";
+    if (!buf)
+      return;
+    let at = 0;
+    if (!marks.some((m) => m.type === "link")) {
+      for (const { start, end } of webAddresses(buf)) {
+        if (start > at)
+          out.push(textNode(buf.slice(at, start), marks));
+        out.push(textNode(buf.slice(start, end), [...marks, { type: "link", attrs: { href: buf.slice(start, end) } }]));
+        at = end;
+      }
     }
+    if (at < buf.length)
+      out.push(textNode(buf.slice(at), marks));
+    buf = "";
   };
   const alnum = (c) => !!c && /[\p{L}\p{N}]/u.test(c);
   for (let i = 0; i < src.length; ) {
@@ -36752,4 +36782,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-d0eefc38.mjs.map
+//# sourceMappingURL=aiws_write-1b8b7827.mjs.map
