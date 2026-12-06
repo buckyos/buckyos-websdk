@@ -209,6 +209,30 @@ describe('Markdown to rich text blocks', () => {
     }
     expect(markdownToBlocks('- ', 'x')[0].content![0].content![0]).toEqual({ type: 'paragraph', attrs: { block_id: 'x-3' } })
   })
+
+  it('bare web addresses become links, as in the core converter', () => {
+    const link = (href: string) => ({ type: 'link', attrs: { href } })
+    // i18n-exempt: CJK punctuation right after an address is input
+    const [p, q, code] = markdownToBlocks('见 https://example.com/a_b?utm_source=x&y=1，详情。\n\n(https://en.wikipedia.org/wiki/Rust_(language)). **https://b.org/x** `https://c.org` [https://d.org](https://e.org) xhttps://f.org http:// <https://g.org>\n\n```\nhttps://h.org\n```', 'u')
+    expect(p.content).toEqual([
+      { type: 'text', text: '见 ' },
+      { type: 'text', text: 'https://example.com/a_b?utm_source=x&y=1', marks: [link('https://example.com/a_b?utm_source=x&y=1')] },
+      { type: 'text', text: '，详情。' },
+    ])
+    expect(q.content).toEqual([
+      { type: 'text', text: '(' },
+      { type: 'text', text: 'https://en.wikipedia.org/wiki/Rust_(language)', marks: [link('https://en.wikipedia.org/wiki/Rust_(language)')] },
+      { type: 'text', text: '). ' },
+      { type: 'text', text: 'https://b.org/x', marks: [{ type: 'strong' }, link('https://b.org/x')] },
+      { type: 'text', text: ' ' },
+      { type: 'text', text: 'https://c.org', marks: [{ type: 'code' }] },
+      { type: 'text', text: ' ' },
+      { type: 'text', text: 'https://d.org', marks: [link('https://e.org')] },
+      { type: 'text', text: ' xhttps://f.org http:// ' },
+      { type: 'text', text: 'https://g.org', marks: [link('https://g.org')] },
+    ])
+    expect(code.content).toEqual([{ type: 'text', text: 'https://h.org' }])
+  })
 })
 
 describe('commitOps', () => {

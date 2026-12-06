@@ -543,6 +543,23 @@ function textNode(text: string, marks: RichTextMark[]): RichTextNode {
   return marks.length ? { type: 'text', text, marks } : { type: 'text', text }
 }
 
+function webAddresses(text: string): { start: number; end: number }[] {
+  const found: { start: number; end: number }[] = []
+  const count = (s: string, c: string) => s.split(c).length - 1
+  for (const match of text.matchAll(/https?:\/\/[^\s\p{Cc}<>"`\u2000-\u206f\u3000-\u303f\uff00-\uffff]*/gu)) {
+    const start = match.index ?? 0
+    if (/[A-Za-z0-9]$/.test(text.slice(0, start))) continue
+    let url = match[0]
+    for (;;) {
+      const last = url[url.length - 1]
+      if (".,;:!?'*_~".includes(last) || (last === ')' && count(url, '(') < count(url, ')')) || (last === ']' && count(url, '[') < count(url, ']'))) url = url.slice(0, -1)
+      else break
+    }
+    if (url.length > (url.startsWith('https') ? 8 : 7)) found.push({ start, end: start + url.length })
+  }
+  return found
+}
+
 /** The index of the next run of exactly `run` backticks at or after `from`, -1 when none. */
 function closingRun(src: string, from: number, run: string): number {
   for (let j = src.indexOf(run, from); j >= 0; j = src.indexOf(run, j + 1)) {
@@ -569,10 +586,22 @@ function linkAt(src: string, i: number): { label: string; href: string; end: num
 
 /** Inline Markdown into text nodes (and hard breaks, object links): code spans, `**` / `__` strong, `*` / `_`
  * emphasis, `~~` strike, links (http, https, mailto, `#`; `entity:<id>` an object link; other destinations keep their
- * text only), autolinks, backslash escapes; a `\n` is a hard break. */
+ * text only), autolinks and bare `http(s)://` addresses, backslash escapes; a `\n` is a hard break. */
 function inline(src: string, marks: RichTextMark[], out: RichTextNode[]): void {
   let buf = ''
-  const flush = () => { if (buf) { out.push(textNode(buf, marks)); buf = '' } }
+  const flush = () => {
+    if (!buf) return
+    let at = 0
+    if (!marks.some((m) => m.type === 'link')) {
+      for (const { start, end } of webAddresses(buf)) {
+        if (start > at) out.push(textNode(buf.slice(at, start), marks))
+        out.push(textNode(buf.slice(start, end), [...marks, { type: 'link', attrs: { href: buf.slice(start, end) } }]))
+        at = end
+      }
+    }
+    if (at < buf.length) out.push(textNode(buf.slice(at), marks))
+    buf = ''
+  }
   const alnum = (c: string | undefined) => !!c && /[\p{L}\p{N}]/u.test(c)
   for (let i = 0; i < src.length;) {
     const c = src[i]
