@@ -1,4 +1,4 @@
-import { handlerOfApp, parseSystemOpen, readContentHints, systemOpenUrl } from '../src/content'
+import { ContentRegistryClient, emptyDefaults, handlerOfApp, parseSystemOpen, readContentHints, systemOpenUrl } from '../src/content'
 
 describe('system content open entry', () => {
   const source = { kind: 'cyfs-path' as const, path: 'cyfs:///home/alice/pics/a b#1.png' }
@@ -38,5 +38,32 @@ describe('system content open entry', () => {
     expect(handlerOfApp({ appInstanceId: 'text-editor.buckyos.bns.did@bob' }, 'text-editor.buckyos.bns.did@devtest')).toBe(true)
     expect(handlerOfApp({ appInstanceId: 'notes.fixture.bns.did@owner' }, 'text-editor.buckyos.bns.did')).toBe(false)
     expect(handlerOfApp({}, 'text-editor.buckyos.bns.did')).toBe(false)
+  })
+})
+
+describe('content registry client', () => {
+  const client = (values: Record<string, string>) => new ContentRegistryClient({
+    get: async (key: string) => {
+      if (!(key in values)) throw new Error(`system_config key not found: ${key}`)
+      return { value: values[key] }
+    },
+    set: async () => undefined,
+  }, 'alice')
+  const registry = JSON.stringify({ schema_version: 1, handlers: {} })
+
+  it('reads schema 1 and takes missing defaults as empty', async () => {
+    const c = client({ 'system/content_registry': registry })
+    await c.refresh()
+    expect(c.registry).toEqual({ schema_version: 1, handlers: {} })
+    expect(c.defaults).toEqual(emptyDefaults())
+  })
+
+  it('refuses a registry or defaults of another schema_version', async () => {
+    await expect(client({ 'system/content_registry': JSON.stringify({ handlers: {} }) }).refresh())
+      .rejects.toThrow(/^system\/content_registry: found schema_version nothing, expected 1\. .*pre-release build of BuckyOS/)
+    await expect(client({
+      'system/content_registry': registry,
+      'users/alice/content_defaults': JSON.stringify({ schema_version: 2, defaults: {}, disabled: [] }),
+    }).refresh()).rejects.toThrow(/^users\/alice\/content_defaults: found schema_version 2, expected 1\. .*pre-release build of BuckyOS/)
   })
 })

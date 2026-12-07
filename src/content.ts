@@ -273,6 +273,12 @@ export function parseSystemOpen(params: URLSearchParams): SystemOpenRequest | un
 /** Whether a handler belongs to the App identified by `appId` (an AppId, or an AppInstanceId `<appId>@<owner>`). */
 export const handlerOfApp = (plan: Pick<HandlerPlan, 'appInstanceId'>, appId: string): boolean =>
   !!plan.appInstanceId && plan.appInstanceId.split('@')[0] === appId.split('@')[0]
+const PRE_RELEASE_DATA_HINT = 'Incompatible data: it was written by a pre-release build of BuckyOS. Uninstall BuckyOS completely, including its data, then install the official release.'
+function readSchemaV1<T>(key: string, text: string): T {
+  const value = JSON.parse(text) as { schema_version?: unknown } | null
+  if (value?.schema_version !== 1) throw new Error(`${key}: found schema_version ${JSON.stringify(value?.schema_version) ?? 'nothing'}, expected 1. ${PRE_RELEASE_DATA_HINT}`)
+  return value as T
+}
 export class ContentRegistryClient {
   registry: ContentRegistry = { schema_version: 1, handlers: {} }
   defaults = emptyDefaults()
@@ -280,9 +286,10 @@ export class ContentRegistryClient {
   private listeners = new Set<() => void>()
   constructor(private config: { get(key: string): Promise<{ value: string }>; set(key: string, value: string): Promise<unknown> }, private userId: string) {}
   async refresh(): Promise<void> {
-    const [registry, defaults] = await Promise.all([this.config.get('system/content_registry'), this.config.get(`users/${this.userId}/content_defaults`).catch(error => { if (/not found|not_found/i.test(String(error))) return null; throw error })])
-    this.registry = JSON.parse(registry.value)
-    this.defaults = defaults ? JSON.parse(defaults.value) : emptyDefaults()
+    const defaultsKey = `users/${this.userId}/content_defaults`
+    const [registry, defaults] = await Promise.all([this.config.get('system/content_registry'), this.config.get(defaultsKey).catch(error => { if (/not found|not_found/i.test(String(error))) return null; throw error })])
+    this.registry = readSchemaV1<ContentRegistry>('system/content_registry', registry.value)
+    this.defaults = defaults ? readSchemaV1<ContentDefaults>(defaultsKey, defaults.value) : emptyDefaults()
     this.updatedAt = Date.now()
     this.listeners.forEach(cb => cb())
   }
