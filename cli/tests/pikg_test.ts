@@ -278,6 +278,18 @@ Deno.test('AppDoc accepts BaseContentObject metadata but rejects PackageMeta fie
   await assertRejects(() => validateAppDocShape({ ...contentDoc, size: 0, content: '' }))
 })
 
+Deno.test('AppDoc mount points are Linux paths in the container, whatever the host', async () => {
+  const fixture = new URL('../fixtures/appdoc-v1.json', import.meta.url)
+  const appDoc = JSON.parse(await Deno.readTextFile(fixture))
+  const withMount = (field: string, path: string) => ({ ...appDoc, service_config_tips: { ...appDoc.service_config_tips, [field]: { [path]: null } } })
+  for (const path of ['/photos', '/srv/', '/mnt/media/照片', '/opt/app data/in']) {
+    for (const field of ['data_mount_points', 'local_cache_mount_points', 'external_mount_points']) validateAppDocShape(withMount(field, path))
+  }
+  for (const path of ['', '/', 'photos', './photos', '/photos/../etc', '/a//b', 'C:\\photos', 'C:/photos', '\\\\nas\\share', '/photos\\x', '/a:b']) {
+    await assertRejects(() => validateAppDocShape(withMount('external_mount_points', path)), 'INVALID_PACKAGE')
+  }
+})
+
 Deno.test('AppDoc window declaration follows the Rust fields and is part of the ObjectId', async () => {
   const fixture = new URL('../fixtures/appdoc-v1.json', import.meta.url)
   const appDoc = JSON.parse(await Deno.readTextFile(fixture))

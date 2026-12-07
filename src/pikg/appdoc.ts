@@ -370,6 +370,16 @@ export function validateServiceConfigTips(
     for (
       const [name, raw] of Object.entries(expectObject(config[field] ?? {}, `${label}.${field}`))
     ) {
+      const inside = name.endsWith('/') ? name.slice(0, -1) : name
+      if (
+        !inside.startsWith('/') || /[\\:\0]/.test(name) ||
+        inside.slice(1).split('/').some((segment) => !segment || segment === '.' || segment === '..')
+      ) {
+        throw invalid(
+          'schema',
+          `${label}.${field} key ${JSON.stringify(name)} must be an absolute Linux path in the container, without ".", "..", "\\" or ":"`,
+        )
+      }
       if (raw === null) continue
       const mount = expectObject(raw, `${label}.${field}.${name}`)
       assertKnownFields(
