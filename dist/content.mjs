@@ -564,6 +564,13 @@ function parseSystemOpen(params) {
   return { request, target, hints: readContentHints({ name: params.get("name") ?? void 0, mime: params.get("mime") ?? void 0, size: params.get("size") ?? void 0 }), from: from && /^[\w.@-]+$/.test(from) ? from : void 0 };
 }
 const handlerOfApp = (plan, appId) => !!plan.appInstanceId && plan.appInstanceId.split("@")[0] === appId.split("@")[0];
+const PRE_RELEASE_DATA_HINT = "Incompatible data: it was written by a pre-release build of BuckyOS. Uninstall BuckyOS completely, including its data, then install the official release.";
+function readSchemaV1(key, text) {
+  const value = JSON.parse(text);
+  if ((value == null ? void 0 : value.schema_version) !== 1)
+    throw new Error(`${key}: found schema_version ${JSON.stringify(value == null ? void 0 : value.schema_version) ?? "nothing"}, expected 1. ${PRE_RELEASE_DATA_HINT}`);
+  return value;
+}
 class ContentRegistryClient {
   constructor(config, userId) {
     this.config = config;
@@ -574,13 +581,14 @@ class ContentRegistryClient {
     this.listeners = /* @__PURE__ */ new Set();
   }
   async refresh() {
-    const [registry, defaults] = await Promise.all([this.config.get("system/content_registry"), this.config.get(`users/${this.userId}/content_defaults`).catch((error) => {
+    const defaultsKey = `users/${this.userId}/content_defaults`;
+    const [registry, defaults] = await Promise.all([this.config.get("system/content_registry"), this.config.get(defaultsKey).catch((error) => {
       if (/not found|not_found/i.test(String(error)))
         return null;
       throw error;
     })]);
-    this.registry = JSON.parse(registry.value);
-    this.defaults = defaults ? JSON.parse(defaults.value) : emptyDefaults();
+    this.registry = readSchemaV1("system/content_registry", registry.value);
+    this.defaults = defaults ? readSchemaV1(defaultsKey, defaults.value) : emptyDefaults();
     this.updatedAt = Date.now();
     this.listeners.forEach((cb) => cb());
   }

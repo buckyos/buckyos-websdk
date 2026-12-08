@@ -12,12 +12,11 @@ function parseBrowserUserInfo(raw) {
     const parsed = JSON.parse(raw);
     const userId = typeof parsed.user_id === "string" ? parsed.user_id.trim() : "";
     const userType = typeof parsed.user_type === "string" ? parsed.user_type.trim() : "";
-    const userNameCandidate = typeof parsed.user_name === "string" ? parsed.user_name.trim() : typeof parsed.show_name === "string" ? parsed.show_name.trim() : "";
-    if (!userId || !userType) {
+    if (!userId || !userType || typeof parsed.user_name !== "string") {
       return null;
     }
     return {
-      user_name: userNameCandidate || userId,
+      user_name: parsed.user_name.trim() || userId,
       user_id: userId,
       user_type: userType
     };
@@ -102,4 +101,4 @@ export {
   hashPassword as h,
   saveBrowserIdentity as s
 };
-//# sourceMappingURL=account-801269ef.mjs.map
+//# sourceMappingURL=account-bac544d4.mjs.map

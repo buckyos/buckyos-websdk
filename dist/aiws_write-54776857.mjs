@@ -40,7 +40,7 @@ import { s as DID$1, N as NODE_IDENTITY_SCHEMA_V2, e as isBuckyOSLocalNodeIdenti
 import { sniffMagic, mediaTypeFromExtension, extensionOf, stripMediaTypeParams, heifImageSize, isoBoxes, ContentRegistryClient } from "./content.mjs";
 import { c as createHasher, o as oidNist, S as SHA256_IV, H as HashMD, C as Chi$1, a as clean, r as rotr$1, M as Maj$1, b as bytesToHex$3 } from "./_md-9f003b9a.mjs";
 import { m as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, aZ as verifyBundle, Z as newRecordId, $ as insertRecordOp, _ as setValuesOps, a0 as deleteRecordsOp, X as orderKeyBetween, k as commitOverLimit, N as AIWS_PROTOCOL_VERSION, a as AiwsFailure, l as commitWithParts } from "./aiws_ext-373b3f9e.mjs";
-import { g as getBrowserIdentityRaw, c as clearBrowserUserInfo, s as saveBrowserIdentity, a as saveBrowserUserInfo, b as getBrowserUserInfo, d as clearBrowserIdentity, h as hashPassword, e as saveLocalAccountInfo, f as cleanLocalAccountInfo } from "./account-801269ef.mjs";
+import { g as getBrowserIdentityRaw, c as clearBrowserUserInfo, s as saveBrowserIdentity, a as saveBrowserUserInfo, b as getBrowserUserInfo, d as clearBrowserIdentity, h as hashPassword, e as saveLocalAccountInfo, f as cleanLocalAccountInfo } from "./account-bac544d4.mjs";
 import { U as UserPreferencesStore, r as readUserPreferences, a as getRuntimeEnvironment, g as getBuckyApi } from "./user_preferences-1d49850a.mjs";
 import { a as objEventKey } from "./object_url-56f9b371.mjs";
 function ensureSSOEnvironment() {
@@ -36789,4 +36789,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-bb3c8f2f.mjs.map
+//# sourceMappingURL=aiws_write-54776857.mjs.map
