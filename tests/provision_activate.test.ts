@@ -268,6 +268,7 @@ describe('offline activation API', () => {
     if (process.platform !== 'win32') {
       expect(fs.statSync(startConfigPath).mode & 0o777).toBe(0o600)
     }
+    expect(startConfig.schema).toBe('buckyos.start_config.v1')
     expect(startConfig.user_name).toBe('alice')
     expect(startConfig.zone_name).toBe(result.zoneDid)
     expect(startConfig.access_hostname).toBe('home.example.com')
@@ -418,6 +419,33 @@ describe('offline activation API', () => {
     const startConfig = readJson(path.join(rootDir, 'security', 'start_config.json'))
     expect(decodeJwt(startConfig.device_doc_jwt).support_container).toBe(false)
     expect(decodeJwt(startConfig.zone_document_jwt).devices.ood1.support_container).toBe(false)
+  })
+
+  test.each([undefined, 'buckyos.start_config.v2'])('status reports an unsupported start config schema (%s) without changing the activation', async (schema) => {
+    const rootDir = makeInstalledRoot(sandbox)
+    const options = {
+      rootDir, domain: 'corp.example.com', ownerName: 'admin',
+      adminPassword: 'test-password', ownerKeyBackupPath: path.join(sandbox, 'owner.pem'),
+    }
+    await activateOfflineZone(options)
+    const configPath = path.join(rootDir, 'security', 'start_config.json')
+    const config = readJson(configPath)
+    const previous = JSON.stringify({ ...config, schema })
+    fs.writeFileSync(configPath, previous)
+
+    const status = await inspectActivationRoot(rootDir)
+    expect(status.state).toBe('invalid')
+    expect(status.problems.map(problem => problem.code)).toEqual(['START_CONFIG_SCHEMA'])
+    const nextBackup = path.join(sandbox, 'again.pem')
+    await expectActivationError(
+      () => activateOfflineZone({ ...options, ownerKeyBackupPath: nextBackup }), 'TARGET_ALREADY_ACTIVATED',
+    )
+    expect(fs.existsSync(nextBackup)).toBe(false)
+    expect(fs.readFileSync(configPath, 'utf8')).toBe(previous)
+    if (schema === undefined) {
+      fs.writeFileSync(configPath, JSON.stringify({ ...JSON.parse(previous), schema: 'buckyos.start_config.v1' }))
+      expect((await inspectActivationRoot(rootDir)).state).toBe('configured')
+    }
   })
 
   test('status distinguishes partial and invalid material', async () => {

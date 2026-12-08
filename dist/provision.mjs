@@ -14126,6 +14126,7 @@ const ACTIVATION_LOCK_FILE_NAME = "provision_activation.lock";
 const ZONE_DNS_RECORDS_FILE_NAME = "zone_dns_records.json";
 const ZONE_DOCUMENT_JWT_FILE_NAME = "zone_document.jwt";
 const UNACTIVATED_GATEWAY_DEVICE_DID = "did:bns:unactivated.local";
+const START_CONFIG_SCHEMA = "buckyos.start_config.v1";
 const MAX_INLINE_DOCUMENT_BYTES = 4096;
 const ACTIVATION_LOCK_SCHEMA_VERSION = 1;
 class ActivationError extends Error {
@@ -14536,6 +14537,9 @@ async function validateActivationMaterials(rootDir, layout, identity, problems) 
   let accessHostname = null;
   const jwts = {};
   if (startConfig) {
+    if (startConfig.schema !== START_CONFIG_SCHEMA) {
+      problem("START_CONFIG_SCHEMA", `security/start_config.json requires schema ${START_CONFIG_SCHEMA}`);
+    }
     for (const key of ["user_name", "zone_name", "access_hostname", "admin_password_hash"]) {
       if (typeof startConfig[key] !== "string" || startConfig[key].length === 0) {
         problem("START_CONFIG_FIELD", `security/start_config.json is missing ${key}`);
@@ -14989,6 +14993,7 @@ async function generateMaterial(params, adminPassword, ownerKeyPair, deviceKeyPa
     zoneIat: now
   });
   const startConfig = {
+    schema: START_CONFIG_SCHEMA,
     user_name: params.ownerName,
     owner_document: ownerDocument,
     zone_name: zoneDidStr,

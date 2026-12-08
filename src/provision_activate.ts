@@ -79,6 +79,7 @@ export const ZONE_DNS_RECORDS_FILE_NAME = 'zone_dns_records.json'
 export const ZONE_DOCUMENT_JWT_FILE_NAME = 'zone_document.jwt'
 
 const UNACTIVATED_GATEWAY_DEVICE_DID = 'did:bns:unactivated.local'
+const START_CONFIG_SCHEMA = 'buckyos.start_config.v1'
 const MAX_INLINE_DOCUMENT_BYTES = 4096
 const ACTIVATION_LOCK_SCHEMA_VERSION = 1
 
@@ -786,6 +787,9 @@ async function validateActivationMaterials(
   let accessHostname: string | null = null
   const jwts: Record<string, string> = {}
   if (startConfig) {
+    if (startConfig.schema !== START_CONFIG_SCHEMA) {
+      problem('START_CONFIG_SCHEMA', `security/start_config.json requires schema ${START_CONFIG_SCHEMA}`)
+    }
     for (const key of ['user_name', 'zone_name', 'access_hostname', 'admin_password_hash']) {
       if (typeof startConfig[key] !== 'string' || (startConfig[key] as string).length === 0) {
         problem('START_CONFIG_FIELD', `security/start_config.json is missing ${key}`)
@@ -1298,6 +1302,7 @@ async function generateMaterial(
 
   // Same field set as node_daemon active_server build_start_config.
   const startConfig: Record<string, unknown> = {
+    schema: START_CONFIG_SCHEMA,
     user_name: params.ownerName,
     owner_document: ownerDocument,
     zone_name: zoneDidStr,
