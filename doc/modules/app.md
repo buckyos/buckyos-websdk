@@ -372,7 +372,17 @@ CLI 可以组合这些能力完成同一条用户命令，但不能自行比较�
 （`apps.shelf.unpublish`，Repo 的 `unpin`）下架。上架和下架只有 Zone 管理员能做；已经装上的不受
 影响。旧的服务端目录形式（`<local-dir> --app-doc`）已经去掉。
 
-上架不是发布：包只在本 Zone 的 Repo 里，别的 Zone 取不到它，也没有更新任何 BNS / App DID 记录
+上架同时发布 App DID（buckyos 仓库 `notepads/shelf-publish-app-did-todo.md`）：App DID 是本 Zone
+的子名字（`did:bns:<name>.<zone>`）、AppDoc 的 owner 是本 Zone 时，control-panel 用 OOD 的 Zone
+托管签名签包里的 AppDoc，登记在本 Zone 的 DID 解析服务（system-config `resolver/cache/`），和包
+有没有签名、谁签的无关。别的 Zone 由此能核对包的发布者。`app publish` 的结果多一个 `did`：
+`{ app_did, published, reason?, document_version?, current_version? }`，不发布的 `reason` 是
+`not_in_zone`、`owner_mismatch`、`older_than_published`、`conflicts_with_published`、
+`exp_not_standard`、`signer_unavailable`、`write_failed`；同一个包再上架一次会补发 DID。
+`app published` 的条目多一个 `did_current`（DID 当前指向这一版）。下架不动 DID。别的 Zone 的缓存
+大约一分钟后看到新版本。
+
+上架仍然不是分发：包只在本 Zone 的 Repo 里，别的 Zone 取不到包本身，也不更新 SN 上的 BNS 记录
 （Repo 的 `announce` 只在本地排队）。三种权限仍然分开：
 
 - PIKG 字节对别的 Zone 的托管和可下载性属于 Repo/PIKG Provider 领域，当前没有命令；

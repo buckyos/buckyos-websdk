@@ -478,9 +478,9 @@ function statusCommand(): CommandDefinition {
 function publishCommand(dependencies: AppModuleDependencies): CommandDefinition {
   return {
     verb: 'publish',
-    summary: "Put a .pikg of yours on this Zone's shelf (its Repo)",
+    summary: "Put a .pikg of yours on this Zone's shelf (its Repo) and publish its App DID",
     description:
-      'Uploads the package to staging and calls control-panel apps.shelf.publish: the Repo stores it as your own (local) content, with you as the publisher. Any package type. Needs a Zone administrator. It does not make the package reachable from other Zones and does not publish a DID.',
+      "Uploads the package to staging and calls control-panel apps.shelf.publish: the Repo stores it as your own (local) content, with you as the publisher. Any package type. Needs a Zone administrator. When the App DID is a child name of this Zone (did:bns:<app>.<zone>) and the AppDoc's owner is the Zone, the App DID is published as well, signed by this Zone's OOD: other Zones can then check who published a copy of the package they are given. `did` in the result says whether it was published and, if not, why (not_in_zone, owner_mismatch, older_than_published, conflicts_with_published, exp_not_standard: rebuild with `buckyos pikg build`, signer_unavailable, write_failed: publish again). The App DID only moves to a later version; other Zones see a change within about a minute. It does not offer the package's content to other Zones.",
     positionals: [{ name: 'pikg', description: 'Local .pikg file' }],
     inputSchema: {
       type: 'object',
@@ -519,7 +519,7 @@ function publishCommand(dependencies: AppModuleDependencies): CommandDefinition 
 function publishedCommand(): CommandDefinition {
   return {
     verb: 'published',
-    summary: "List the packages on this Zone's shelf",
+    summary: "List the packages on this Zone's shelf (`did_current`: the version the published App DID names)",
     options: [
       {
         name: 'all',
