@@ -1,4 +1,5 @@
 import {
+  buildSnOwnerLoginClaims,
   fetchSnRegionProbeConfig,
   generateSnDeviceToken,
   isCanonicalSnRegionId,
@@ -382,6 +383,48 @@ describe('SnClient auth serialization', () => {
       method: 'auth.logout',
       params: { refresh_token: null },
     })
+  })
+})
+
+describe('SnClient owner login', () => {
+  it('serializes auth.owner_login and keeps pwd_hash optional', async () => {
+    const fetcher = snFetcher(() => ({ code: 0, access_token: 'a', refresh_token: 'r', need_bind_owner_key: false }))
+    const client = new SnClient('https://sn.example', null, { fetcher })
+
+    await client.ownerLogin({ name: 'alice', owner_authorization: 'h.p.s', pwd_hash: 'pwd-hash' })
+    await client.ownerLogin({ name: 'alice', owner_authorization: 'h.p.s' })
+
+    expect(requestBody(fetcher, 0)).toMatchObject({
+      method: 'auth.owner_login',
+      params: { name: 'alice', owner_authorization: 'h.p.s', pwd_hash: 'pwd-hash' },
+    })
+    expect(requestBody(fetcher, 1).params).toEqual({ name: 'alice', owner_authorization: 'h.p.s' })
+    expect(requestBody(fetcher, 1).sys[1]).toBeUndefined()
+  })
+
+  it('builds one-shot owner login claims bound to the new password digest', async () => {
+    const claims = await buildSnOwnerLoginClaims({
+      name: ' Alice ',
+      pwdHash: 'abc',
+      nowSeconds: 1000,
+      jti: 'jti-1',
+    })
+    expect(claims).toEqual({
+      sub: 'did:bns:alice',
+      aud: 'sn',
+      operation: 'auth.owner_login',
+      name: 'alice',
+      jti: 'jti-1',
+      iat: 1000,
+      exp: 1300,
+      pwd_hash_sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    })
+
+    const loginOnly = await buildSnOwnerLoginClaims({ name: 'alice' })
+    expect(loginOnly.pwd_hash_sha256).toBeUndefined()
+    expect(loginOnly.jti).toMatch(/^[0-9a-f]{32}$/)
+    expect(loginOnly.exp - loginOnly.iat).toBe(300)
+    expect((await buildSnOwnerLoginClaims({ name: 'alice' })).jti).not.toBe(loginOnly.jti)
   })
 })
 

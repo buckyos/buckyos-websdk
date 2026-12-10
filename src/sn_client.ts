@@ -50,6 +50,7 @@ export const METHOD_AUTH_CHECK_USERNAME = 'auth.check_username'
 export const METHOD_AUTH_CHECK_ACTIVE_CODE = 'auth.check_active_code'
 export const METHOD_AUTH_REGISTER = 'auth.register'
 export const METHOD_AUTH_LOGIN = 'auth.login'
+export const METHOD_AUTH_OWNER_LOGIN = 'auth.owner_login'
 export const METHOD_AUTH_REFRESH = 'auth.refresh'
 export const METHOD_AUTH_LOGOUT = 'auth.logout'
 export const METHOD_AUTH_ME = 'auth.me'
@@ -102,6 +103,7 @@ export const SN_ERROR_CODES = {
   bns_controller_unavailable: 1027,
   invalid_email: 1028,
   email_already_bound: 1029,
+  owner_authorization_failed: 1031,
   internal_error: 1099,
 } as const
 
@@ -888,6 +890,71 @@ export interface SnAuthLoginReq {
   active_code?: string
 }
 
+// Owner-signed SN login. owner_authorization is an EdDSA JWT signed by an
+// OwnerDocument authentication key over buildSnOwnerLoginClaims. When the
+// claims carry pwd_hash_sha256, pwd_hash is required and becomes the SN
+// password (the SN revokes the account's other sessions if it changed).
+export interface SnAuthOwnerLoginReq {
+  name: string
+  owner_authorization: string
+  pwd_hash?: string
+}
+
+export const SN_OWNER_LOGIN_AUD = 'sn'
+export const SN_OWNER_LOGIN_OPERATION = 'auth.owner_login'
+// The SN rejects owner claims with exp - iat above 300 seconds.
+export const SN_OWNER_AUTHORIZATION_TTL_SECS = 300
+
+export interface SnOwnerLoginClaims {
+  sub: string
+  aud: string
+  operation: string
+  name: string
+  jti: string
+  iat: number
+  exp: number
+  pwd_hash_sha256?: string
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('')
+}
+
+// One-shot claims for auth.owner_login. Pass pwdHash to also set the SN
+// password to it; the same pwd_hash must then be sent with ownerLogin.
+export async function buildSnOwnerLoginClaims(input: {
+  name: string
+  pwdHash?: string | null
+  nowSeconds?: number
+  jti?: string
+}): Promise<SnOwnerLoginClaims> {
+  const name = input.name.trim().toLowerCase()
+  const now = input.nowSeconds ?? Math.floor(Date.now() / 1000)
+  let jti = input.jti
+  if (!jti) {
+    const bytes = new Uint8Array(16)
+    globalThis.crypto.getRandomValues(bytes)
+    jti = bytesToHex(bytes)
+  }
+  const claims: SnOwnerLoginClaims = {
+    sub: `did:bns:${name}`,
+    aud: SN_OWNER_LOGIN_AUD,
+    operation: SN_OWNER_LOGIN_OPERATION,
+    name,
+    jti,
+    iat: now,
+    exp: now + SN_OWNER_AUTHORIZATION_TTL_SECS,
+  }
+  if (input.pwdHash) {
+    const digest = await globalThis.crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(input.pwdHash) as unknown as ArrayBuffer,
+    )
+    claims.pwd_hash_sha256 = bytesToHex(new Uint8Array(digest))
+  }
+  return claims
+}
+
 export interface SnAuthSessionResp {
   code: number
   access_token: string
@@ -899,6 +966,7 @@ export interface SnAuthSessionResp {
 
 export type SnAuthRegisterResp = SnAuthSessionResp
 export type SnAuthLoginResp = SnAuthSessionResp
+export type SnAuthOwnerLoginResp = SnAuthSessionResp
 
 export interface SnAuthRefreshResp {
   code: number
@@ -1309,6 +1377,17 @@ export class SnClient {
       params.active_code = req.active_code
     }
     return this.call(this.authRpc, METHOD_AUTH_LOGIN, params)
+  }
+
+  async ownerLogin(req: SnAuthOwnerLoginReq): Promise<SnAuthOwnerLoginResp> {
+    const params: Record<string, unknown> = {
+      name: req.name,
+      owner_authorization: req.owner_authorization,
+    }
+    if (req.pwd_hash !== undefined) {
+      params.pwd_hash = req.pwd_hash
+    }
+    return this.call(this.authRpc, METHOD_AUTH_OWNER_LOGIN, params)
   }
 
   async refresh(refreshToken: string): Promise<SnAuthRefreshResp> {

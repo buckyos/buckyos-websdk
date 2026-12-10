@@ -15,6 +15,7 @@ export declare const METHOD_AUTH_CHECK_USERNAME = "auth.check_username";
 export declare const METHOD_AUTH_CHECK_ACTIVE_CODE = "auth.check_active_code";
 export declare const METHOD_AUTH_REGISTER = "auth.register";
 export declare const METHOD_AUTH_LOGIN = "auth.login";
+export declare const METHOD_AUTH_OWNER_LOGIN = "auth.owner_login";
 export declare const METHOD_AUTH_REFRESH = "auth.refresh";
 export declare const METHOD_AUTH_LOGOUT = "auth.logout";
 export declare const METHOD_AUTH_ME = "auth.me";
@@ -62,6 +63,7 @@ export declare const SN_ERROR_CODES: {
     readonly bns_controller_unavailable: 1027;
     readonly invalid_email: 1028;
     readonly email_already_bound: 1029;
+    readonly owner_authorization_failed: 1031;
     readonly internal_error: 1099;
 };
 export type SnErrorName = keyof typeof SN_ERROR_CODES;
@@ -182,6 +184,30 @@ export interface SnAuthLoginReq {
     pwd_hash: string;
     active_code?: string;
 }
+export interface SnAuthOwnerLoginReq {
+    name: string;
+    owner_authorization: string;
+    pwd_hash?: string;
+}
+export declare const SN_OWNER_LOGIN_AUD = "sn";
+export declare const SN_OWNER_LOGIN_OPERATION = "auth.owner_login";
+export declare const SN_OWNER_AUTHORIZATION_TTL_SECS = 300;
+export interface SnOwnerLoginClaims {
+    sub: string;
+    aud: string;
+    operation: string;
+    name: string;
+    jti: string;
+    iat: number;
+    exp: number;
+    pwd_hash_sha256?: string;
+}
+export declare function buildSnOwnerLoginClaims(input: {
+    name: string;
+    pwdHash?: string | null;
+    nowSeconds?: number;
+    jti?: string;
+}): Promise<SnOwnerLoginClaims>;
 export interface SnAuthSessionResp {
     code: number;
     access_token: string;
@@ -191,6 +217,7 @@ export interface SnAuthSessionResp {
 }
 export type SnAuthRegisterResp = SnAuthSessionResp;
 export type SnAuthLoginResp = SnAuthSessionResp;
+export type SnAuthOwnerLoginResp = SnAuthSessionResp;
 export interface SnAuthRefreshResp {
     code: number;
     access_token: string;
@@ -406,6 +433,7 @@ export declare class SnClient {
     checkActiveCode(activeCode: string): Promise<SnCheckActiveCodeResp>;
     register(req: SnAuthRegisterReq): Promise<SnAuthRegisterResp>;
     login(req: SnAuthLoginReq): Promise<SnAuthLoginResp>;
+    ownerLogin(req: SnAuthOwnerLoginReq): Promise<SnAuthOwnerLoginResp>;
     refresh(refreshToken: string): Promise<SnAuthRefreshResp>;
     logout(refreshToken?: string): Promise<SnSuccessResp>;
     me(): Promise<SnUserProfileResp>;

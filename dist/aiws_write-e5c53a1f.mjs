@@ -36,9 +36,9 @@ var __privateMethod = (obj2, member, method) => {
 };
 var _listener, _listeners, _cancelled, _allowInsecure, _gzip, _headers, _method, _timeout, _url, _body, _bodyType, _creds, _preflight, _process, _retry, _signal, _throttle, _getUrlFunc, _send, send_fn, _statusCode, _statusMessage, _headers2, _body2, _request, _error, _names, _data, _dataLength, _writeData, writeData_fn, _data2, _offset, _bytesRead, _parent, _maxInflation, _incrementBytesRead, incrementBytesRead_fn, _peekBytes, peekBytes_fn, _a, _r, _s, _v, _networkV, _privateKey, _options, _type, _to, _data3, _nonce, _gasLimit, _gasPrice, _maxPriorityFeePerGas, _maxFeePerGas, _value, _chainId, _sig, _accessList, _maxFeePerBlobGas, _blobVersionedHashes, _kzg, _blobs, _auths, _blobWrapperVersion, _getSerialized, getSerialized_fn, _types, _fullTypes, _encoderCache, _getEncoder, getEncoder_fn, _offset2, _tokens, _subTokenString, subTokenString_fn, _walkAsync, walkAsync_fn, _getCoder, getCoder_fn, _errors, _events, _functions, _abiCoder, _getFunction, getFunction_fn, _getEvent, getEvent_fn, _transactions, _logs, _startBlock, _iface, _iface2, _filter, _b, _supports2544, _resolver, _fetch, fetch_fn, _getResolver, getResolver_fn, _url2, _processFunc, _name, _chainId2, _plugins, _provider, _poller, _interval, _blockNumber, _poll, poll_fn, _provider2, _poll2, _running, _tag, _lastBlock, _filter2, _hash, _provider3, _filter3, _poller2, _running2, _blockNumber2, _poll3, poll_fn2, _subs, _plugins2, _pausedState, _destroyed, _networkPromise, _anyNetwork, _performCache, _lastBlockNumber, _nextTimer, _timers, _disableCcipRead, _requestRate, _requestTimes, _options2, _getDelay, getDelay_fn, _perform, perform_fn, _call, call_fn, _checkNetwork, checkNetwork_fn, _getAccountValue, getAccountValue_fn, _getBlock, getBlock_fn, _hasSub, hasSub_fn, _getSub, getSub_fn, _throwUnsupported, throwUnsupported_fn, _provider4, _filterIdPromise, _poller3, _running3, _network, _hault, _poll4, poll_fn3, _teardown, teardown_fn, _event, _options3, _nextId, _payloads, _drainTimer, _notReady, _network2, _pendingDetectNetwork, _scheduleDrain, scheduleDrain_fn, _pollingInterval, _connect, _signingKey, _data4, _checksum, _words, _loadWords, loadWords_fn, _account, account_fn, _fromSeed, fromSeed_fn, _fromAccount, fromAccount_fn;
 import { R as RPCError, I as kRPCClient, y as AiccClient } from "./aicc_client-c43e5f3e.mjs";
-import { s as DID$1, N as NODE_IDENTITY_SCHEMA_V2, e as isBuckyOSLocalNodeIdentityConfig, l as parseBuckyOSOwnerDocument, t as canonicalize, u as signJwtEdDSA, F as FileObject, v as NdnError, w as buildNamedObjectByJson, O as ObjId, x as OBJ_TYPE_FILE, y as OBJ_TYPE_DIR, z as bytesToHex$2, A as sha256Utf8, B as ACTION_TYPE_DOWNLOAD, C as ACTION_TYPE_INSTALLED, E as ACTION_TYPE_LIKED, G as ACTION_TYPE_PURCHASED, H as ACTION_TYPE_SHARED, I as ACTION_TYPE_UNLIKED, J as ACTION_TYPE_VIEWED, K as BaseContentObject, L as CYFS_CONTENT_TYPE_NAMED_OBJECT_JSON, M as CYFS_CONTENT_TYPE_NAMED_OBJECT_JWT, P as ChunkId, Q as ChunkType, R as DEFAULT_HASH_METHOD, S as DirObject, T as HashMethod, U as InclusionProof, V as KnownStandardObject, W as MSG_OBJECT_RESERVED_KEYS, X as MSG_REACTION_KEY_MAX_BYTES, Y as MSG_SESSION_ID_MAX_CHARS, Z as NamedObjectBase, _ as OBJ_TYPE_ACTION, $ as OBJ_TYPE_CHUNK_LIST, a0 as OBJ_TYPE_INCLUSION_PROOF, a1 as OBJ_TYPE_LIST, a2 as OBJ_TYPE_MSG, a3 as OBJ_TYPE_OBJMAP, a4 as OBJ_TYPE_PACK, a5 as OBJ_TYPE_PATH, a6 as OBJ_TYPE_PKG, a7 as OBJ_TYPE_RECEIPT, a8 as OBJ_TYPE_RELATION, a9 as PathObject, aa as RELATION_TYPE_PART_OF, ab as RELATION_TYPE_SAME, ac as RelationObject, ad as SimpleChunkList, ae as SimpleMapItem, af as SimpleObjectMap, ag as actionObjectFromJson, ah as base32Decode, ai as base32Encode, aj as buildNamedObjectByJwt, ak as buildObjId, al as calcPkgMetaObjId, am as canonicalizeJson, an as decodeMsgObjectJwt, ao as extractObjIdByPath, ap as hexToBytes$1, aq as isCyfsNamedObjectContentType, ar as isValidMsgSessionId, as as loadNamedObj, at as loadNamedObjAndVerify, au as loadNamedObjectFromObjStr, av as msgJwtKidDid, aw as msgObjectFromJsonChecked, ax as namedObjectEncodingFromContentType, ay as normalizePackageMetaForObjId, az as randomMsgNonce, aA as receiptObjFromJson, aB as sha256Bytes, aC as toCanonicalJsonString, aD as validateMsgObject, aE as varintDecode, aF as varintEncode, aG as verifyMsgObjectJwt, aH as verifyNamedObject, aI as verifyNamedObjectFromJwt, aJ as verifyNamedObjectFromStr, aK as getPublicKeyXFromPrivatePem, aL as base64UrlDecodeToBytes, aM as verifyJwtEdDSA, aN as base64UrlDecodeToString } from "./ndn_types-53de9a82.mjs";
+import { s as DID$1, N as NODE_IDENTITY_SCHEMA_V2, e as isBuckyOSLocalNodeIdentityConfig, l as parseBuckyOSOwnerDocument, t as canonicalize, u as signJwtEdDSA, F as FileObject, v as NdnError, w as buildNamedObjectByJson, O as ObjId, x as OBJ_TYPE_FILE, y as OBJ_TYPE_DIR, z as bytesToHex$3, A as sha256Utf8, B as ACTION_TYPE_DOWNLOAD, C as ACTION_TYPE_INSTALLED, E as ACTION_TYPE_LIKED, G as ACTION_TYPE_PURCHASED, H as ACTION_TYPE_SHARED, I as ACTION_TYPE_UNLIKED, J as ACTION_TYPE_VIEWED, K as BaseContentObject, L as CYFS_CONTENT_TYPE_NAMED_OBJECT_JSON, M as CYFS_CONTENT_TYPE_NAMED_OBJECT_JWT, P as ChunkId, Q as ChunkType, R as DEFAULT_HASH_METHOD, S as DirObject, T as HashMethod, U as InclusionProof, V as KnownStandardObject, W as MSG_OBJECT_RESERVED_KEYS, X as MSG_REACTION_KEY_MAX_BYTES, Y as MSG_SESSION_ID_MAX_CHARS, Z as NamedObjectBase, _ as OBJ_TYPE_ACTION, $ as OBJ_TYPE_CHUNK_LIST, a0 as OBJ_TYPE_INCLUSION_PROOF, a1 as OBJ_TYPE_LIST, a2 as OBJ_TYPE_MSG, a3 as OBJ_TYPE_OBJMAP, a4 as OBJ_TYPE_PACK, a5 as OBJ_TYPE_PATH, a6 as OBJ_TYPE_PKG, a7 as OBJ_TYPE_RECEIPT, a8 as OBJ_TYPE_RELATION, a9 as PathObject, aa as RELATION_TYPE_PART_OF, ab as RELATION_TYPE_SAME, ac as RelationObject, ad as SimpleChunkList, ae as SimpleMapItem, af as SimpleObjectMap, ag as actionObjectFromJson, ah as base32Decode, ai as base32Encode, aj as buildNamedObjectByJwt, ak as buildObjId, al as calcPkgMetaObjId, am as canonicalizeJson, an as decodeMsgObjectJwt, ao as extractObjIdByPath, ap as hexToBytes$1, aq as isCyfsNamedObjectContentType, ar as isValidMsgSessionId, as as loadNamedObj, at as loadNamedObjAndVerify, au as loadNamedObjectFromObjStr, av as msgJwtKidDid, aw as msgObjectFromJsonChecked, ax as namedObjectEncodingFromContentType, ay as normalizePackageMetaForObjId, az as randomMsgNonce, aA as receiptObjFromJson, aB as sha256Bytes, aC as toCanonicalJsonString, aD as validateMsgObject, aE as varintDecode, aF as varintEncode, aG as verifyMsgObjectJwt, aH as verifyNamedObject, aI as verifyNamedObjectFromJwt, aJ as verifyNamedObjectFromStr, aK as getPublicKeyXFromPrivatePem, aL as base64UrlDecodeToBytes, aM as verifyJwtEdDSA, aN as base64UrlDecodeToString } from "./ndn_types-53de9a82.mjs";
 import { sniffMagic, mediaTypeFromExtension, extensionOf, stripMediaTypeParams, heifImageSize, isoBoxes, ContentRegistryClient } from "./content.mjs";
-import { c as createHasher, o as oidNist, S as SHA256_IV, H as HashMD, C as Chi$1, a as clean, r as rotr$1, M as Maj$1, b as bytesToHex$3 } from "./_md-9f003b9a.mjs";
+import { c as createHasher, o as oidNist, S as SHA256_IV, H as HashMD, C as Chi$1, a as clean, r as rotr$1, M as Maj$1, b as bytesToHex$4 } from "./_md-9f003b9a.mjs";
 import { m as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, aZ as verifyBundle, Z as newRecordId, $ as insertRecordOp, _ as setValuesOps, a0 as deleteRecordsOp, X as orderKeyBetween, k as commitOverLimit, N as AIWS_PROTOCOL_VERSION, a as AiwsFailure, l as commitWithParts } from "./aiws_ext-373b3f9e.mjs";
 import { g as getBrowserIdentityRaw, c as clearBrowserUserInfo, s as saveBrowserIdentity, a as saveBrowserUserInfo, b as getBrowserUserInfo, d as clearBrowserIdentity, h as hashPassword, e as saveLocalAccountInfo, f as cleanLocalAccountInfo } from "./account-bac544d4.mjs";
 import { U as UserPreferencesStore, r as readUserPreferences, a as getRuntimeEnvironment, g as getBuckyApi } from "./user_preferences-1d49850a.mjs";
@@ -5564,7 +5564,7 @@ function nameFromDidBns(did) {
   return canonicalBnsName(did.slice(DID_BNS_PREFIX.length));
 }
 const HEX_CHARS = "0123456789abcdef";
-function bytesToHex$1(bytes2) {
+function bytesToHex$2(bytes2) {
   let result = "";
   for (let i = 0; i < bytes2.length; i++) {
     result += HEX_CHARS[bytes2[i] >> 4] + HEX_CHARS[bytes2[i] & 15];
@@ -5576,7 +5576,7 @@ function normalizeRawTx(rawTx) {
     if (rawTx.length === 0) {
       throw new BnsClientError("serialization", "raw_tx must not be empty");
     }
-    return `0x${bytesToHex$1(rawTx)}`;
+    return `0x${bytesToHex$2(rawTx)}`;
   }
   const raw = rawTx.trim();
   if (!raw) {
@@ -9268,7 +9268,7 @@ const _1n$4 = BigInt(1);
 const _2n$2 = BigInt(2);
 const u8a = (a) => a instanceof Uint8Array;
 const hexes = /* @__PURE__ */ Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
-function bytesToHex(bytes2) {
+function bytesToHex$1(bytes2) {
   if (!u8a(bytes2))
     throw new Error("Uint8Array expected");
   let hex = "";
@@ -9304,12 +9304,12 @@ function hexToBytes(hex) {
   return array;
 }
 function bytesToNumberBE(bytes2) {
-  return hexToNumber(bytesToHex(bytes2));
+  return hexToNumber(bytesToHex$1(bytes2));
 }
 function bytesToNumberLE(bytes2) {
   if (!u8a(bytes2))
     throw new Error("Uint8Array expected");
-  return hexToNumber(bytesToHex(Uint8Array.from(bytes2).reverse()));
+  return hexToNumber(bytesToHex$1(Uint8Array.from(bytes2).reverse()));
 }
 function numberToBytesBE(n2, len) {
   return hexToBytes(n2.toString(16).padStart(len * 2, "0"));
@@ -9460,7 +9460,7 @@ const ut = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
   bitLen,
   bitMask,
   bitSet,
-  bytesToHex,
+  bytesToHex: bytesToHex$1,
   bytesToNumberBE,
   bytesToNumberLE,
   concatBytes,
@@ -9965,7 +9965,7 @@ function weierstrassPoints(opts) {
     const { allowedPrivateKeyLengths: lengths, nByteLength, wrapPrivateKey, n: n2 } = CURVE;
     if (lengths && typeof key !== "bigint") {
       if (key instanceof Uint8Array)
-        key = bytesToHex(key);
+        key = bytesToHex$1(key);
       if (typeof key !== "string" || !lengths.includes(key.length))
         throw new Error("Invalid key");
       key = key.padStart(nByteLength * 2, "0");
@@ -10307,7 +10307,7 @@ function weierstrassPoints(opts) {
       return toBytes2(Point, this, isCompressed);
     }
     toHex(isCompressed = true) {
-      return bytesToHex(this.toRawBytes(isCompressed));
+      return bytesToHex$1(this.toRawBytes(isCompressed));
     }
   }
   Point.BASE = new Point(CURVE.Gx, CURVE.Gy, Fp2.ONE);
@@ -10385,7 +10385,7 @@ function weierstrass(curveDef) {
       }
     }
   });
-  const numToNByteStr = (num) => bytesToHex(numberToBytesBE(num, CURVE.nByteLength));
+  const numToNByteStr = (num) => bytesToHex$1(numberToBytesBE(num, CURVE.nByteLength));
   function isBiggerThanHalfOrder(number2) {
     const HALF = CURVE_ORDER >> _1n$1;
     return number2 > HALF;
@@ -26113,6 +26113,7 @@ const METHOD_AUTH_CHECK_USERNAME = "auth.check_username";
 const METHOD_AUTH_CHECK_ACTIVE_CODE = "auth.check_active_code";
 const METHOD_AUTH_REGISTER = "auth.register";
 const METHOD_AUTH_LOGIN = "auth.login";
+const METHOD_AUTH_OWNER_LOGIN = "auth.owner_login";
 const METHOD_AUTH_REFRESH = "auth.refresh";
 const METHOD_AUTH_LOGOUT = "auth.logout";
 const METHOD_AUTH_ME = "auth.me";
@@ -26160,6 +26161,7 @@ const SN_ERROR_CODES = {
   bns_controller_unavailable: 1027,
   invalid_email: 1028,
   email_already_bound: 1029,
+  owner_authorization_failed: 1031,
   internal_error: 1099
 };
 const SN_ERROR_TAG_RE = /\[SN:(\d+):([a-z_]+)\]\s*/;
@@ -26682,6 +26684,39 @@ async function fetchSnRegionProbeConfig(snUrl, etag = null, options = {}) {
     clearTimeout(timeout);
   }
 }
+const SN_OWNER_LOGIN_AUD = "sn";
+const SN_OWNER_LOGIN_OPERATION = "auth.owner_login";
+const SN_OWNER_AUTHORIZATION_TTL_SECS = 300;
+function bytesToHex(bytes2) {
+  return Array.from(bytes2, (value) => value.toString(16).padStart(2, "0")).join("");
+}
+async function buildSnOwnerLoginClaims(input) {
+  const name = input.name.trim().toLowerCase();
+  const now = input.nowSeconds ?? Math.floor(Date.now() / 1e3);
+  let jti = input.jti;
+  if (!jti) {
+    const bytes2 = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(bytes2);
+    jti = bytesToHex(bytes2);
+  }
+  const claims = {
+    sub: `did:bns:${name}`,
+    aud: SN_OWNER_LOGIN_AUD,
+    operation: SN_OWNER_LOGIN_OPERATION,
+    name,
+    jti,
+    iat: now,
+    exp: now + SN_OWNER_AUTHORIZATION_TTL_SECS
+  };
+  if (input.pwdHash) {
+    const digest = await globalThis.crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(input.pwdHash)
+    );
+    claims.pwd_hash_sha256 = bytesToHex(new Uint8Array(digest));
+  }
+  return claims;
+}
 const SN_DEVICE_TOKEN_AUD = "sn-device";
 const SN_DEVICE_TOKEN_DEFAULT_TTL_SECS = 600;
 async function generateSnDeviceToken(deviceKeyDid, deviceScopedDid, devicePrivateKeyPem, ttlSecs = SN_DEVICE_TOKEN_DEFAULT_TTL_SECS) {
@@ -26773,6 +26808,16 @@ class SnClient {
       params.active_code = req.active_code;
     }
     return this.call(this.authRpc, METHOD_AUTH_LOGIN, params);
+  }
+  async ownerLogin(req) {
+    const params = {
+      name: req.name,
+      owner_authorization: req.owner_authorization
+    };
+    if (req.pwd_hash !== void 0) {
+      params.pwd_hash = req.pwd_hash;
+    }
+    return this.call(this.authRpc, METHOD_AUTH_OWNER_LOGIN, params);
   }
   async refresh(refreshToken) {
     return this.call(this.authRpc, METHOD_AUTH_REFRESH, { refresh_token: refreshToken });
@@ -27003,6 +27048,7 @@ const sn_client = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.definePro
   METHOD_AUTH_LOGIN,
   METHOD_AUTH_LOGOUT,
   METHOD_AUTH_ME,
+  METHOD_AUTH_OWNER_LOGIN,
   METHOD_AUTH_REFRESH,
   METHOD_AUTH_REGISTER,
   METHOD_BNS_PUBLISH_DNS_TXT,
@@ -27028,6 +27074,9 @@ const sn_client = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.definePro
   SN_DEVICE_TOKEN_AUD,
   SN_DEVICE_TOKEN_DEFAULT_TTL_SECS,
   SN_ERROR_CODES,
+  SN_OWNER_AUTHORIZATION_TTL_SECS,
+  SN_OWNER_LOGIN_AUD,
+  SN_OWNER_LOGIN_OPERATION,
   SN_REGION_PROBE_CONFIG_PATH,
   SN_REGION_PROBE_FETCH_TIMEOUT,
   SN_REGION_PROBE_MAX_CONFIG_BYTES,
@@ -27038,6 +27087,7 @@ const sn_client = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.definePro
   SN_ROOT_PATH,
   SnClient,
   SnClientError,
+  buildSnOwnerLoginClaims,
   fetchSnRegionProbeConfig,
   generateSnDeviceToken,
   isCanonicalSnRegionId,
@@ -29757,7 +29807,7 @@ function recordKey(objType, record2) {
         return `mail:${m.message_id}`;
       if (m.raw !== void 0)
         return `mail:${m.raw}`;
-      const subject = bytesToHex$2(sha256Utf8(m.subject ?? "")).slice(0, 16);
+      const subject = bytesToHex$3(sha256Utf8(m.subject ?? "")).slice(0, 16);
       return `mail:${m.from.email ?? ""}/${m.date_ms ?? ""}/${subject}`;
     }
     default:
@@ -29885,7 +29935,7 @@ const ndn = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty(
   buildNamedObjectByJson,
   buildNamedObjectByJwt,
   buildObjId,
-  bytesToHex: bytesToHex$2,
+  bytesToHex: bytesToHex$3,
   calcPkgMetaObjId,
   canonicalizeJson,
   cleanLine,
@@ -31622,7 +31672,7 @@ const sha256Hash = () => {
       state.update(bytes2);
     },
     digestHex() {
-      return bytesToHex$3(state.digest());
+      return bytesToHex$4(state.digest());
     }
   };
 };
@@ -36789,4 +36839,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-54776857.mjs.map
+//# sourceMappingURL=aiws_write-e5c53a1f.mjs.map
