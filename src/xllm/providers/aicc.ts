@@ -7,7 +7,8 @@
 // arrives as a detailed kRPC error (`code` + the `AiccError` as `data`):
 //   quota_exhausted / credit_insufficient / resource_not_permitted /
 //     attribution_unavailable / no_candidate_model /
-//     unsupported_operation / policy_denied → refused { code }
+//     unsupported_operation / policy_denied /
+//     provider_balance_exhausted          → refused { code }
 //   quota_unavailable                       → transient
 //   context_length_exceeded, http_status 413 → context_limit
 //   timeout, retriable                      → transient
@@ -40,10 +41,13 @@ export const REFUSED_UNSUPPORTED_OPERATION = 'unsupported_operation'
 export const REFUSED_POLICY_DENIED = 'policy_denied'
 /** The service refused the caller's credentials: sign in again, then resume. */
 export const REFUSED_CREDENTIALS = 'credentials'
+/** The AI Provider's own account has no balance left: every call through it fails until it is topped up; AICC told
+ * the Zone owner with a link to the balance page. */
+export const REFUSED_PROVIDER_BALANCE_EXHAUSTED = 'provider_balance_exhausted'
 
 /** AICC refusals: retrying as is cannot succeed, even when marked `retriable` (Rust `aicc_refusal`). */
 const REFUSAL_CODES = [REFUSED_QUOTA_EXHAUSTED, REFUSED_CREDIT_INSUFFICIENT, REFUSED_RESOURCE_NOT_PERMITTED, REFUSED_ATTRIBUTION_UNAVAILABLE,
-  REFUSED_NO_CANDIDATE_MODEL, REFUSED_UNSUPPORTED_OPERATION, REFUSED_POLICY_DENIED]
+  REFUSED_NO_CANDIDATE_MODEL, REFUSED_UNSUPPORTED_OPERATION, REFUSED_POLICY_DENIED, REFUSED_PROVIDER_BALANCE_EXHAUSTED]
 
 /** `force_json` without a schema: any JSON object (a bare `{"type":"object"}` gets `{}` from Gemini). */
 export function anyJsonObjectSchema(): JsonValue {

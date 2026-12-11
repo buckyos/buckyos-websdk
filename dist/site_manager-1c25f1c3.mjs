@@ -1,4 +1,4 @@
-import { n as canonicalJson, r as rustTrim, o as jsonEqual, L as LLMComputeException, i as isObject, m as cloneJson, t as textMessage, q as nowMs, u as textContent, c as computeErrorMessage, v as validateResponse, w as toolCalls, a as asComputeError, x as toolObservationMessage, y as mergeUsage, l as llmCorrectable, f as rustTrimEnd, X as XllmError, z as rustTextContent, B as compareCodePoints, s as serdeJson, C as charOffset, D as collapseWhitespace, d as charCount, e as errorSource, E as addRecordUsage, F as refusedCode } from "./aicc-fe39e330.mjs";
+import { n as canonicalJson, r as rustTrim, o as jsonEqual, L as LLMComputeException, i as isObject, m as cloneJson, t as textMessage, q as nowMs, u as textContent, c as computeErrorMessage, v as validateResponse, w as toolCalls, a as asComputeError, x as toolObservationMessage, y as mergeUsage, l as llmCorrectable, f as rustTrimEnd, X as XllmError, z as rustTextContent, B as compareCodePoints, s as serdeJson, C as charOffset, D as collapseWhitespace, d as charCount, e as errorSource, E as addRecordUsage, F as refusedCode } from "./aicc-ddea52d4.mjs";
 function utf8Length(s) {
   let n = 0;
   for (let i = 0; i < s.length; i++) {
@@ -5210,6 +5210,7 @@ const REFUSED_ATTRIBUTION_UNAVAILABLE = "attribution_unavailable";
 const REFUSED_NO_CANDIDATE_MODEL = "no_candidate_model";
 const REFUSED_UNSUPPORTED_OPERATION = "unsupported_operation";
 const REFUSED_POLICY_DENIED = "policy_denied";
+const REFUSED_PROVIDER_BALANCE_EXHAUSTED = "provider_balance_exhausted";
 const HOST_PROMPT_SECTIONS_ALL = { capabilities: true, cmd_manual: true, runtime_protocol: true };
 const HOST_PROMPT_SECTIONS_NONE = { capabilities: false, cmd_manual: false, runtime_protocol: false };
 function sectionsOf(deps) {
@@ -6164,6 +6165,9 @@ function classifyError(err) {
       const code = refusedCode(f);
       if (code === REFUSED_CREDENTIALS)
         return rec(true, REFUSED_CREDENTIALS, "fix the credential referenced by the current identity, then resume");
+      if (code === REFUSED_PROVIDER_BALANCE_EXHAUSTED) {
+        return rec(true, REFUSED_PROVIDER_BALANCE_EXHAUSTED, "the AI provider's account has no balance left; the Zone owner was notified with a link to top it up; resume after that, do not retry before");
+      }
       const condition = code === REFUSED_QUOTA_EXHAUSTED ? "an AI usage limit of this user is used up; wait for its window to reset or ask an administrator; do not retry right away" : code === REFUSED_CREDIT_INSUFFICIENT ? "the user's AI Credit balance is used up; ask an administrator to recharge it, or use a free model; do not retry right away" : code === REFUSED_RESOURCE_NOT_PERMITTED ? "the model is not permitted to this user; choose a permitted model or ask an administrator" : code === REFUSED_ATTRIBUTION_UNAVAILABLE ? "the user whose AI resources this run uses cannot be determined" : code === REFUSED_NO_CANDIDATE_MODEL ? "no configured model can serve this request; check the Provider model inventory and the capabilities the request requires" : code === REFUSED_UNSUPPORTED_OPERATION ? "the model does not support the requested operation or parameters; change the parameters, or explicitly choose another model" : code === REFUSED_POLICY_DENIED ? "the AI service denied this caller; check the caller's permission or API token, or ask an administrator" : "the AI service refused this call under its policy; do not retry right away";
       return rec(false, code, condition);
     }
@@ -6563,4 +6567,4 @@ export {
   assemblePrompt as y,
   RUNTIME_PROTOCOL_VERSION as z
 };
-//# sourceMappingURL=site_manager-56db160e.mjs.map
+//# sourceMappingURL=site_manager-1c25f1c3.mjs.map

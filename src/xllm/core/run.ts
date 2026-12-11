@@ -66,6 +66,7 @@ const REFUSED_ATTRIBUTION_UNAVAILABLE = 'attribution_unavailable'
 const REFUSED_NO_CANDIDATE_MODEL = 'no_candidate_model'
 const REFUSED_UNSUPPORTED_OPERATION = 'unsupported_operation'
 const REFUSED_POLICY_DENIED = 'policy_denied'
+const REFUSED_PROVIDER_BALANCE_EXHAUSTED = 'provider_balance_exhausted'
 
 export const HOST_PROMPT_SECTIONS_ALL: HostPromptSections = { capabilities: true, cmd_manual: true, runtime_protocol: true }
 export const HOST_PROMPT_SECTIONS_NONE: HostPromptSections = { capabilities: false, cmd_manual: false, runtime_protocol: false }
@@ -1038,6 +1039,9 @@ export function classifyError(err: LLMComputeError): RunErrorRecord {
       if (f === 'context_limit') return rec(false, 'context_capacity')
       const code = refusedCode(f) as string
       if (code === REFUSED_CREDENTIALS) return rec(true, REFUSED_CREDENTIALS, 'fix the credential referenced by the current identity, then resume')
+      if (code === REFUSED_PROVIDER_BALANCE_EXHAUSTED) {
+        return rec(true, REFUSED_PROVIDER_BALANCE_EXHAUSTED, "the AI provider's account has no balance left; the Zone owner was notified with a link to top it up; resume after that, do not retry before")
+      }
       const condition = code === REFUSED_QUOTA_EXHAUSTED
         ? 'an AI usage limit of this user is used up; wait for its window to reset or ask an administrator; do not retry right away'
         : code === REFUSED_CREDIT_INSUFFICIENT

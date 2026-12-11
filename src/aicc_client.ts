@@ -179,7 +179,11 @@ export type AiccErrorCode = 'invalid_request' | 'invalid_method' | 'schema_valid
   /** The AICC user of a delegated run cannot be determined. */
   'attribution_unavailable' |
   /** The request does not fit the model's context window (Provider refusal or no window holds it): shrink the input; retrying it as is cannot succeed. */
-  'context_length_exceeded'
+  'context_length_exceeded' |
+  /** The Provider's own account has no balance left (`details.provider_instance_name` names it): every call through it
+   * fails until it is topped up; AICC sent the Zone owner a notification with its balance page. Not the caller's AI
+   * Credit (`credit_insufficient`); never retriable. */
+  'provider_balance_exhausted'
 export interface AiccError { code: AiccErrorCode; message: string; provider_code?: string; retriable?: boolean; details?: JsonValue }
 /** User policy refusals (doc/aicc/aicc_user_policy.md §6). */
 export const AICC_POLICY_REFUSAL_CODES: readonly AiccErrorCode[] = ['quota_exhausted', 'credit_insufficient', 'quota_unavailable', 'resource_not_permitted', 'attribution_unavailable']

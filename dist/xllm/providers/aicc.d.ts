@@ -14,6 +14,9 @@ export declare const REFUSED_UNSUPPORTED_OPERATION = "unsupported_operation";
 export declare const REFUSED_POLICY_DENIED = "policy_denied";
 /** The service refused the caller's credentials: sign in again, then resume. */
 export declare const REFUSED_CREDENTIALS = "credentials";
+/** The AI Provider's own account has no balance left: every call through it fails until it is topped up; AICC told
+ * the Zone owner with a link to the balance page. */
+export declare const REFUSED_PROVIDER_BALANCE_EXHAUSTED = "provider_balance_exhausted";
 /** `force_json` without a schema: any JSON object (a bare `{"type":"object"}` gets `{}` from Gemini). */
 export declare function anyJsonObjectSchema(): JsonValue;
 /** Failure class of an AICC error, `undefined` when the error does not say. */

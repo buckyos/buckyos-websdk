@@ -444,6 +444,9 @@ export const XLLM_CASES: XllmCase[] = [
         ['no candidate', () => { throw rpcError('none', 'no_candidate_model', { code: 'no_candidate_model', message: 'none', retriable: true }) }, 'failed', 'no_candidate_model'],
         ['unsupported', () => { throw rpcError('seed', 'unsupported_operation', { code: 'unsupported_operation', message: 'seed' }) }, 'failed', 'unsupported_operation'],
         ['denied', () => { throw rpcError('denied', 'policy_denied', { code: 'policy_denied', message: 'denied' }) }, 'failed', 'policy_denied'],
+        // The Provider's account has no balance: paused until topped up, even when marked retriable.
+        ['provider balance', () => { throw rpcError('no balance', 'provider_balance_exhausted', { code: 'provider_balance_exhausted', message: 'provider sn: Insufficient credit balance.', retriable: true }) }, 'paused', 'provider_balance_exhausted'],
+        ['status failed, provider balance', () => ({ task_id: 't', status: 'failed', error: { code: 'provider_balance_exhausted', message: 'no balance' } }), 'paused', 'provider_balance_exhausted'],
         ['retriable', () => { throw rpcError('busy', 'provider_error', { code: 'provider_error', message: 'busy', retriable: true }) }, 'paused', 'provider_transient'],
         ['http 504', () => { throw rpcError('RPC call error: 504', 'http_error', { status: 504 }) }, 'paused', 'provider_transient'],
         ['http 500', () => { throw rpcError('RPC call error: 500', 'http_error', { status: 500 }) }, 'failed', 'provider_error'],

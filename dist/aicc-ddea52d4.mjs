@@ -408,6 +408,7 @@ const REFUSED_NO_CANDIDATE_MODEL = "no_candidate_model";
 const REFUSED_UNSUPPORTED_OPERATION = "unsupported_operation";
 const REFUSED_POLICY_DENIED = "policy_denied";
 const REFUSED_CREDENTIALS = "credentials";
+const REFUSED_PROVIDER_BALANCE_EXHAUSTED = "provider_balance_exhausted";
 const REFUSAL_CODES = [
   REFUSED_QUOTA_EXHAUSTED,
   REFUSED_CREDIT_INSUFFICIENT,
@@ -415,7 +416,8 @@ const REFUSAL_CODES = [
   REFUSED_ATTRIBUTION_UNAVAILABLE,
   REFUSED_NO_CANDIDATE_MODEL,
   REFUSED_UNSUPPORTED_OPERATION,
-  REFUSED_POLICY_DENIED
+  REFUSED_POLICY_DENIED,
+  REFUSED_PROVIDER_BALANCE_EXHAUSTED
 ];
 function anyJsonObjectSchema() {
   return { type: "object", additionalProperties: true };
@@ -627,4 +629,4 @@ export {
   mergeUsage as y,
   rustTextContent as z
 };
-//# sourceMappingURL=aicc-fe39e330.mjs.map
+//# sourceMappingURL=aicc-ddea52d4.mjs.map
