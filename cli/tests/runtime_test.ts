@@ -204,3 +204,24 @@ Deno.test('system app policy grants writes only to the local PIKG inbox', () => 
   assertEquals(system.writePaths.includes(root), false)
   assertEquals(developer.writePaths.includes(inbox), false)
 })
+
+Deno.test('ext-tools ensure may read the tools directory it is pointed at, and the environment naming it and this node', () => {
+  const host = getHost()
+  const options = {
+    cwd: host.cwd(),
+    packageRoot: host.cwd(),
+    homeDir: host.homeDir(),
+    environment: { BUCKYOS_EXTTOOL_DIR: '/opt/buckyos/tools' },
+    path: host.path,
+    distribution: 'developer' as const,
+  }
+  const container = buildDistributionPolicy({ ...options, argv: ['ext-tools', 'ensure', 'ext-core', 'chromium'] })
+  assertEquals(container.readPaths.includes(host.path.resolve('/opt/buckyos/tools')), true)
+  const given = buildDistributionPolicy({ ...options, argv: ['ext-tools', 'ensure', 'ext-core', 'chromium', '--root', '/srv/tools', '--json'] })
+  assertEquals(given.readPaths.includes(host.path.resolve('/srv/tools')), true)
+  const other = buildDistributionPolicy({ ...options, argv: ['ext-tools', 'status'] })
+  assertEquals(other.readPaths.includes(host.path.resolve('/opt/buckyos/tools')), false)
+  const provision = buildDistributionPolicy({ ...options, argv: ['ext-tools', 'download', 'ext-core', 'chromium', '--root', '/srv/tools'] })
+  assertEquals(provision.readPaths.includes(host.path.resolve('/srv/tools')), false)
+  for (const name of ['BUCKYOS_EXTTOOL_DIR', 'BUCKYOS_THIS_DEVICE']) assertEquals(container.environment.includes(name), true)
+})

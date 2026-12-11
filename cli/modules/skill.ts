@@ -118,15 +118,25 @@ export function createSkillModule(dependencies: SkillModuleDependencies = {}): C
       command({
         verb: 'status',
         summary:
-          'Whether each work skill works on a runtime of the Agent: baseline and platform, the commands it relies on, and the extension package that would bring what is missing',
-        options: [AGENT_OPTION, RUNTIME_OPTION],
+          'The work skills of an Agent as the owner sees them: scope, whether each is off, the platforms it declares, and the extension package each of its commands comes from',
+        description:
+          'Nothing is checked on any machine: whether a command is there is found out when it runs, and an online item of an extension package (such as the browser of ext-core) is downloaded the first time it is used. ' +
+          'Platforms are shown only when the manual declares them. Each command of a manual is shown with the extension package it comes from ("not installed": the Zone does not have that package) or as one no extension package provides; the commands of the standard layer are not listed. ' +
+          '--json gives the whole skills.status answer.',
+        options: [AGENT_OPTION, { name: 'json', description: 'The whole skills.status answer instead of one row per skill', type: 'boolean' }],
         level: 'read',
-        properties: { runtime_id: { type: 'string', minLength: 1 } },
-        examples: ['buckyos skill status --agent jarvis.example.zone --runtime host'],
-        handler: async (ctx, input) =>
-          await callService<Record<string, unknown>>(ctx, agentIdFrom(input), 'skills.status', {
-            runtime_id: input.runtime_id ?? null,
-          }),
+        properties: { json: { type: 'boolean' } },
+        examples: [
+          'buckyos --output table skill status --agent jarvis.example.zone',
+          'buckyos skill status --agent jarvis.example.zone --json',
+        ],
+        handler: async (ctx, input) => {
+          const agentId = agentIdFrom(input)
+          const answer = expectObject(await callService<unknown>(ctx, agentId, 'skills.status', {}), 'skills.status')
+          if (input.json === true) return answer
+          const skills = Array.isArray(answer.skills) ? answer.skills.filter((item) => item && typeof item === 'object') as Record<string, unknown>[] : []
+          return { agent_id: agentId, skills: skillStatusRows(skills) }
+        },
       }),
       command({
         verb: 'install',
@@ -138,7 +148,6 @@ export function createSkillModule(dependencies: SkillModuleDependencies = {}): C
           AGENT_OPTION,
           { name: 'from', description: 'Force source type', type: 'string', enum: SOURCE_KINDS },
           { name: 'draft', description: 'Install this draft of the AgentRoot (skills_drafts/<slug>) instead of a source', type: 'string' },
-          { ...RUNTIME_OPTION, description: 'Runtime the commands the manuals name are checked against in the plan (default: the private runtime)' },
           { name: 'replace', description: 'Replace skills of the same names from another package (another AppId)', type: 'boolean' },
         ],
         level: 'write',
@@ -146,7 +155,6 @@ export function createSkillModule(dependencies: SkillModuleDependencies = {}): C
           source: { type: 'string', minLength: 1 },
           from: { type: 'string', enum: SOURCE_KINDS },
           draft: { type: 'string', minLength: 1 },
-          runtime_id: { type: 'string', minLength: 1 },
           replace: { type: 'boolean' },
         },
         examples: [
@@ -505,15 +513,13 @@ async function installCommand(
 ): Promise<Record<string, unknown>> {
   const agentId = agentIdFrom(input)
   const source = await skillSource(ctx, input, dependencies)
-  const runtimeId = inputString(input, 'runtime_id')
-  const runtime = runtimeId ? { runtime_id: runtimeId } : {}
   const draft = inputString(input, 'draft')
   const shown = source.summary.url ?? source.summary.path ?? inputString(input, 'source')
   const ownerCommand = draft
     ? `buckyos skill install --draft ${draft} --agent ${agentId}`
     : `buckyos skill install ${shown} --agent ${agentId}`
   const plan = expectObject(
-    await callPackageMethod<unknown>(ctx, agentId, 'skills.install_plan', { ...source.params, ...runtime }, ownerCommand),
+    await callPackageMethod<unknown>(ctx, agentId, 'skills.install_plan', source.params, ownerCommand),
     'skills.install_plan',
   )
   const planDigest = plan.plan_digest
@@ -593,22 +599,18 @@ function planText(plan: Record<string, unknown>): string {
   for (const removed of Array.isArray(plan.removes) ? plan.removes : []) {
     lines.push(`  removes ${removed}: the new version no longer has it`)
   }
-  if (plan.checked_runtime_id) lines.push(`Commands checked on runtime: ${plan.checked_runtime_id}`)
-  for (const item of Array.isArray(plan.command_status) ? plan.command_status : []) {
+  const lacking = (Array.isArray(plan.command_sources) ? plan.command_sources : []).flatMap((item) => {
     const entry = item as Record<string, unknown>
-    const status = entry.status && typeof entry.status === 'object' ? entry.status as Record<string, unknown> : {}
-    if (status.state !== 'partial') continue
-    const states = status.commands && typeof status.commands === 'object' ? status.commands as Record<string, { present?: boolean }> : {}
-    const missing = Object.keys(states).filter((name) => states[name]?.present === false)
-    const packages = (Array.isArray(status.recommended_packages) ? status.recommended_packages : [])
-      .map((pkg) => String((pkg as Record<string, unknown>).id))
-    const none = Array.isArray(status.no_package) ? status.no_package.map(String) : []
-    lines.push(
-      `  ${entry.name}: missing ${missing.join(', ')}` +
-        (packages.length ? `; extension packages that bring them: ${packages.join(', ')} (buckyos ext-tools enable)` : '') +
-        (none.length ? `; no package provides ${none.join(', ')}` : ''),
-    )
-  }
+    const commands = (Array.isArray(entry.commands) ? entry.commands : []) as Record<string, unknown>[]
+    const short = commands.filter((command) => !(typeof command.package === 'string' && command.package && command.installed === true))
+    if (!short.length) return []
+    const packages = [...new Set(short.map((command) => command.package).filter((pkg) => typeof pkg === 'string' && pkg))]
+    return [
+      `  ${entry.name}: ${short.map(commandSourceText).join(', ')}` +
+      (packages.length ? `; extension packages that bring them: ${packages.join(', ')} (buckyos ext-tools enable)` : ''),
+    ]
+  })
+  if (lacking.length) lines.push('Commands no installed extension package brings:', ...lacking)
   const risk = plan.risk && typeof plan.risk === 'object' ? plan.risk as Record<string, unknown> : {}
   lines.push(`Risk: ${riskLevel(plan)}`)
   for (const item of Array.isArray(risk.findings) ? risk.findings : []) {
@@ -840,6 +842,38 @@ async function listDrafts(ctx: CommandContext, agentId: string): Promise<Record<
   const drafts = await callService<unknown>(ctx, agentId, 'skills.drafts', {})
   if (!Array.isArray(drafts)) invalidResponse('skills.drafts')
   return (drafts as unknown[]).map((draft) => expectObject(draft, 'skills.drafts'))
+}
+
+/** One command of a manual as `skills.status` and `skills.install_plan` give it (`{command, package?, installed}`). */
+export function commandSourceText(item: unknown): string {
+  const entry = item && typeof item === 'object' ? item as Record<string, unknown> : {}
+  const command = String(entry.command ?? '')
+  const pkg = typeof entry.package === 'string' && entry.package ? entry.package : undefined
+  if (!pkg) return `${command} (no extension package provides it)`
+  return entry.installed === true ? `${command} (${pkg})` : `${command} (${pkg}, not installed)`
+}
+
+/** `skill status` as rows: platforms and the reason a skill is off only when some skill has them. */
+export function skillStatusRows(skills: Record<string, unknown>[]): Record<string, string>[] {
+  const rows = skills.map((skill) => {
+    const platforms = Array.isArray(skill.platforms) ? skill.platforms.map(String).filter(Boolean) : []
+    const off = typeof skill.off === 'string' && skill.off ? skill.off : skill.enabled === false ? 'disabled by owner' : ''
+    return {
+      name: String(skill.name ?? ''),
+      scope: typeof skill.scope === 'string' && skill.scope ? skill.scope : 'work',
+      platforms: platforms.join(', '),
+      off,
+      commands: (Array.isArray(skill.commands) ? skill.commands : []).map(commandSourceText).join(', '),
+    }
+  })
+  const shown = (column: 'platforms' | 'off') => rows.some((row) => row[column] !== '')
+  return rows.map(({ platforms, off, ...row }) => ({
+    name: row.name,
+    scope: row.scope,
+    ...(shown('platforms') ? { platforms } : {}),
+    ...(shown('off') ? { off } : {}),
+    commands: row.commands,
+  }))
 }
 
 export function agentIdFrom(input: Record<string, unknown>): string {

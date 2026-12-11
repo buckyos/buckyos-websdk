@@ -29,7 +29,7 @@ export function checkSiteConfig(file: LlmContextFile, origin: string) {
     const kind = r.kind ?? 'native'
     if (kind !== SITE_KIND) throw XllmError.capability(`${origin}: runtime.kind \`${kind}\` cannot run in a site runtime (only \`site\`)`)
     if (r.id !== undefined || r.workdir !== undefined || Object.keys(r.env).length > 0 || r.remote_ssh || r.remote_node) {
-      throw XllmError.capability(`${origin}: a site runtime takes only runtime.kind, runtime.task_wait_ms and runtime.baseline`)
+      throw XllmError.capability(`${origin}: a site runtime takes only runtime.kind and runtime.task_wait_ms`)
     }
   }
   const p = file.provider

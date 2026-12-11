@@ -41,7 +41,7 @@ import { createShareModule } from '../modules/share.ts'
 import { createBucketModule } from '../modules/bucket.ts'
 import { createObjModule } from '../modules/obj.ts'
 import { createExecutorModule } from '../modules/executor.ts'
-import { createExtToolsModule } from '../modules/ext_tools.ts'
+import { createExtToolsModule, type ExtToolsModuleDependencies } from '../modules/ext_tools.ts'
 import { createRuntimeModule } from '../modules/runtime.ts'
 import { createAiwsModule } from '../modules/aiws.ts'
 import {
@@ -80,6 +80,7 @@ export interface ApplicationDependencies {
   log?: LogModuleDependencies
   diagnostic?: DiagnosticModuleDependencies
   provision?: ProvisionModuleDependencies
+  extTools?: ExtToolsModuleDependencies
 }
 
 export class BuckyOSToolApplication {
@@ -104,6 +105,7 @@ export class BuckyOSToolApplication {
       dependencies.log,
       dependencies.diagnostic,
       dependencies.provision,
+      dependencies.extTools,
     )
     this.#environment = dependencies.environment ?? readEnvironment()
     this.#cwd = dependencies.cwd ?? getHost().cwd()
@@ -368,6 +370,7 @@ export class BuckyOSToolApplication {
         )
       }
       if (command.module === 'obj' && command.verb === 'call') return (data as { exit_code: number }).exit_code
+      if (command.printsResult && !command.printsResult(input)) return EXIT_SUCCESS
       const envelope = successEnvelope(data, {
         command: `${command.module}.${command.verb}`,
         trace_id: traceId,
@@ -379,6 +382,11 @@ export class BuckyOSToolApplication {
       return EXIT_SUCCESS
     } catch (error) {
       const normalized = normalizeError(error)
+      if (command.printsResult && !command.printsResult(input)) {
+        await this.#stdio.stderr(`${command.module}: ${normalized.message}\n`)
+        if (config.verbose) await this.#stdio.stderr(`diagnostic: ${normalized.code}\n`)
+        return normalized.exitCode
+      }
       const envelope = errorEnvelope(normalized, {
         command: `${command.module}.${command.verb}`,
         trace_id: traceId,
@@ -479,6 +487,7 @@ export function createRegistry(
   logDependencies?: LogModuleDependencies,
   diagnosticDependencies?: DiagnosticModuleDependencies,
   provisionDependencies?: ProvisionModuleDependencies,
+  extToolsDependencies?: ExtToolsModuleDependencies,
 ): CommandRegistry {
   const registry = new CommandRegistry()
   for (const module of createCoreModules(registry)) registry.register(module)
@@ -498,7 +507,7 @@ export function createRegistry(
   registry.register(createBucketModule())
   registry.register(createObjModule())
   registry.register(createExecutorModule())
-  registry.register(createExtToolsModule())
+  registry.register(createExtToolsModule(extToolsDependencies))
   registry.register(createRuntimeModule())
   registry.register(createAiwsModule())
   return registry

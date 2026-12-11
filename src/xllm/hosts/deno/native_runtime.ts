@@ -114,8 +114,8 @@ function validateEnv(env: Record<string, string>) {
   }
 }
 
-/** `RuntimeInfo::with_declared`. */
-function infoOf(probe: Probe, id: string, target: JsonValue, baseline: string | undefined): RuntimeInfo {
+/** `RuntimeInfo::with_derived`. */
+function infoOf(probe: Probe, id: string, target: JsonValue): RuntimeInfo {
   const os = probe.os.toLowerCase()
   const shellName = probe.shell.split(/[/\\]/).pop() ?? ''
   return {
@@ -123,7 +123,6 @@ function infoOf(probe: Probe, id: string, target: JsonValue, baseline: string | 
     current_time: probe.current_time, timezone: probe.timezone, target,
     platform: os === 'darwin' || os === 'macos' ? 'macos' : os,
     shell_kind: shellName.replace(/\.exe$/, '').replace(/\.EXE$/, '').toLowerCase(),
-    baseline: baseline ?? '',
   }
 }
 
@@ -257,7 +256,7 @@ export class NativeToolManager implements RunToolManager {
 // ------------------------------------------------------------- runtime
 
 export interface NativeRuntimeOptions {
-  /** The configuration's `runtime` block (kind `native`): `workdir`, `env`, `id`, `baseline`, `task_wait_ms`. */
+  /** The configuration's `runtime` block (kind `native`): `workdir`, `env`, `id`, `task_wait_ms`. */
   config?: RuntimeConfig
   /** Where the runtime works when `config.workdir` is unset (default: the current directory). */
   workdir?: string
@@ -306,7 +305,7 @@ export async function createNativeRuntime(options: NativeRuntimeOptions = {}): P
   const probe = await localProbe(cwd, configured.env)
   const target = nativeTarget(await nativeHostId(), probe.uid)
   const id = deriveRuntimeId(configured.id, NATIVE_KIND, target)
-  const info = infoOf(probe, id, target, configured.baseline)
+  const info = infoOf(probe, id, target)
   const config: RuntimeConfig = { ...configured, kind: NATIVE_KIND, id, workdir: info.cwd }
   const descriptor = nativeDescriptor(id, target, probe)
   const dfsRoot = joinPath(deno().env.get('BUCKYOS_ROOT') || '/opt/buckyos', 'data')

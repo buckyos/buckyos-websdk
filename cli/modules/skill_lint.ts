@@ -46,7 +46,6 @@ export interface LintedSkill {
   scope: SkillScope
   description: string
   requires: string
-  baseline: 'standard' | 'extended'
   platforms: string[]
   commands: string[]
   size: number
@@ -181,19 +180,17 @@ export function splitFrontMatter(text: string): { fields: Map<string, string>; b
   return { fields: new Map(), body: text.trim() }
 }
 
-function skillRequirements(fields: Map<string, string>): { baseline: 'standard' | 'extended'; platforms: string[] } {
-  const raw = (fields.get('baseline') ?? '').trim()
-  if (raw !== '' && raw !== 'standard' && raw !== 'extended') {
-    throw new Error(`baseline \`${raw}\` is not standard | extended`)
-  }
+/** The `platforms` of a manual's front matter (Rust: `skill_platforms`); an error names the value that is not a platform.
+ * A `baseline` of earlier or third-party manuals is read and ignored. */
+function skillPlatforms(fields: Map<string, string>): string[] {
   const platforms: string[] = []
   for (const part of (fields.get('platforms') ?? '').split(',')) {
     const p = part.trim()
-    if (!p) continue
-    if (!SKILL_PLATFORMS.includes(p)) throw new Error(`platform \`${p}\` is not one of ${SKILL_PLATFORMS.join(', ')}`)
-    if (!platforms.includes(p)) platforms.push(p)
+    if (p && !platforms.includes(p)) platforms.push(p)
   }
-  return { baseline: raw === 'extended' ? 'extended' : 'standard', platforms }
+  const unknown = platforms.find((p) => !SKILL_PLATFORMS.includes(p))
+  if (unknown !== undefined) throw new Error(`platform \`${unknown}\` is not one of ${SKILL_PLATFORMS.join(', ')}`)
+  return platforms
 }
 
 function skillScope(fields: Map<string, string>): SkillScope {
@@ -279,10 +276,10 @@ function packageSkills(packageName: string, files: Map<string, SkillPackageFile>
     const text = textOf(file.bytes)
     if (text === undefined) throw new Error(`${manual} is not UTF-8 text`)
     const { fields, body } = splitFrontMatter(text)
-    let requirements: ReturnType<typeof skillRequirements>
+    let platforms: string[]
     let scope: SkillScope
     try {
-      requirements = skillRequirements(fields)
+      platforms = skillPlatforms(fields)
       scope = skillScope(fields)
       if (kind !== 'work') {
         for (const key of ['scope', 'commands']) {
@@ -304,8 +301,7 @@ function packageSkills(packageName: string, files: Map<string, SkillPackageFile>
       scope: kind === 'work' ? scope : 'work',
       description: fields.get('description') ?? '',
       requires: fields.get('requires') ?? '',
-      baseline: requirements.baseline,
-      platforms: requirements.platforms,
+      platforms,
       commands: skillCommandsOf(fields),
       size: byteLength(body),
       references: own.filter((p) => p.startsWith(refPrefix)).map((p) => p.slice(refPrefix.length)),

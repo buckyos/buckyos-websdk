@@ -89,7 +89,7 @@ export function createSiteRuntime(options: SiteRuntimeOptions): SiteRuntime {
       return {
         id: descriptor.runtime_id, kind: SITE_RUNTIME_KIND, os: 'browser', arch: '', hostname: options.hostname, shell: '',
         cwd: '/', tools: [], current_time: new Date().toISOString(), timezone, target: descriptor.target,
-        platform: 'browser', shell_kind: '', baseline: '',
+        platform: 'browser', shell_kind: '',
       }
     },
     async open(ctx: RuntimeOpenCtx, cfg: ToolsConfig): Promise<OpenedTools> {

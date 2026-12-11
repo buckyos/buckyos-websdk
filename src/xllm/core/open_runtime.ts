@@ -10,7 +10,6 @@ export async function openRuntime(runtime: AgentRuntime, configured: RuntimeConf
   loopModel: LoopModel, sources: Record<string, string>, toolsCfg: ToolsConfig, tasks?: RunningTaskResolver) {
   const runtimeConfig = runtime.config()
   if (configured.task_wait_ms !== undefined) runtimeConfig.task_wait_ms = configured.task_wait_ms
-  if (configured.baseline !== undefined) runtimeConfig.baseline = configured.baseline
   const opened = await runtime.open({ workdir, run_id: 'pending', loop_model: loopModel, sources, env: {}, tasks,
     task_wait_ms: taskWaitMs(runtimeConfig) }, toolsCfg)
   const tools = { ...opened.tools, shell: shellSettings(toolsCfg.shell, taskWaitMs(runtimeConfig)) }

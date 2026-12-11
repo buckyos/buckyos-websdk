@@ -33,12 +33,11 @@ function time(value: unknown): string {
   return typeof value === 'number' && value > 0 ? new Date(value).toISOString() : ''
 }
 
-function allows(roots: unknown, mode: string, computer: unknown, baseline: unknown): string {
+function allows(roots: unknown, mode: string, computer: unknown): string {
   return [
     strings(roots).join(',') || '-',
     mode,
     ...(computer && computer !== 'none' ? [`computer=${computer}`] : []),
-    ...(baseline ? [`baseline=${baseline}`] : []),
   ].join(' ')
 }
 
@@ -51,7 +50,7 @@ export function catalogRows(runtimes: Json[]): Row[] {
     state: runtime.closed === true ? 'closed' : 'open',
     online: runtime.online === true ? 'yes' : runtime.online === false ? 'no' : '',
     expires: time(runtime.expires_at_ms),
-    allows: allows(runtime.workdir_roots, runtime.read_only === true ? 'ro' : 'rw', runtime.computer, runtime.baseline),
+    allows: allows(runtime.workdir_roots, runtime.read_only === true ? 'ro' : 'rw', runtime.computer),
     agents: objects(runtime.assigned_to)
       .map((agent) => `${agent.enabled === true ? '*' : ''}${agent.agent_id}${agent.default === true ? ' (default)' : ''}`)
       .join(', '),
@@ -82,7 +81,7 @@ export function agentRuntimeRows(records: Json[], settings: Json): Row[] {
       state: retired ? 'retired' : record.enabled === false ? 'off' : String(record.availability ?? 'on'),
       default: !retired && (record.default === true || record.runtime_id === settings.default_runtime_id) ? '*' : '',
       os: String(caps.os ?? ''),
-      allows: allows(grant.roots, strings(grant.ops).join(',') || '-', grant.computer, caps.baseline),
+      allows: allows(grant.roots, strings(grant.ops).join(',') || '-', grant.computer),
       expires: time(grant.expires_at_ms),
       sessions: String(usage.sessions_total ?? 0),
       workspaces: String(usage.workspaces ?? 0),
@@ -100,7 +99,7 @@ export function directoryRows(runtimes: Json[], directory: Json): Row[] {
     state: runtime.withdrawn === true ? 'withdrawn' : runtime.enabled === true ? (runtime.closed === true ? 'closed' : 'on') : 'off',
     default: runtime.runtime_id === directory.default_runtime_id ? '*' : '',
     os: String(runtime.os ?? ''),
-    allows: allows(runtime.workdir_roots, runtime.read_only === true ? 'ro' : 'rw', runtime.computer, runtime.baseline),
+    allows: allows(runtime.workdir_roots, runtime.read_only === true ? 'ro' : 'rw', runtime.computer),
     expires: time(runtime.expires_at_ms),
   }))
 }
@@ -235,7 +234,7 @@ export function createRuntimeModule(): CommandModule {
         verb: 'list',
         summary: 'List the runtimes of your directory and the Agents each is assigned to',
         description:
-          'Node runtimes (host, node-*) and devices (exec-<executor_id>). What a runtime allows (directories, ro|rw, computer use, baseline, expiry) is its own configuration. In the agents column `*` marks an Agent that has the runtime switched on and (default) the Agent whose default it is. A device is used by one Agent at a time.',
+          'Node runtimes (host, node-*) and devices (exec-<executor_id>). What a runtime allows (directories, ro|rw, computer use, expiry) is its own configuration. In the agents column `*` marks an Agent that has the runtime switched on and (default) the Agent whose default it is. A device is used by one Agent at a time.',
         level: 'read',
         properties: {},
         examples: ['buckyos runtime list', 'buckyos --output table runtime list'],

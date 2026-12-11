@@ -372,6 +372,7 @@ export interface RuntimeDescriptor {
   capabilities: Capabilities
 }
 
+/** Written by earlier releases into a configuration's `runtime.baseline`; still accepted there, never used. */
 export type RuntimeBaseline = 'standard' | 'extended'
 
 /** `.llm_context` `runtime` block (`deny_unknown_fields`). */
@@ -382,7 +383,6 @@ export interface RuntimeConfig {
   env: Record<string, string>
   remote_ssh?: { host?: string | null; user?: string; port?: number; identity_file?: string }
   remote_node?: { node_did?: string; executor_id?: string; profile_id?: string }
-  baseline?: RuntimeBaseline
   task_wait_ms?: number
 }
 
@@ -400,7 +400,6 @@ export interface RuntimeInfo {
   target: JsonValue
   platform: string
   shell_kind: string
-  baseline: string
 }
 
 // --------------------------------------------------------- config (L4 xllm)

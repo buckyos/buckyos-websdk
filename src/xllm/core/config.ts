@@ -315,9 +315,9 @@ function parseRuntime(ctx: Ctx, v: JsonValue, baseDir: string): RuntimeConfig {
       r.env[k] = val
     }
   }
+  // `baseline`: written by earlier releases; still checked as it was (Rust: `RuntimeConfig.baseline`), never used.
   if (m.baseline !== undefined && m.baseline !== null) {
     if (m.baseline !== 'standard' && m.baseline !== 'extended') throw ctx.err('runtime', 'baseline: expected `standard` or `extended`')
-    r.baseline = m.baseline
   }
   if (m.task_wait_ms !== undefined && m.task_wait_ms !== null) {
     const t = m.task_wait_ms
@@ -505,7 +505,7 @@ function mergeRuntime(base: RuntimeConfig, over: RuntimeConfig): RuntimeConfig {
   let out: RuntimeConfig = { ...base, env: { ...base.env } }
   const baseKind = base.kind ?? 'native'
   if (over.kind !== undefined && over.kind !== baseKind) out = { env: {} }
-  for (const k of ['kind', 'id', 'workdir', 'baseline', 'task_wait_ms'] as const) {
+  for (const k of ['kind', 'id', 'workdir', 'task_wait_ms'] as const) {
     if (over[k] !== undefined) (out as unknown as Record<string, unknown>)[k] = over[k]
   }
   Object.assign(out.env, over.env)

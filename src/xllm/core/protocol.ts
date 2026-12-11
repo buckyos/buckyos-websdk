@@ -178,7 +178,7 @@ export function buildCmdManualSystemText(tools: EffectiveTools): string | undefi
 const CONTEXT_LABELS: [string, string][] = [
   ['current_time', 'Current time'], ['timezone', 'Timezone'], ['os', 'Operating system'], ['cwd', 'Working directory'],
   ['id', 'Runtime'], ['kind', 'Execution mechanism'], ['arch', 'Architecture'], ['hostname', 'Hostname'], ['shell', 'Shell'],
-  ['baseline', 'Environment baseline'], ['tools', 'Available tools'],
+  ['tools', 'Available tools'],
 ]
 
 /** System text of the `contexts` section (20): RuntimeInfo facts the templates did not reference. */
@@ -188,7 +188,6 @@ export function buildContextsSystemText(runtime: Record<string, string>, referen
     if (`runtime.${key}` in referenced) continue
     const v = runtime[key]
     if (v === undefined) continue
-    if (key === 'baseline' && v === '') continue
     lines.push(`${label}: ${v}`)
   }
   return lines.length ? lines.join('\n') : undefined

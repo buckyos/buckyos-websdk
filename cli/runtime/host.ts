@@ -205,6 +205,9 @@ export const TOOL_ENVIRONMENT_NAMES = [
   'BUCKYOS_APPCLIENT_SESSION_TOKEN',
   'BUCKYOS_ROOT',
   'SOURCE_DATE_EPOCH',
+  // `ext-tools ensure`: the tools directory of an app container, and the device document naming this node.
+  'BUCKYOS_EXTTOOL_DIR',
+  'BUCKYOS_THIS_DEVICE',
 ] as const
 
 interface PolicyOptions {
@@ -244,6 +247,11 @@ export function buildDistributionPolicy(options: PolicyOptions): DistributionPol
     ['fetch', 'install'].includes(parsed.verb ?? '')
   ) {
     writePaths.add(path.join(buckyosRoot, 'cache', 'control_panel', 'pikg_staging', 'incoming'))
+  }
+  // `ext-tools ensure` reads the record of an online item in the tools directory: `--root`, else the one of the app
+  // container it runs in; the system root (and its tools/) is readable already.
+  if (parsed.module === 'ext-tools' && parsed.verb === 'ensure' && environment.BUCKYOS_EXTTOOL_DIR) {
+    readPaths.add(resolveInputPath(environment.BUCKYOS_EXTTOOL_DIR, cwd, path))
   }
   for (const candidate of parsed.read) readPaths.add(resolveInputPath(candidate, cwd, path))
   for (const candidate of parsed.readParents) {
@@ -384,6 +392,8 @@ function collectArgumentPaths(argv: string[]): {
       } else if (name === 'path') write.push(value)
       else if (name === 'app-doc' && module === 'app' && verb === 'publish') read.push(value)
       else if (name === 'file' && module === 'system-config' && verb === 'set-file') {
+        read.push(value)
+      } else if (name === 'root' && module === 'ext-tools' && verb === 'ensure') {
         read.push(value)
       } else if (name === 'root' && module === 'provision') {
         // status/check read the target root; activate also writes it.

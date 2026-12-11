@@ -25,6 +25,12 @@ export interface CommandDefinition {
   networkAccess?: boolean
   examples?: string[]
   supportsRawOutput?: boolean
+  /**
+   * For a command another program runs in its own stead (a launcher waiting for what it needs): the result envelope
+   * goes to stdout only when this says so for the input (its `--json`). Otherwise success prints nothing and an error
+   * is one line on stderr; the exit code is the same either way.
+   */
+  printsResult?: (input: Record<string, unknown>) => boolean
   handler(ctx: CommandContext, input: Record<string, unknown>): Promise<unknown>
 }
 

@@ -7,7 +7,7 @@ import { createMockCommandContext } from '../core/context.ts'
 import { CommandRegistry } from '../core/registry.ts'
 import type { RpcCallOptions, ServiceClientRegistry } from '../core/runtime.ts'
 import { validateAppDocShape } from '../modules/pikg_protocol.ts'
-import { createSkillModule, type SkillModuleDependencies, trustedByText } from '../modules/skill.ts'
+import { createSkillModule, type SkillModuleDependencies, skillStatusRows, trustedByText } from '../modules/skill.ts'
 import { getHost, HostError, installHost, resetHostForTest } from '../runtime/host.ts'
 import { commandsInManual, lintSkillPackage, skillContentDigest, type SkillPackageFile } from '../modules/skill_lint.ts'
 import { assert, assertEquals, assertRejects, testConfig } from './test_helpers.ts'
@@ -161,10 +161,9 @@ function planOf(params: Record<string, unknown>, extra: Record<string, unknown> 
     version: pkg.version,
     digest: 'sha256:00',
     plan_digest: 'sha256:plan',
-    skills: [{ kind: 'work', name: 'hello', description: 'say hello', origin: 'installed', baseline: 'standard', size: 12, enabled: true }],
+    skills: [{ kind: 'work', name: 'hello', description: 'say hello', origin: 'installed', size: 12, enabled: true }],
     risk: { level: 'low', findings: [] },
-    command_status: [],
-    checked_runtime_id: params.runtime_id ?? 'private',
+    command_sources: [{ name: 'hello', commands: [] }],
     ...extra,
   }
 }
@@ -203,19 +202,18 @@ Deno.test('skill install checks a PIKG, stages it and hands the Agent a referenc
     const calls: RecordedCall[] = []
     const staged: string[] = []
     const clients = installClients(calls)
-    const result = await run('install', { source: path, agent_id: AGENT, runtime_id: 'host' }, clients, { confirmed: true, dependencies: { stage: stagedBy(staged) } })
+    const result = await run('install', { source: path, agent_id: AGENT }, clients, { confirmed: true, dependencies: { stage: stagedBy(staged) } })
     assertEquals(staged, [path])
     assertEquals(calls.map((call) => call.method), ['skills.install_plan', 'skills.install'])
     assertEquals(calls[0].service, AGENT)
-    assertEquals(calls[0].params.runtime_id, 'host')
-    assertEquals(Object.keys(calls[0].params).sort(), ['pikg', 'runtime_id', 'source'], 'planning takes no digest and no replace')
+    assertEquals(Object.keys(calls[0].params).sort(), ['pikg', 'source'], 'planning takes no digest, no replace and no runtime')
     const reference = { content_obj_id: STAGED, pikg_digest: String(info.pikg_digest).replace(/^sha256:/, '') }
     assertEquals(calls[0].params.pikg, reference, 'the Agent reads the package itself: no files are sent')
     assertEquals(calls[0].params.source, { kind: 'cli' })
     const params = calls[1].params
     assertEquals(params.replace, false)
     assertEquals(params.plan_digest, 'sha256:plan')
-    assertEquals(Object.keys(params).sort(), ['pikg', 'plan_digest', 'replace', 'source'], 'the runtime only chooses what the plan checks')
+    assertEquals(Object.keys(params).sort(), ['pikg', 'plan_digest', 'replace', 'source'])
     assertEquals(params.pikg, reference, 'what was planned is what is installed')
     assertEquals(result.pikg_digest, info.pikg_digest)
     assertEquals(result.content_obj_id, STAGED)
@@ -302,16 +300,17 @@ Deno.test('skill install confirms the plan: --yes takes every risk level, no ter
     await writeHello(dir)
     const high = {
       risk: { level: 'high', findings: [{ code: 'privilege', level: 'high', where: 'cmd_skills/hello/SKILL.md', note: 'asks for root (`sudo`)' }] },
-      command_status: [{
-        name: 'hello',
-        commands: ['ffmpeg', 'mytool'],
-        status: {
-          state: 'partial',
-          commands: { ffmpeg: { present: false }, mytool: { present: false } },
-          recommended_packages: [{ id: 'ext-media', version: '1.0.0', provides: ['ffmpeg'] }],
-          no_package: ['mytool'],
+      command_sources: [
+        {
+          name: 'hello',
+          commands: [
+            { command: 'ffmpeg', package: 'ext-media', installed: false },
+            { command: 'mytool', installed: false },
+            { command: 'jq', package: 'ext-core', installed: true },
+          ],
         },
-      }],
+        { name: 'other', commands: [{ command: 'ffprobe', package: 'ext-core', installed: true }] },
+      ],
     }
 
     // A directory: the package is named after it and has no PIKG digest.
@@ -350,11 +349,14 @@ Deno.test('skill install confirms the plan: --yes takes every risk level, no ter
     )
     assertEquals(calls.map((call) => call.method), ['skills.install_plan'])
     assert(stderr.join('').includes('[high] privilege cmd_skills/hello/SKILL.md'), stderr.join(''))
-    assert(stderr.join('').includes('Commands checked on runtime: private'))
     assert(
-      stderr.join('').includes('hello: missing ffmpeg, mytool; extension packages that bring them: ext-media (buckyos ext-tools enable); no package provides mytool'),
+      stderr.join('').includes(
+        'Commands no installed extension package brings:\n' +
+          '  hello: ffmpeg (ext-media, not installed), mytool (no extension package provides it); extension packages that bring them: ext-media (buckyos ext-tools enable)\nRisk:',
+      ),
       stderr.join(''),
     )
+    assert(!stderr.join('').includes('other:'), 'a skill whose commands the Zone has is not listed')
     await run('install', { source: dir, agent_id: AGENT }, installClients(calls, high), { answer: 'y' })
     assertEquals(calls.at(-1)?.method, 'skills.install')
 
@@ -557,7 +559,26 @@ Deno.test('skill list leaves out what is not enabled, selects by scope, and adds
   assertEquals(stats.usage_none, { frozen: 3, last_ms: 9 })
 })
 
-Deno.test('skill enable/disable, the UI set, and the commands of the skills on a runtime', async () => {
+const STATUS_ANSWER = {
+  skills: [
+    { name: 'share', scope: 'ui,work', enabled: true, off: null, requires: '', platforms: [], commands: [] },
+    {
+      name: 'browser',
+      scope: 'work',
+      enabled: false,
+      off: 'disabled by owner: noisy',
+      requires: '',
+      platforms: ['linux', 'macos'],
+      commands: [
+        { command: 'agent-browser', package: 'ext-core', installed: true },
+        { command: 'blender', package: 'ext-blender', installed: false },
+        { command: 'my-tool', installed: false },
+      ],
+    },
+  ],
+}
+
+Deno.test('skill enable/disable, the UI set, and where the commands of the skills come from', async () => {
   const calls: RecordedCall[] = []
   let ui = ['ui_core']
   const clients = clientsFor(calls, (method, params) => {
@@ -565,7 +586,7 @@ Deno.test('skill enable/disable, the UI set, and the commands of the skills on a
     if (method === 'skills.set_enabled') return { ...params, origin: 'package' }
     if (method === 'skills.ui_set') ui = params.names as string[]
     if (method === 'skills.ui_get' || method === 'skills.ui_set') return { names: ui, source: method === 'skills.ui_get' && ui.length === 1 ? 'template' : 'state', total_bytes: 6000 * ui.length }
-    if (method === 'skills.status') return { runtime_id: params.runtime_id ?? 'private', skills: [{ name: 'share', scope: 'ui,work', enabled: true, commands: { state: 'ready', commands: {} } }] }
+    if (method === 'skills.status') return STATUS_ANSWER
     throw new Error(`unexpected ${method}`)
   })
 
@@ -587,8 +608,50 @@ Deno.test('skill enable/disable, the UI set, and the commands of the skills on a
   await assertRejects(() => run('ui-remove', { name: 'ui_core', agent_id: AGENT }, clients), 'RESOURCE_NOT_FOUND')
 
   const status = await run('status', { agent_id: AGENT }, clients)
-  assertEquals(calls.at(-1)?.params, { runtime_id: null })
-  assertEquals((status.skills as { name: string }[])[0].name, 'share')
+  assertEquals(calls.at(-1), { service: AGENT, method: 'skills.status', params: {} }, 'nothing is probed: no runtime to choose')
+  assertEquals(status, {
+    agent_id: AGENT,
+    skills: [
+      { name: 'share', scope: 'ui,work', platforms: '', off: '', commands: '' },
+      {
+        name: 'browser',
+        scope: 'work',
+        platforms: 'linux, macos',
+        off: 'disabled by owner: noisy',
+        commands: 'agent-browser (ext-core), blender (ext-blender, not installed), my-tool (no extension package provides it)',
+      },
+    ],
+  })
+  assertEquals(await run('status', { agent_id: AGENT, json: true }, clients), STATUS_ANSWER, '--json is the whole answer')
+  const definition = (() => {
+    const registry = new CommandRegistry()
+    registry.register(createSkillModule())
+    return registry.get('skill', 'status')
+  })()
+  assertEquals(definition.options?.map((option) => option.name), ['agent', 'json'])
+  assertEquals(Object.keys(definition.inputSchema.properties ?? {}), ['agent_id', 'json'])
+})
+
+Deno.test('skill status rows: platforms and why a skill is off only when some skill has them', () => {
+  const rows = skillStatusRows([
+    { name: 'share', scope: 'ui,work', enabled: true, off: null, platforms: [], commands: [{ command: 'jq', package: 'ext-core', installed: true }] },
+    { name: 'notes', enabled: true, commands: [] },
+  ])
+  assertEquals(rows, [
+    { name: 'share', scope: 'ui,work', commands: 'jq (ext-core)' },
+    { name: 'notes', scope: 'work', commands: '' },
+  ])
+  assertEquals(skillStatusRows([{ name: 'old', enabled: false }]), [{ name: 'old', scope: 'work', off: 'disabled by owner', commands: '' }])
+})
+
+Deno.test('skill install takes no runtime: the plan says where each command comes from', () => {
+  const registry = new CommandRegistry()
+  registry.register(createSkillModule())
+  const install = registry.get('skill', 'install')
+  assertEquals(install.options?.some((option) => option.name === 'runtime'), false)
+  assertEquals('runtime_id' in (install.inputSchema.properties ?? {}), false)
+  // `skill import` still names the runtime the Agent verifies a draft's commands on.
+  assertEquals(registry.get('skill', 'import').options?.some((option) => option.name === 'runtime'), true)
 })
 
 Deno.test('skill import hands a text to the Agent; drafts are listed, shown, and discarded', async () => {
@@ -662,8 +725,11 @@ Deno.test('skill lint: what the Agent refuses is an error', () => {
   assert(error({}).includes('holds no skill'))
   assert(error({ 'cmd_skills/a/SKILL.md': manual({ name: 'b' }, 'x') }).includes('differs from its directory'))
   assert(error({ 'cmd_skills/a/SKILL.md': manual({ scope: 'chat' }, 'x') }).includes('scope `chat` is not ui | work'))
-  assert(error({ 'cmd_skills/a/SKILL.md': manual({ baseline: 'full' }, 'x') }).includes('baseline `full`'))
   assert(error({ 'cmd_skills/a/SKILL.md': manual({ platforms: 'linux, bsd' }, 'x') }).includes('platform `bsd`'))
+  // `baseline` of earlier or third-party manuals is read and ignored, whatever it says.
+  for (const baseline of ['extended', 'full']) {
+    assertEquals(lintSkillPackage('p', pkg({ 'cmd_skills/a/SKILL.md': manual({ name: 'a', description: 'd', baseline }, 'x') })).findings, [])
+  }
   assert(error({ 'plan_skills/a/SKILL.md': manual({ scope: 'work' }, 'x') }).includes('a plan skill declares no `scope`'))
   assert(error({ 'goal_skills/a/SKILL.md': manual({ commands: 'ffmpeg' }, 'x') }).includes('a goal skill declares no `commands`'))
   assert(error({ 'cmd_skills/a/SKILL.md': new Uint8Array([0xff, 0xfe]) }).includes('is not UTF-8 text'))
@@ -730,7 +796,8 @@ Deno.test('skill lint: the rest is advice', () => {
     }),
   )
   assertEquals(clean.findings, [])
-  assertEquals(clean.skills.map((skill) => [skill.kind, skill.name, skill.scope, skill.baseline]), [['work', 'a', 'work', 'extended'], ['goal', 'g', 'work', 'standard']])
+  assertEquals(clean.skills.map((skill) => [skill.kind, skill.name, skill.scope]), [['work', 'a', 'work'], ['goal', 'g', 'work']])
+  assertEquals('baseline' in clean.skills[0], false, 'a baseline of an earlier manual is read and ignored')
   assertEquals(clean.skills[0].commands, ['ffmpeg', 'ffprobe'])
   assertEquals(clean.skills[0].platforms, ['linux', 'macos'])
   assertEquals('tools' in clean.skills[0] || 'install' in clean.skills[0], false)

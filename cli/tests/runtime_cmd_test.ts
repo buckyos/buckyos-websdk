@@ -156,10 +156,10 @@ Deno.test('runtime list: the catalog as it is, and as a compact table', async ()
   const table = await run('runtime', ['list'], calls, () => CATALOG, { output: 'table' })
   assertEquals(table.runtimes, catalogRows(CATALOG.runtimes))
   assertEquals(table.runtimes, [
-    { id: 'host', kind: 'node', name: 'ood1', state: 'open', online: '', expires: '', allows: '/home/alice rw baseline=extended', agents: `*${JARVIS} (default)` },
+    { id: 'host', kind: 'node', name: 'ood1', state: 'open', online: '', expires: '', allows: '/home/alice rw', agents: `*${JARVIS} (default)` },
     {
       id: 'exec-laptop', kind: 'device', name: 'Laptop', state: 'open', online: 'yes', expires: '2027-01-15T08:00:00.000Z',
-      allows: '/work,/data ro computer=control baseline=standard', agents: `${HELPER}, *${JARVIS}`,
+      allows: '/work,/data ro computer=control', agents: `${HELPER}, *${JARVIS}`,
     },
   ])
   assertEquals(catalogRows([{ runtime_id: 'node-b', kind: 'node', closed: true, online: false }])[0].state, 'closed')
@@ -308,7 +308,8 @@ Deno.test('agent runtime list: current ones, then history; the control panel whe
     ['host', 'available', '*', '7', ''],
     ['exec-old', 'retired', '', '4', '2023-11-14T22:13:20.000Z'],
   ])
-  assertEquals((table.runtimes as Record<string, string>[])[1].allows, '/home/alice exec,read,write baseline=extended')
+  // A `baseline` an earlier service still sends is not shown: nothing is matched against it any more.
+  assertEquals((table.runtimes as Record<string, string>[])[1].allows, '/home/alice exec,read,write')
 
   calls.length = 0
   const directory = {
