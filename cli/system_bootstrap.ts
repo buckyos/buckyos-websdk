@@ -5,8 +5,12 @@ import { fileURLToPath } from 'node:url'
 import { buildDistributionPolicy, TOOL_ENVIRONMENT_NAMES } from './runtime/host.ts'
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+// The launcher that starts this stage (the system's bin/buckyos, an aios image's) allows the names it was written with.
+// One added here since is read as unset, as it was before: reading it would stop every command (Deno NotCapable). The
+// second stage inherits the whole environment and is allowed every name.
+const granted = (name: string) => Deno.permissions.querySync({ name: 'env', variable: name }).state === 'granted'
 const environment = Object.fromEntries(
-  TOOL_ENVIRONMENT_NAMES.map((name) => [name, Deno.env.get(name)]),
+  TOOL_ENVIRONMENT_NAMES.map((name) => [name, granted(name) ? Deno.env.get(name) : undefined]),
 )
 const runtime = Deno.execPath()
 const policy = buildDistributionPolicy({

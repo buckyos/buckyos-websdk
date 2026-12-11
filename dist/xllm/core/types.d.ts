@@ -454,6 +454,7 @@ export interface RuntimeDescriptor {
     workdir: string;
     capabilities: Capabilities;
 }
+/** Written by earlier releases into a configuration's `runtime.baseline`; still accepted there, never used. */
 export type RuntimeBaseline = 'standard' | 'extended';
 /** `.llm_context` `runtime` block (`deny_unknown_fields`). */
 export interface RuntimeConfig {
@@ -472,7 +473,6 @@ export interface RuntimeConfig {
         executor_id?: string;
         profile_id?: string;
     };
-    baseline?: RuntimeBaseline;
     task_wait_ms?: number;
 }
 export interface RuntimeInfo {
@@ -489,7 +489,6 @@ export interface RuntimeInfo {
     target: JsonValue;
     platform: string;
     shell_kind: string;
-    baseline: string;
 }
 export type ProviderKind = 'buckyos' | 'openai';
 export type LoopModel = 'function_call' | 'behavior';

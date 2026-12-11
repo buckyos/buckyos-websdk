@@ -516,7 +516,10 @@ const TOOL_ENVIRONMENT_NAMES = [
   "BUCKYOS_TOOL_OUTPUT",
   "BUCKYOS_APPCLIENT_SESSION_TOKEN",
   "BUCKYOS_ROOT",
-  "SOURCE_DATE_EPOCH"
+  "SOURCE_DATE_EPOCH",
+  // `ext-tools ensure`: the tools directory of an app container, and the device document naming this node.
+  "BUCKYOS_EXTTOOL_DIR",
+  "BUCKYOS_THIS_DEVICE"
 ];
 function buildDistributionPolicy(options) {
   const { argv, cwd, packageRoot: packageRoot2, homeDir, environment: environment2, path } = options;
@@ -539,6 +542,9 @@ function buildDistributionPolicy(options) {
   const parsed = collectArgumentPaths(argv);
   if (options.distribution === "system" && parsed.module === "app" && ["fetch", "install"].includes(parsed.verb ?? "")) {
     writePaths.add(path.join(buckyosRoot, "cache", "control_panel", "pikg_staging", "incoming"));
+  }
+  if (parsed.module === "ext-tools" && parsed.verb === "ensure" && environment2.BUCKYOS_EXTTOOL_DIR) {
+    readPaths.add(resolveInputPath(environment2.BUCKYOS_EXTTOOL_DIR, cwd, path));
   }
   for (const candidate of parsed.read)
     readPaths.add(resolveInputPath(candidate, cwd, path));
@@ -661,6 +667,8 @@ function collectArgumentPaths(argv) {
       else if (name === "app-doc" && module === "app" && verb === "publish")
         read2.push(value);
       else if (name === "file" && module === "system-config" && verb === "set-file") {
+        read2.push(value);
+      } else if (name === "root" && module === "ext-tools" && verb === "ensure") {
         read2.push(value);
       } else if (name === "root" && module === "provision") {
         read2.push(value);
@@ -3347,10 +3355,10 @@ async function hostFileSource(path) {
     const output = new Uint8Array(length);
     let position = 0;
     while (position < length) {
-      const count = await file.read(output.subarray(position));
-      if (count === null)
+      const count2 = await file.read(output.subarray(position));
+      if (count2 === null)
         throw new ToolError("INVALID_PACKAGE", "ZIP file is truncated", 6, false, { stage: "container" });
-      position += count;
+      position += count2;
     }
     return output;
   };
@@ -4066,10 +4074,10 @@ async function dirSnapshotFiles(walk, places) {
         await handle.seek(place2.offset);
         let read2 = 0;
         while (read2 < place2.length) {
-          const count = await handle.read(bytes.subarray(offset + read2, offset + place2.length));
-          if (count === null)
+          const count2 = await handle.read(bytes.subarray(offset + read2, offset + place2.length));
+          if (count2 === null)
             throw invalidSnapshot(`${place2.path} is truncated`);
-          read2 += count;
+          read2 += count2;
         }
       } finally {
         await handle.close();
@@ -4382,22 +4390,17 @@ function splitFrontMatter(text2) {
   }
   return { fields: /* @__PURE__ */ new Map(), body: text2.trim() };
 }
-function skillRequirements(fields) {
-  const raw = (fields.get("baseline") ?? "").trim();
-  if (raw !== "" && raw !== "standard" && raw !== "extended") {
-    throw new Error(`baseline \`${raw}\` is not standard | extended`);
-  }
+function skillPlatforms(fields) {
   const platforms = [];
   for (const part of (fields.get("platforms") ?? "").split(",")) {
     const p = part.trim();
-    if (!p)
-      continue;
-    if (!SKILL_PLATFORMS.includes(p))
-      throw new Error(`platform \`${p}\` is not one of ${SKILL_PLATFORMS.join(", ")}`);
-    if (!platforms.includes(p))
+    if (p && !platforms.includes(p))
       platforms.push(p);
   }
-  return { baseline: raw === "extended" ? "extended" : "standard", platforms };
+  const unknown = platforms.find((p) => !SKILL_PLATFORMS.includes(p));
+  if (unknown !== void 0)
+    throw new Error(`platform \`${unknown}\` is not one of ${SKILL_PLATFORMS.join(", ")}`);
+  return platforms;
 }
 function skillScope(fields) {
   let ui = false;
@@ -4486,10 +4489,10 @@ function packageSkills(packageName, files, findings) {
     if (text2 === void 0)
       throw new Error(`${manual} is not UTF-8 text`);
     const { fields, body } = splitFrontMatter(text2);
-    let requirements;
+    let platforms;
     let scope;
     try {
-      requirements = skillRequirements(fields);
+      platforms = skillPlatforms(fields);
       scope = skillScope(fields);
       if (kind !== "work") {
         for (const key of ["scope", "commands"]) {
@@ -4511,8 +4514,7 @@ function packageSkills(packageName, files, findings) {
       scope: kind === "work" ? scope : "work",
       description: fields.get("description") ?? "",
       requires: fields.get("requires") ?? "",
-      baseline: requirements.baseline,
-      platforms: requirements.platforms,
+      platforms,
       commands: skillCommandsOf(fields),
       size: byteLength(body),
       references: own.filter((p) => p.startsWith(refPrefix)).map((p) => p.slice(refPrefix.length))
@@ -4670,7 +4672,7 @@ async function readSkillDirectory(root, limit) {
   await walk(realRoot, "");
   return { files, ignored };
 }
-const PACKAGE_VERSION = "0.7.227";
+const PACKAGE_VERSION = "0.7.228";
 const TOOL_VERSION = PACKAGE_VERSION;
 const SDK_VERSION = PACKAGE_VERSION;
 const PROTOCOL_VERSION = "1";
@@ -7004,7 +7006,7 @@ const TASK_MANAGER_SERVICE = "task-manager";
 const DEFAULT_POLL_INTERVAL_MS = 500;
 async function waitForTask(ctx, taskId, options = {}) {
   const observe = options.observe ?? observeTask;
-  const sleep = options.sleep ?? abortableSleep$1;
+  const sleep = options.sleep ?? abortableSleep$2;
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const failOnTaskFailure = options.failOnTaskFailure ?? true;
   let lastProgress = "";
@@ -7128,7 +7130,7 @@ function expectObject$2(value, label) {
   }
   return value;
 }
-function abortableSleep$1(milliseconds, signal) {
+function abortableSleep$2(milliseconds, signal) {
   if (signal.aborted) {
     return Promise.reject(new ToolError("CANCELED", "operation canceled", EXIT_TIMEOUT));
   }
@@ -9410,7 +9412,7 @@ function queryCommand() {
   };
 }
 function tailCommand(dependencies) {
-  const sleep = dependencies.sleep ?? abortableSleep;
+  const sleep = dependencies.sleep ?? abortableSleep$1;
   return {
     verb: "tail",
     summary: "Continuously stream structured redacted log entries",
@@ -9615,7 +9617,7 @@ function invalidResponse$2(label) {
 function timeoutError() {
   return new ToolError("TIMEOUT", "timed out following logs", EXIT_TIMEOUT, true);
 }
-function abortableSleep(milliseconds, signal) {
+function abortableSleep$1(milliseconds, signal) {
   if (signal.aborted)
     return Promise.reject(new ToolError("CANCELED", "operation canceled"));
   return new Promise((resolve2, reject) => {
@@ -10477,14 +10479,23 @@ function createSkillModule(dependencies = {}) {
       }),
       command$1({
         verb: "status",
-        summary: "Whether each work skill works on a runtime of the Agent: baseline and platform, the commands it relies on, and the extension package that would bring what is missing",
-        options: [AGENT_OPTION$1, RUNTIME_OPTION],
+        summary: "The work skills of an Agent as the owner sees them: scope, whether each is off, the platforms it declares, and the extension package each of its commands comes from",
+        description: 'Nothing is checked on any machine: whether a command is there is found out when it runs, and an online item of an extension package (such as the browser of ext-core) is downloaded the first time it is used. Platforms are shown only when the manual declares them. Each command of a manual is shown with the extension package it comes from ("not installed": the Zone does not have that package) or as one no extension package provides; the commands of the standard layer are not listed. --json gives the whole skills.status answer.',
+        options: [AGENT_OPTION$1, { name: "json", description: "The whole skills.status answer instead of one row per skill", type: "boolean" }],
         level: "read",
-        properties: { runtime_id: { type: "string", minLength: 1 } },
-        examples: ["buckyos skill status --agent jarvis.example.zone --runtime host"],
-        handler: async (ctx, input) => await callService(ctx, agentIdFrom(input), "skills.status", {
-          runtime_id: input.runtime_id ?? null
-        })
+        properties: { json: { type: "boolean" } },
+        examples: [
+          "buckyos --output table skill status --agent jarvis.example.zone",
+          "buckyos skill status --agent jarvis.example.zone --json"
+        ],
+        handler: async (ctx, input) => {
+          const agentId = agentIdFrom(input);
+          const answer = expectObject(await callService(ctx, agentId, "skills.status", {}), "skills.status");
+          if (input.json === true)
+            return answer;
+          const skills = Array.isArray(answer.skills) ? answer.skills.filter((item) => item && typeof item === "object") : [];
+          return { agent_id: agentId, skills: skillStatusRows(skills) };
+        }
       }),
       command$1({
         verb: "install",
@@ -10495,7 +10506,6 @@ function createSkillModule(dependencies = {}) {
           AGENT_OPTION$1,
           { name: "from", description: "Force source type", type: "string", enum: SOURCE_KINDS },
           { name: "draft", description: "Install this draft of the AgentRoot (skills_drafts/<slug>) instead of a source", type: "string" },
-          { ...RUNTIME_OPTION, description: "Runtime the commands the manuals name are checked against in the plan (default: the private runtime)" },
           { name: "replace", description: "Replace skills of the same names from another package (another AppId)", type: "boolean" }
         ],
         level: "write",
@@ -10503,7 +10513,6 @@ function createSkillModule(dependencies = {}) {
           source: { type: "string", minLength: 1 },
           from: { type: "string", enum: SOURCE_KINDS },
           draft: { type: "string", minLength: 1 },
-          runtime_id: { type: "string", minLength: 1 },
           replace: { type: "boolean" }
         },
         examples: [
@@ -10831,13 +10840,11 @@ function dutiesOf(state) {
 async function installCommand(ctx, input, dependencies) {
   const agentId = agentIdFrom(input);
   const source = await skillSource(ctx, input, dependencies);
-  const runtimeId = inputString(input, "runtime_id");
-  const runtime = runtimeId ? { runtime_id: runtimeId } : {};
   const draft = inputString(input, "draft");
   const shown = source.summary.url ?? source.summary.path ?? inputString(input, "source");
   const ownerCommand = draft ? `buckyos skill install --draft ${draft} --agent ${agentId}` : `buckyos skill install ${shown} --agent ${agentId}`;
   const plan = expectObject(
-    await callPackageMethod(ctx, agentId, "skills.install_plan", { ...source.params, ...runtime }, ownerCommand),
+    await callPackageMethod(ctx, agentId, "skills.install_plan", source.params, ownerCommand),
     "skills.install_plan"
   );
   const planDigest = plan.plan_digest;
@@ -10915,21 +10922,19 @@ function planText(plan) {
   for (const removed of Array.isArray(plan.removes) ? plan.removes : []) {
     lines.push(`  removes ${removed}: the new version no longer has it`);
   }
-  if (plan.checked_runtime_id)
-    lines.push(`Commands checked on runtime: ${plan.checked_runtime_id}`);
-  for (const item of Array.isArray(plan.command_status) ? plan.command_status : []) {
+  const lacking = (Array.isArray(plan.command_sources) ? plan.command_sources : []).flatMap((item) => {
     const entry = item;
-    const status = entry.status && typeof entry.status === "object" ? entry.status : {};
-    if (status.state !== "partial")
-      continue;
-    const states = status.commands && typeof status.commands === "object" ? status.commands : {};
-    const missing = Object.keys(states).filter((name) => states[name]?.present === false);
-    const packages = (Array.isArray(status.recommended_packages) ? status.recommended_packages : []).map((pkg) => String(pkg.id));
-    const none = Array.isArray(status.no_package) ? status.no_package.map(String) : [];
-    lines.push(
-      `  ${entry.name}: missing ${missing.join(", ")}` + (packages.length ? `; extension packages that bring them: ${packages.join(", ")} (buckyos ext-tools enable)` : "") + (none.length ? `; no package provides ${none.join(", ")}` : "")
-    );
-  }
+    const commands = Array.isArray(entry.commands) ? entry.commands : [];
+    const short = commands.filter((command2) => !(typeof command2.package === "string" && command2.package && command2.installed === true));
+    if (!short.length)
+      return [];
+    const packages = [...new Set(short.map((command2) => command2.package).filter((pkg) => typeof pkg === "string" && pkg))];
+    return [
+      `  ${entry.name}: ${short.map(commandSourceText).join(", ")}` + (packages.length ? `; extension packages that bring them: ${packages.join(", ")} (buckyos ext-tools enable)` : "")
+    ];
+  });
+  if (lacking.length)
+    lines.push("Commands no installed extension package brings:", ...lacking);
   const risk = plan.risk && typeof plan.risk === "object" ? plan.risk : {};
   lines.push(`Risk: ${riskLevel(plan)}`);
   for (const item of Array.isArray(risk.findings) ? risk.findings : []) {
@@ -11150,6 +11155,35 @@ async function listDrafts(ctx, agentId) {
     invalidResponse("skills.drafts");
   return drafts.map((draft) => expectObject(draft, "skills.drafts"));
 }
+function commandSourceText(item) {
+  const entry = item && typeof item === "object" ? item : {};
+  const command2 = String(entry.command ?? "");
+  const pkg = typeof entry.package === "string" && entry.package ? entry.package : void 0;
+  if (!pkg)
+    return `${command2} (no extension package provides it)`;
+  return entry.installed === true ? `${command2} (${pkg})` : `${command2} (${pkg}, not installed)`;
+}
+function skillStatusRows(skills) {
+  const rows = skills.map((skill) => {
+    const platforms = Array.isArray(skill.platforms) ? skill.platforms.map(String).filter(Boolean) : [];
+    const off = typeof skill.off === "string" && skill.off ? skill.off : skill.enabled === false ? "disabled by owner" : "";
+    return {
+      name: String(skill.name ?? ""),
+      scope: typeof skill.scope === "string" && skill.scope ? skill.scope : "work",
+      platforms: platforms.join(", "),
+      off,
+      commands: (Array.isArray(skill.commands) ? skill.commands : []).map(commandSourceText).join(", ")
+    };
+  });
+  const shown = (column) => rows.some((row) => row[column] !== "");
+  return rows.map(({ platforms, off, ...row }) => ({
+    name: row.name,
+    scope: row.scope,
+    ...shown("platforms") ? { platforms } : {},
+    ...shown("off") ? { off } : {},
+    commands: row.commands
+  }));
+}
 function agentIdFrom(input) {
   const agentId = requiredInputString(input, "agent_id");
   if (!AGENT_ID.test(agentId)) {
@@ -11197,12 +11231,11 @@ function strings(value) {
 function time(value) {
   return typeof value === "number" && value > 0 ? new Date(value).toISOString() : "";
 }
-function allows(roots, mode, computer, baseline) {
+function allows(roots, mode, computer) {
   return [
     strings(roots).join(",") || "-",
     mode,
-    ...computer && computer !== "none" ? [`computer=${computer}`] : [],
-    ...baseline ? [`baseline=${baseline}`] : []
+    ...computer && computer !== "none" ? [`computer=${computer}`] : []
   ].join(" ");
 }
 function catalogRows(runtimes) {
@@ -11213,7 +11246,7 @@ function catalogRows(runtimes) {
     state: runtime.closed === true ? "closed" : "open",
     online: runtime.online === true ? "yes" : runtime.online === false ? "no" : "",
     expires: time(runtime.expires_at_ms),
-    allows: allows(runtime.workdir_roots, runtime.read_only === true ? "ro" : "rw", runtime.computer, runtime.baseline),
+    allows: allows(runtime.workdir_roots, runtime.read_only === true ? "ro" : "rw", runtime.computer),
     agents: objects(runtime.assigned_to).map((agent) => `${agent.enabled === true ? "*" : ""}${agent.agent_id}${agent.default === true ? " (default)" : ""}`).join(", ")
   }));
 }
@@ -11239,7 +11272,7 @@ function agentRuntimeRows(records, settings) {
       state: retired ? "retired" : record.enabled === false ? "off" : String(record.availability ?? "on"),
       default: !retired && (record.default === true || record.runtime_id === settings.default_runtime_id) ? "*" : "",
       os: String(caps2.os ?? ""),
-      allows: allows(grant.roots, strings(grant.ops).join(",") || "-", grant.computer, caps2.baseline),
+      allows: allows(grant.roots, strings(grant.ops).join(",") || "-", grant.computer),
       expires: time(grant.expires_at_ms),
       sessions: String(usage2.sessions_total ?? 0),
       workspaces: String(usage2.workspaces ?? 0),
@@ -11255,7 +11288,7 @@ function directoryRows(runtimes, directory) {
     state: runtime.withdrawn === true ? "withdrawn" : runtime.enabled === true ? runtime.closed === true ? "closed" : "on" : "off",
     default: runtime.runtime_id === directory.default_runtime_id ? "*" : "",
     os: String(runtime.os ?? ""),
-    allows: allows(runtime.workdir_roots, runtime.read_only === true ? "ro" : "rw", runtime.computer, runtime.baseline),
+    allows: allows(runtime.workdir_roots, runtime.read_only === true ? "ro" : "rw", runtime.computer),
     expires: time(runtime.expires_at_ms)
   }));
 }
@@ -11368,7 +11401,7 @@ function createRuntimeModule() {
       command({
         verb: "list",
         summary: "List the runtimes of your directory and the Agents each is assigned to",
-        description: "Node runtimes (host, node-*) and devices (exec-<executor_id>). What a runtime allows (directories, ro|rw, computer use, baseline, expiry) is its own configuration. In the agents column `*` marks an Agent that has the runtime switched on and (default) the Agent whose default it is. A device is used by one Agent at a time.",
+        description: "Node runtimes (host, node-*) and devices (exec-<executor_id>). What a runtime allows (directories, ro|rw, computer use, expiry) is its own configuration. In the agents column `*` marks an Agent that has the runtime switched on and (default) the Agent whose default it is. A device is used by one Agent at a time.",
         level: "read",
         properties: {},
         examples: ["buckyos runtime list", "buckyos --output table runtime list"],
@@ -13572,7 +13605,7 @@ function callCommand() {
   };
 }
 const text = { type: "string", minLength: 1 };
-const object = { type: "object", additionalProperties: true };
+const object$1 = { type: "object", additionalProperties: true };
 const targetProperties = {
   executor_id: text,
   generation: { type: "integer", minimum: 1 },
@@ -13591,8 +13624,8 @@ function management(verb, method, properties, required, write = false) {
   return {
     verb,
     summary: `Executor ${verb}`,
-    inputSchema: { ...object, properties, required, additionalProperties: false },
-    outputSchema: object,
+    inputSchema: { ...object$1, properties, required, additionalProperties: false },
+    outputSchema: object$1,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: write ? "write" : "read" },
     asyncMode: "sync",
@@ -13612,13 +13645,13 @@ function createExecutorModule() {
     name: "executor",
     summary: "Manage lightweight devices and explicitly target online command/file executors",
     commands: [
-      management("create", "executor.device.create", { name: text, profiles: object, limits: object, expires_at_ms: { type: "integer" } }, ["name", "profiles"], true),
+      management("create", "executor.device.create", { name: text, profiles: object$1, limits: object$1, expires_at_ms: { type: "integer" } }, ["name", "profiles"], true),
       management("list", "executor.device.list", {}, []),
       management("issue", "executor.device.issue", { executor_id: text, expires_at_ms: { type: "integer" } }, ["executor_id"], true),
       management("revoke", "executor.device.revoke", { executor_id: text }, ["executor_id"], true),
       management("delete", "executor.device.delete", { executor_id: text }, ["executor_id"], true),
       management("online", "executor.online.list", {}, []),
-      operation("exec", { cmd: text, cwd: text, env: object, execution_timeout_ms: { type: "integer", minimum: 1 } }, ["cmd", "cwd"]),
+      operation("exec", { cmd: text, cwd: text, env: object$1, execution_timeout_ms: { type: "integer", minimum: 1 } }, ["cmd", "cwd"]),
       operation("read", { path: text }, ["path"]),
       operation("write", { path: text, content: { type: "string" }, mode: { type: "string", enum: ["replace", "append", "create_new"] } }, ["path", "content"]),
       operation("edit", { path: text, old_string: text, new_string: { type: "string" } }, ["path", "old_string", "new_string"]),
@@ -13633,8 +13666,8 @@ function operation(verb, extra, required) {
   return {
     verb,
     summary: `${verb} on an explicit executor; persist --locator before dispatch and query it after disconnection`,
-    inputSchema: { ...object, properties, required: [...Object.keys(targetProperties), ...required], additionalProperties: false },
-    outputSchema: object,
+    inputSchema: { ...object$1, properties, required: [...Object.keys(targetProperties), ...required], additionalProperties: false },
+    outputSchema: object$1,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: ["read", "query"].includes(verb) ? "read" : "write" },
     asyncMode: "sync",
@@ -13690,13 +13723,9 @@ function operation(verb, extra, required) {
 }
 const OBJECT_OUTPUT$2 = { type: "object", additionalProperties: true };
 const ID = { type: "string", minLength: 1 };
-async function call$1(ctx, method, params) {
+async function call$1(ctx, method, params, timeoutMs = Math.max(1, (ctx.deadline ?? Date.now() + 6e4) - Date.now())) {
   try {
-    return await ctx.clients.call("control-panel", method, params, {
-      traceId: ctx.traceId,
-      signal: ctx.signal,
-      timeoutMs: Math.max(1, (ctx.deadline ?? Date.now() + 6e4) - Date.now())
-    });
+    return await ctx.clients.call("control-panel", method, params, { traceId: ctx.traceId, signal: ctx.signal, timeoutMs });
   } catch (error) {
     throw installRefusal$1(error instanceof Error ? error.message : String(error)) ?? error;
   }
@@ -13767,6 +13796,7 @@ function download() {
   return {
     verb: "download",
     summary: "Ask the nodes to download an online item of a package again: after a failure, or to replace what is there",
+    description: "Anyone signed in to the Zone may ask. Only an item a package installed on the node declares is downloaded. After downloads that failed several times in a row a node waits before it tries again (1, 2, 4 … minutes, at most 30): a request before then is answered with the last failure and the time it tries again. To ask and wait for the outcome, use `ensure`.",
     positionals: [
       { name: "id", description: "Package id, e.g. ext-core" },
       { name: "item", description: "Online item id, e.g. chromium (see `online` in ext-tools status)" }
@@ -13792,7 +13822,301 @@ function download() {
     }
   };
 }
-function createExtToolsModule() {
+const ONLINE_POLL_MS = 2e3;
+const ONLINE_UNANSWERED_MS = 3e5;
+const ONLINE_PROGRESS_MS = 1e4;
+const ONLINE_DIR = "online";
+const ONLINE_STATES = ["missing", "downloading", "ready", "failed"];
+function object(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : void 0;
+}
+function count(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+function statusOf(value) {
+  const state = typeof value.state === "string" && ONLINE_STATES.includes(value.state) ? value.state : void 0;
+  if (!state)
+    return void 0;
+  const error = typeof value.error === "string" && value.error.trim() ? value.error.trim() : void 0;
+  return {
+    state,
+    size_bytes: count(value.size_bytes),
+    downloaded_bytes: count(value.downloaded_bytes),
+    ...error ? { error } : {},
+    updated_at_ms: count(value.updated_at_ms)
+  };
+}
+function onlineRecordStatus(record) {
+  const inPlace = statusOf(record);
+  const next = object(record.next);
+  const attempt = next ? statusOf(next) : void 0;
+  if (!next || !attempt)
+    return inPlace;
+  const same = next.version === record.version && String(next.sha256 ?? "").toLowerCase() === String(record.sha256 ?? "").toLowerCase();
+  if (attempt.state === "downloading" || !same)
+    return attempt;
+  if (!inPlace)
+    return void 0;
+  const { error: _kept, ...rest } = inPlace;
+  return { ...rest, ...attempt.error ? { error: attempt.error } : {} };
+}
+async function readLocalOnlineRecord(root, item) {
+  if (!root)
+    return { kind: "unreadable", reason: "no tools directory is known on this machine" };
+  const host2 = getHost();
+  const path = host2.path.join(root, ONLINE_DIR, `${item}.json`);
+  let text2;
+  try {
+    text2 = await host2.readTextFile(path);
+  } catch (error) {
+    if (isHostError(error, "NotFound")) {
+      return await isDirectory(root) ? { kind: "none" } : { kind: "unreadable", reason: `no tools directory at ${root}` };
+    }
+    return { kind: "unreadable", reason: `${path}: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  let record;
+  try {
+    record = object(JSON.parse(text2));
+  } catch {
+    record = void 0;
+  }
+  let status = record ? onlineRecordStatus(record) : void 0;
+  if (!record || !status)
+    return { kind: "unreadable", reason: `${path} is not an online item record` };
+  if (status.state === "ready" && !await isDirectory(host2.path.join(root, ONLINE_DIR, item))) {
+    status = { ...status, state: "missing", downloaded_bytes: 0 };
+  }
+  return { kind: "record", record, status, request_ms: count(record.request_ms) };
+}
+async function isDirectory(path) {
+  try {
+    return (await getHost().stat(path)).isDirectory;
+  } catch {
+    return false;
+  }
+}
+const FURTHEST_FROM_READY = ["failed", "missing", "downloading", "ready"];
+function reportedOnlineStatus(answer, pkg, item, nodes) {
+  const packages = Array.isArray(object(answer)?.packages) ? object(answer).packages : [];
+  const reports = object(packages.map(object).find((entry) => entry?.id === pkg)?.nodes) ?? {};
+  const statuses = (nodes ?? Object.keys(reports)).map((node) => object(object(object(reports[node])?.online)?.[item])).map((entry) => entry ? statusOf(entry) : void 0).filter((status) => status !== void 0);
+  if (!statuses.length)
+    return void 0;
+  const furthest = statuses.reduce((a, b) => {
+    const rank = FURTHEST_FROM_READY.indexOf(a.state) - FURTHEST_FROM_READY.indexOf(b.state);
+    return rank < 0 || rank === 0 && a.updated_at_ms >= b.updated_at_ms ? a : b;
+  });
+  return {
+    ...furthest,
+    size_bytes: statuses.reduce((sum, s) => sum + s.size_bytes, 0),
+    downloaded_bytes: statuses.reduce((sum, s) => sum + (s.state === "ready" ? s.size_bytes : Math.min(s.downloaded_bytes, s.size_bytes || s.downloaded_bytes)), 0)
+  };
+}
+function onlineItemStep(item, status, answered, asked, now) {
+  if (status.state === "ready")
+    return { step: "ready" };
+  if (status.state === "downloading")
+    return { step: "wait" };
+  if (!asked)
+    return { step: "ask" };
+  if (answered(asked.request_ms)) {
+    if (status.state === "missing")
+      return { step: "failed", error: `${item} is still missing after its download request was answered` };
+    return { step: "failed", error: status.error ? `downloading ${item} failed: ${status.error}` : `downloading ${item} failed` };
+  }
+  if (now - asked.at > ONLINE_UNANSWERED_MS) {
+    return { step: "failed", error: `the node did not answer the download request of ${item} in ${ONLINE_UNANSWERED_MS / 1e3}s` };
+  }
+  return { step: "wait" };
+}
+function megabytes(bytes) {
+  return `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
+}
+function onlineProgressLine(pkg, item, where, downloaded, size) {
+  const head = `ext-tools: downloading ${item} (${pkg} online item) on ${where}`;
+  if (size > 0)
+    return `${head}, ${Math.floor(Math.min(downloaded, size) * 100 / size)}% of ${megabytes(size)}`;
+  return downloaded > 0 ? `${head}, ${megabytes(downloaded)} so far` : head;
+}
+async function thisNodeName(env, dependencies) {
+  try {
+    const name = await (dependencies.nodeIdentityName ?? (async () => (await readCurrentDeviceIdentity(readEnvironment()))?.name))();
+    if (name)
+      return name;
+  } catch {
+  }
+  try {
+    const name = object(JSON.parse(env("BUCKYOS_THIS_DEVICE") ?? ""))?.name;
+    if (typeof name === "string" && name.trim())
+      return name.trim();
+  } catch {
+  }
+  return void 0;
+}
+function abortableSleep(milliseconds, signal) {
+  if (signal.aborted)
+    return Promise.reject(new ToolError("CANCELED", "operation canceled", EXIT_TIMEOUT));
+  return new Promise((resolve2, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve2();
+    }, milliseconds);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new ToolError("CANCELED", "operation canceled", EXIT_TIMEOUT));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+const EXIT_ONLINE_FAILED = 1;
+async function ensureOnlineItem(ctx, input, dependencies) {
+  const pkg = typeof input.package === "string" ? input.package : "";
+  const item = typeof input.item === "string" ? input.item : "";
+  if (!pkg || !item)
+    throw new UsageError("MISSING_ARGUMENT", "a package id and an online item id are required");
+  const host2 = getHost();
+  const env = dependencies.env ?? ((name) => host2.policy.environment.includes(name) ? host2.env(name) : void 0);
+  const now = dependencies.now ?? Date.now;
+  const sleep = dependencies.sleep ?? abortableSleep;
+  const given2 = typeof input.root === "string" && input.root ? input.root : env("BUCKYOS_EXTTOOL_DIR");
+  const root = given2 ? host2.path.resolve(ctx.cwd, given2) : host2.policy.buckyosRoot ? host2.path.join(host2.policy.buckyosRoot, "tools") : void 0;
+  const self = await thisNodeName(env, dependencies);
+  const named = typeof input.node === "string" && input.node ? input.node : void 0;
+  const node = named ?? self;
+  const where = !node ? "the nodes that have it" : node === self ? "this node" : `node ${node}`;
+  const elsewhere = named !== void 0 && named !== self && typeof input.root !== "string";
+  const rpcTimeout = ctx.config.timeoutMs;
+  const started = now();
+  let asked;
+  let askedNodes;
+  let reportedBeforeAsk;
+  let printedAt;
+  let reportError;
+  const report = async () => {
+    try {
+      const answer = await call$1(ctx, "ext_tools.status", {}, rpcTimeout);
+      reportError = void 0;
+      return reportedOnlineStatus(answer, pkg, item, node ? [node] : askedNodes);
+    } catch (error) {
+      reportError = error instanceof Error ? error.message : String(error);
+      return void 0;
+    }
+  };
+  while (true) {
+    const local = elsewhere ? { kind: "unreadable", reason: `the tools directory here is not ${named}'s` } : await readLocalOnlineRecord(root, item);
+    let reported;
+    let looked = false;
+    const nodeReport = async () => {
+      if (!looked)
+        [reported, looked] = [await report(), true];
+      return reported;
+    };
+    let status;
+    let answered;
+    if (local.kind === "record") {
+      status = local.status;
+      answered = (requestMs) => local.request_ms >= requestMs;
+    } else if (local.kind === "none") {
+      status = { state: "missing", size_bytes: 0, downloaded_bytes: 0, updated_at_ms: 0 };
+      answered = () => false;
+    } else {
+      const seen = await nodeReport();
+      status = seen ?? { state: "missing", size_bytes: 0, downloaded_bytes: 0, updated_at_ms: 0 };
+      answered = (requestMs) => seen !== void 0 && seen.state === "failed" && seen.updated_at_ms >= requestMs && seen.updated_at_ms !== reportedBeforeAsk;
+    }
+    const step = onlineItemStep(item, status, answered, asked, now());
+    if (step.step === "ready") {
+      if (printedAt !== void 0)
+        await ctx.io.stderr(`ext-tools: ${item} (${pkg} online item) is ready on ${where}
+`);
+      return {
+        id: pkg,
+        item,
+        node: node ?? null,
+        root: root ?? null,
+        state: "ready",
+        requested: asked !== void 0,
+        request_ms: asked?.request_ms ?? null,
+        ...askedNodes ? { nodes: askedNodes } : {},
+        waited_ms: now() - started,
+        source: local.kind === "unreadable" ? "node report" : "record",
+        status,
+        record: local.kind === "record" ? local.record : null
+      };
+    }
+    if (step.step === "failed") {
+      throw new ToolError("EXT_TOOLS_ONLINE_FAILED", step.error, EXIT_ONLINE_FAILED, false, {
+        id: pkg,
+        item,
+        node: node ?? null,
+        ...asked ? { request_ms: asked.request_ms } : {},
+        status,
+        ...local.kind === "record" ? { record: local.record } : local.kind === "unreadable" ? { local: local.reason } : {},
+        ...reportError ? { report_error: reportError } : {}
+      });
+    }
+    if (step.step === "ask") {
+      const answer = object(await call$1(ctx, "ext_tools.download", { id: pkg, item, ...node ? { node } : {} }, rpcTimeout)) ?? {};
+      asked = { request_ms: count(answer.request_ms) || now(), at: now() };
+      if (local.kind === "unreadable")
+        reportedBeforeAsk = status.updated_at_ms;
+      askedNodes = Array.isArray(answer.nodes) ? answer.nodes.map(String) : void 0;
+      continue;
+    }
+    if (printedAt === void 0 || now() - printedAt >= ONLINE_PROGRESS_MS) {
+      let { downloaded_bytes: downloaded, size_bytes: size } = status;
+      if (local.kind !== "unreadable" && (size === 0 || status.state === "downloading" && downloaded === 0)) {
+        const seen = await nodeReport();
+        if (seen && size === 0)
+          size = seen.size_bytes;
+        if (seen?.state === "downloading" && downloaded === 0)
+          downloaded = seen.downloaded_bytes;
+      }
+      await ctx.io.stderr(`${onlineProgressLine(pkg, item, where, downloaded, size)}
+`);
+      printedAt = now();
+    }
+    await sleep(ONLINE_POLL_MS, ctx.signal);
+  }
+}
+function ensure(dependencies) {
+  return {
+    verb: "ensure",
+    summary: "Have an online item of a package on a node: ask for the download when it is not there and wait for it",
+    description: `What a command that needs an online item (such as the browser of ext-core) runs when it does not find it. The item's record in the tools directory (--root, else $BUCKYOS_EXTTOOL_DIR, else $BUCKYOS_ROOT/tools) says where it stands: ready ends at once; a download under way is waited for; missing or failed asks the node once (as \`download\` does) and waits for the answer to that request. Every 2 s it looks again; about every 10 s it prints how far the download got on stderr. When the record cannot be read here, or tells no progress, the nodes' report (ext_tools.status) does. It fails (exit ${EXIT_ONLINE_FAILED}) with the node's reason when the download that answers the request failed (after failures in a row the node says when it tries again), or when no node answered the request in ${ONLINE_UNANSWERED_MS / 1e3}s. stdout stays empty unless --json; an error is one line on stderr. Anyone signed in to the Zone may ask; --timeout bounds each call to control-panel, not the wait.`,
+    positionals: [
+      { name: "package", description: "Package id, e.g. ext-core" },
+      { name: "item", description: "Online item id, e.g. chromium (see `online` in ext-tools status)" }
+    ],
+    options: [
+      {
+        name: "node",
+        description: "The node to have it on; without it this node (its node identity, or $BUCKYOS_THIS_DEVICE), else every node that has the item",
+        type: "string"
+      },
+      { name: "root", description: "Tools directory whose record is read (default: $BUCKYOS_EXTTOOL_DIR, else $BUCKYOS_ROOT/tools)", type: "string" },
+      { name: "json", description: "Print the outcome (and the item's record) as JSON on stdout", type: "boolean" }
+    ],
+    inputSchema: {
+      type: "object",
+      properties: { package: ID, item: ID, node: { type: "string", minLength: 1 }, root: { type: "string", minLength: 1 }, json: { type: "boolean" } },
+      required: ["package", "item"],
+      additionalProperties: false
+    },
+    outputSchema: OBJECT_OUTPUT$2,
+    resultSchemaVersion: 1,
+    access: { mode: "fixed", level: "write" },
+    asyncMode: "sync",
+    requiresSession: true,
+    examples: [
+      "buckyos ext-tools ensure ext-core chromium",
+      "buckyos ext-tools ensure ext-core chromium --node ood1 --json"
+    ],
+    printsResult: (input) => input.json === true,
+    handler: (ctx, input) => ensureOnlineItem(ctx, input, dependencies)
+  };
+}
+function createExtToolsModule(dependencies = {}) {
   return {
     name: "ext-tools",
     summary: "Manage the extension tool packages every Agent of the Zone shares",
@@ -13803,6 +14127,7 @@ function createExtToolsModule() {
       desired("enable", "Enable or upgrade a package, with the packages it requires (installed first); --rollback goes back one version", true),
       desired("disable", "Disable a package; refused while an enabled package requires it", false),
       download(),
+      ensure(dependencies),
       {
         verb: "import",
         summary: "Put an already built .pikg (an official release asset, or an integrator's package) into the Repo unchanged; enabling it is `enable`",
@@ -16460,7 +16785,8 @@ class BuckyOSToolApplication {
       dependencies.app,
       dependencies.log,
       dependencies.diagnostic,
-      dependencies.provision
+      dependencies.provision,
+      dependencies.extTools
     );
     this.#environment = dependencies.environment ?? readEnvironment();
     this.#cwd = dependencies.cwd ?? getHost().cwd();
@@ -16701,6 +17027,8 @@ class BuckyOSToolApplication {
       }
       if (command2.module === "obj" && command2.verb === "call")
         return data.exit_code;
+      if (command2.printsResult && !command2.printsResult(input))
+        return EXIT_SUCCESS;
       const envelope = successEnvelope(data, {
         command: `${command2.module}.${command2.verb}`,
         trace_id: traceId,
@@ -16712,6 +17040,14 @@ class BuckyOSToolApplication {
       return EXIT_SUCCESS;
     } catch (error) {
       const normalized = normalizeError(error);
+      if (command2.printsResult && !command2.printsResult(input)) {
+        await this.#stdio.stderr(`${command2.module}: ${normalized.message}
+`);
+        if (config.verbose)
+          await this.#stdio.stderr(`diagnostic: ${normalized.code}
+`);
+        return normalized.exitCode;
+      }
       const envelope = errorEnvelope(normalized, {
         command: `${command2.module}.${command2.verb}`,
         trace_id: traceId,
@@ -16801,7 +17137,7 @@ class BuckyOSToolApplication {
     return parsed;
   }
 }
-function createRegistry(pikgDependencies, appDependencies, logDependencies, diagnosticDependencies, provisionDependencies) {
+function createRegistry(pikgDependencies, appDependencies, logDependencies, diagnosticDependencies, provisionDependencies, extToolsDependencies) {
   const registry = new CommandRegistry();
   for (const module of createCoreModules(registry))
     registry.register(module);
@@ -16821,7 +17157,7 @@ function createRegistry(pikgDependencies, appDependencies, logDependencies, diag
   registry.register(createBucketModule());
   registry.register(createObjModule());
   registry.register(createExecutorModule());
-  registry.register(createExtToolsModule());
+  registry.register(createExtToolsModule(extToolsDependencies));
   registry.register(createRuntimeModule());
   registry.register(createAiwsModule());
   return registry;

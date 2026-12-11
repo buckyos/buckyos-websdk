@@ -2030,7 +2030,6 @@ const CONTEXT_LABELS = [
   ["arch", "Architecture"],
   ["hostname", "Hostname"],
   ["shell", "Shell"],
-  ["baseline", "Environment baseline"],
   ["tools", "Available tools"]
 ];
 function buildContextsSystemText(runtime, referenced) {
@@ -2040,8 +2039,6 @@ function buildContextsSystemText(runtime, referenced) {
       continue;
     const v = runtime[key];
     if (v === void 0)
-      continue;
-    if (key === "baseline" && v === "")
       continue;
     lines2.push(`${label}: ${v}`);
   }
@@ -2618,7 +2615,6 @@ function parseRuntime(ctx, v, baseDir) {
   if (m.baseline !== void 0 && m.baseline !== null) {
     if (m.baseline !== "standard" && m.baseline !== "extended")
       throw ctx.err("runtime", "baseline: expected `standard` or `extended`");
-    r.baseline = m.baseline;
   }
   if (m.task_wait_ms !== void 0 && m.task_wait_ms !== null) {
     const t = m.task_wait_ms;
@@ -2827,7 +2823,7 @@ function mergeRuntime(base, over) {
   const baseKind = base.kind ?? "native";
   if (over.kind !== void 0 && over.kind !== baseKind)
     out = { env: {} };
-  for (const k of ["kind", "id", "workdir", "baseline", "task_wait_ms"]) {
+  for (const k of ["kind", "id", "workdir", "task_wait_ms"]) {
     if (over[k] !== void 0)
       out[k] = over[k];
   }
@@ -3705,7 +3701,7 @@ function checkSiteConfig(file, origin) {
     if (kind !== SITE_KIND)
       throw XllmError.capability(`${origin}: runtime.kind \`${kind}\` cannot run in a site runtime (only \`site\`)`);
     if (r.id !== void 0 || r.workdir !== void 0 || Object.keys(r.env).length > 0 || r.remote_ssh || r.remote_node) {
-      throw XllmError.capability(`${origin}: a site runtime takes only runtime.kind, runtime.task_wait_ms and runtime.baseline`);
+      throw XllmError.capability(`${origin}: a site runtime takes only runtime.kind and runtime.task_wait_ms`);
     }
   }
   const p = file.provider;
@@ -3767,8 +3763,6 @@ async function openRuntime(runtime, configured, workdir, loopModel, sources, too
   const runtimeConfig = runtime.config();
   if (configured.task_wait_ms !== void 0)
     runtimeConfig.task_wait_ms = configured.task_wait_ms;
-  if (configured.baseline !== void 0)
-    runtimeConfig.baseline = configured.baseline;
   const opened = await runtime.open({
     workdir,
     run_id: "pending",
@@ -6567,4 +6561,4 @@ export {
   assemblePrompt as y,
   RUNTIME_PROTOCOL_VERSION as z
 };
-//# sourceMappingURL=site_manager-1c25f1c3.mjs.map
+//# sourceMappingURL=site_manager-9cc8be86.mjs.map

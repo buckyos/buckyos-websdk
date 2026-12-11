@@ -49,7 +49,7 @@ export declare class NativeToolManager implements RunToolManager {
     callTool(call: AiToolCall, ctx: ToolCallCtx): Promise<Observation>;
 }
 export interface NativeRuntimeOptions {
-    /** The configuration's `runtime` block (kind `native`): `workdir`, `env`, `id`, `baseline`, `task_wait_ms`. */
+    /** The configuration's `runtime` block (kind `native`): `workdir`, `env`, `id`, `task_wait_ms`. */
     config?: RuntimeConfig;
     /** Where the runtime works when `config.workdir` is unset (default: the current directory). */
     workdir?: string;
