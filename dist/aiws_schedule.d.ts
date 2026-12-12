@@ -1,5 +1,8 @@
 export declare const TODO_SCHEMA_ID = "buckyos.todo@1";
 export declare const CALENDAR_SCHEMA_ID = "buckyos.calendar@1";
+export declare const PLACE_SCHEMA_ID = "buckyos.place@1";
+/** The options of a place's `category`. */
+export declare const PLACE_CATEGORIES: string[];
 export declare const SCHEDULE_WORKSPACE_NAME = "schedule";
 export declare const SCHEDULE_TODO_ID = "todo";
 export declare const SCHEDULE_CALENDAR_ID = "calendar";
@@ -30,8 +33,14 @@ export declare function scheduleLabel(locale: ScheduleLocale, key: string): stri
 export declare function todoFields(locale?: ScheduleLocale): FieldDef[];
 /** The standard fields of a calendar table (`buckyos.calendar@1`). */
 export declare function calendarFields(locale?: ScheduleLocale): FieldDef[];
+/** The standard fields of a place table (`buckyos.place@1`): a place of a trip, a visit, a round — where it is (WGS 84
+ * degrees), which day and in what order. */
+export declare function placeFields(locale?: ScheduleLocale): FieldDef[];
+export type StandardTableKind = 'todo' | 'calendar' | 'place';
+/** The standard table kind of a schema id, or null. */
+export declare function standardTableKind(schemaId: string | null | undefined): StandardTableKind | null;
 /** `entity.create` of a standard table. */
-export declare function standardTableOp(kind: 'todo' | 'calendar', args: {
+export declare function standardTableOp(kind: StandardTableKind, args: {
     entity_id: string;
     parent_id: string;
     order_key: string;

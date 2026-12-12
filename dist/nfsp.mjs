@@ -300,6 +300,25 @@ class NfspClient {
       args.ref = loc.ref;
     return await this.write("set_meta", { at: loc, args });
   }
+  // ---------- ratings ----------
+  /**
+   * Sets (0–5) or clears (`null`) one rating on the target's content. A user sets their own;
+   * a service (the Admin session) sets the rating of the `rater` it names.
+   */
+  async ratingSet(target, value, opts) {
+    const args = { value, rater: opts == null ? void 0 : opts.rater };
+    if (typeof target === "object" && "obj" in target) {
+      args.obj = target.obj;
+      return await this.write("rating.set", { args });
+    }
+    return await this.write("rating.set", { at: toLocator(target), args });
+  }
+  /** All ratings of each object (`objs`) and path (`ats`) the caller can read, with the caller's own. */
+  async ratingGet(items) {
+    var _a;
+    const ats = (_a = items.ats) == null ? void 0 : _a.map((at) => pruneUndefined(toLocator(at)));
+    return await this.call("rating.get", { args: { objs: items.objs, ats } });
+  }
   // ---------- search ----------
   async search(q, opts, want) {
     return await this.call("search", {

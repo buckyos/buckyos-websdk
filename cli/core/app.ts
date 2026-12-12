@@ -38,6 +38,7 @@ import { createSkillModule } from '../modules/skill.ts'
 import { createAgentModule } from '../modules/agent.ts'
 import { createAiModule } from '../modules/ai.ts'
 import { createShareModule } from '../modules/share.ts'
+import { createGroupModule } from '../modules/group.ts'
 import { createBucketModule } from '../modules/bucket.ts'
 import { createObjModule } from '../modules/obj.ts'
 import { createExecutorModule } from '../modules/executor.ts'
@@ -504,6 +505,7 @@ export function createRegistry(
   registry.register(createAgentModule())
   registry.register(createAiModule())
   registry.register(createShareModule())
+  registry.register(createGroupModule())
   registry.register(createBucketModule())
   registry.register(createObjModule())
   registry.register(createExecutorModule())

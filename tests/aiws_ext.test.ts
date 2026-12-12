@@ -125,7 +125,7 @@ describe('aiws extension controls (shared drivers)', () => {
   it('v3: render controls declare events, HTML speaks host API 2 or 3, older versions get a hint', () => {
     const html = controlSkeleton({ authorDid: 'did:bns:alice', name: 'clock', kind: 'html' })
     const component = JSON.parse(html['component.json'])
-    expect([component.manifest_version, component.host_api, Object.keys(component.events)]).toEqual([6, 7, ['clicked']])
+    expect([component.manifest_version, component.host_api, Object.keys(component.events)]).toEqual([AIWS_MANIFEST_VERSION, 7, ['clicked']])
     expect(html['behavior.js']).toContain("aiws.emit('clicked'")
     expect(checkComponent(html['component.json'], Object.keys(html))).toEqual([])
     const errors = (c: unknown) => checkComponent(JSON.stringify(c), Object.keys(html)).filter((d) => d.severity === 'error').map((d) => d.message).join('\n')

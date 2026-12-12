@@ -1,4 +1,4 @@
-import { e as encodeObjQueryComponent, c as canonicalJson, b as objServiceUrl, n as normalizeObjectUrl, p as parseObjectUrl, d as objectSegments } from "./object_url-56f9b371.mjs";
+import { e as encodeObjQueryComponent, c as canonicalJson, b as objServiceUrl, n as normalizeObjectUrl, p as parseObjectUrl, d as objectSegments } from "./object_url-4957612c.mjs";
 const AIWORKSPACE_SERVICE_NAME = "aiworkspace";
 class AiwsFailure extends Error {
   constructor(error) {
@@ -268,9 +268,15 @@ class AiWorkspaceClient {
   extExportTemplate(params) {
     return this.call("ext.export_template", { ...params });
   }
-  /** A new Workspace from a template of the caller's library (installing a template never creates one). */
+  /** A new Workspace from a template of the caller's library (installing a template never creates one). A scene
+   * template takes `data`: refused with `INVALID_SCHEMA` / `TEMPLATE_DATA_INVALID` and `data.problems` when it does not
+   * fit, else bound into the Workspace and kept as `template_data`. */
   extCreateFromTemplate(params) {
     return this.call("ext.create_from_template", params);
+  }
+  /** What a scene template's data is: the schema (expanded and as documents), the wizard, the bindings. */
+  extTemplateSchema(pkg_id, template_id) {
+    return this.call("ext.template_schema", { pkg_id, template_id });
   }
   /** A template's Surfaces into an existing Workspace, under `parent_id` (`surfaces` or a canvas folder; ids remapped by
    * `id_seed`, default a random one; one Commit): the same seed again answers `created: false` and writes nothing. `ids`
@@ -1192,6 +1198,8 @@ function recurrencePresets(date, locale = "zh") {
 }
 const TODO_SCHEMA_ID = "buckyos.todo@1";
 const CALENDAR_SCHEMA_ID = "buckyos.calendar@1";
+const PLACE_SCHEMA_ID = "buckyos.place@1";
+const PLACE_CATEGORIES = ["sight", "food", "lodging", "transport", "shop", "other"];
 const SCHEDULE_WORKSPACE_NAME = "schedule";
 const SCHEDULE_TODO_ID = "todo";
 const SCHEDULE_CALENDAR_ID = "calendar";
@@ -1220,7 +1228,23 @@ const LABELS = {
     todo_table: "待办",
     calendar_table: "日程",
     workspace: "我的日程",
-    board: "日程"
+    board: "日程",
+    place_title: "名称",
+    address: "地址",
+    lat: "纬度",
+    lon: "经度",
+    category: "类别",
+    day: "第几天",
+    date: "日期",
+    note: "备注",
+    url: "链接",
+    sight: "景点",
+    food: "餐饮",
+    lodging: "住宿",
+    transport: "交通",
+    shop: "购物",
+    other: "其他",
+    place_table: "地点"
   },
   en: {
     title: "Title",
@@ -1243,7 +1267,23 @@ const LABELS = {
     todo_table: "To-do",
     calendar_table: "Calendar",
     workspace: "My schedule",
-    board: "Schedule"
+    board: "Schedule",
+    place_title: "Name",
+    address: "Address",
+    lat: "Latitude",
+    lon: "Longitude",
+    category: "Category",
+    day: "Day",
+    date: "Date",
+    note: "Note",
+    url: "Link",
+    sight: "Sight",
+    food: "Food",
+    lodging: "Lodging",
+    transport: "Transport",
+    shop: "Shopping",
+    other: "Other",
+    place_table: "Places"
   },
   "zh-TW": {
     title: "標題",
@@ -1266,7 +1306,23 @@ const LABELS = {
     todo_table: "待辦事項",
     calendar_table: "行程",
     workspace: "我的行程",
-    board: "行程"
+    board: "行程",
+    place_title: "名稱",
+    address: "地址",
+    lat: "緯度",
+    lon: "經度",
+    category: "類別",
+    day: "第幾天",
+    date: "日期",
+    note: "備註",
+    url: "連結",
+    sight: "景點",
+    food: "餐飲",
+    lodging: "住宿",
+    transport: "交通",
+    shop: "購物",
+    other: "其他",
+    place_table: "地點"
   },
   ja: {
     title: "タイトル",
@@ -1289,7 +1345,23 @@ const LABELS = {
     todo_table: "ToDo",
     calendar_table: "予定",
     workspace: "マイスケジュール",
-    board: "スケジュール"
+    board: "スケジュール",
+    place_title: "名前",
+    address: "住所",
+    lat: "緯度",
+    lon: "経度",
+    category: "カテゴリ",
+    day: "日目",
+    date: "日付",
+    note: "メモ",
+    url: "リンク",
+    sight: "観光",
+    food: "食事",
+    lodging: "宿泊",
+    transport: "交通",
+    shop: "買い物",
+    other: "その他",
+    place_table: "場所"
   },
   ko: {
     title: "제목",
@@ -1312,7 +1384,23 @@ const LABELS = {
     todo_table: "할 일",
     calendar_table: "일정",
     workspace: "내 일정",
-    board: "일정"
+    board: "일정",
+    place_title: "이름",
+    address: "주소",
+    lat: "위도",
+    lon: "경도",
+    category: "분류",
+    day: "일차",
+    date: "날짜",
+    note: "메모",
+    url: "링크",
+    sight: "명소",
+    food: "음식",
+    lodging: "숙소",
+    transport: "교통",
+    shop: "쇼핑",
+    other: "기타",
+    place_table: "장소"
   },
   fr: {
     title: "Titre",
@@ -1335,7 +1423,23 @@ const LABELS = {
     todo_table: "Tâches",
     calendar_table: "Calendrier",
     workspace: "Mon agenda",
-    board: "Agenda"
+    board: "Agenda",
+    place_title: "Nom",
+    address: "Adresse",
+    lat: "Latitude",
+    lon: "Longitude",
+    category: "Catégorie",
+    day: "Jour",
+    date: "Date",
+    note: "Note",
+    url: "Lien",
+    sight: "Visite",
+    food: "Restauration",
+    lodging: "Hébergement",
+    transport: "Transport",
+    shop: "Shopping",
+    other: "Autre",
+    place_table: "Lieux"
   },
   de: {
     title: "Titel",
@@ -1358,7 +1462,23 @@ const LABELS = {
     todo_table: "Aufgaben",
     calendar_table: "Kalender",
     workspace: "Mein Terminplan",
-    board: "Terminplan"
+    board: "Terminplan",
+    place_title: "Name",
+    address: "Adresse",
+    lat: "Breitengrad",
+    lon: "Längengrad",
+    category: "Kategorie",
+    day: "Tag",
+    date: "Datum",
+    note: "Notiz",
+    url: "Link",
+    sight: "Sehenswürdigkeit",
+    food: "Essen",
+    lodging: "Unterkunft",
+    transport: "Verkehr",
+    shop: "Einkaufen",
+    other: "Sonstiges",
+    place_table: "Orte"
   },
   es: {
     title: "Título",
@@ -1381,7 +1501,23 @@ const LABELS = {
     todo_table: "Tareas",
     calendar_table: "Calendario",
     workspace: "Mi agenda",
-    board: "Agenda"
+    board: "Agenda",
+    place_title: "Nombre",
+    address: "Dirección",
+    lat: "Latitud",
+    lon: "Longitud",
+    category: "Categoría",
+    day: "Día",
+    date: "Fecha",
+    note: "Nota",
+    url: "Enlace",
+    sight: "Lugar de interés",
+    food: "Comida",
+    lodging: "Alojamiento",
+    transport: "Transporte",
+    shop: "Compras",
+    other: "Otro",
+    place_table: "Lugares"
   },
   ar: {
     title: "العنوان",
@@ -1404,7 +1540,23 @@ const LABELS = {
     todo_table: "المهام",
     calendar_table: "التقويم",
     workspace: "جدولي",
-    board: "الجدول"
+    board: "الجدول",
+    place_title: "الاسم",
+    address: "العنوان",
+    lat: "خط العرض",
+    lon: "خط الطول",
+    category: "الفئة",
+    day: "اليوم",
+    date: "التاريخ",
+    note: "ملاحظة",
+    url: "الرابط",
+    sight: "معلم سياحي",
+    food: "طعام",
+    lodging: "إقامة",
+    transport: "مواصلات",
+    shop: "تسوق",
+    other: "أخرى",
+    place_table: "الأماكن"
   },
   ru: {
     title: "Название",
@@ -1427,7 +1579,23 @@ const LABELS = {
     todo_table: "Задачи",
     calendar_table: "Календарь",
     workspace: "Моё расписание",
-    board: "Расписание"
+    board: "Расписание",
+    place_title: "Название",
+    address: "Адрес",
+    lat: "Широта",
+    lon: "Долгота",
+    category: "Категория",
+    day: "День",
+    date: "Дата",
+    note: "Заметка",
+    url: "Ссылка",
+    sight: "Достопримечательность",
+    food: "Еда",
+    lodging: "Жильё",
+    transport: "Транспорт",
+    shop: "Покупки",
+    other: "Другое",
+    place_table: "Места"
   }
 };
 function scheduleLabel(locale, key) {
@@ -1458,17 +1626,42 @@ function calendarFields(locale = "zh") {
     { field_id: "ext", name: l("ext"), type: "json", nullable: true }
   ];
 }
+function placeFields(locale = "zh") {
+  const l = (k) => scheduleLabel(locale, k);
+  return [
+    { field_id: "title", name: l("place_title"), type: "text", required: true },
+    { field_id: "address", name: l("address"), type: "text", nullable: true },
+    { field_id: "lat", name: l("lat"), type: "number", nullable: true },
+    { field_id: "lon", name: l("lon"), type: "number", nullable: true },
+    { field_id: "category", name: l("category"), type: "select", nullable: true, options: PLACE_CATEGORIES.map((id) => ({ option_id: id, label: l(id) })) },
+    { field_id: "day", name: l("day"), type: "number", nullable: true },
+    { field_id: "date", name: l("date"), type: "date", nullable: true },
+    { field_id: "order", name: l("order"), type: "text", nullable: true },
+    { field_id: "note", name: l("note"), type: "text", nullable: true },
+    { field_id: "url", name: l("url"), type: "text", nullable: true },
+    { field_id: "ext", name: l("ext"), type: "json", nullable: true }
+  ];
+}
+const STANDARD_TABLES = {
+  todo: { schema: TODO_SCHEMA_ID, name: "todo_table", fields: todoFields },
+  calendar: { schema: CALENDAR_SCHEMA_ID, name: "calendar_table", fields: calendarFields },
+  place: { schema: PLACE_SCHEMA_ID, name: "place_table", fields: placeFields }
+};
+function standardTableKind(schemaId) {
+  return Object.keys(STANDARD_TABLES).find((k) => STANDARD_TABLES[k].schema === schemaId) ?? null;
+}
 function standardTableOp(kind, args) {
   const locale = args.locale ?? "zh";
+  const table = STANDARD_TABLES[kind];
   return {
     op: "entity.create",
     entity_id: args.entity_id,
     type_id: "buckyos.table-source",
     parent_id: args.parent_id,
     order_key: args.order_key,
-    schema_id: kind === "todo" ? TODO_SCHEMA_ID : CALENDAR_SCHEMA_ID,
-    name: args.name ?? scheduleLabel(locale, kind === "todo" ? "todo_table" : "calendar_table"),
-    payload: { title_field_id: "title", fields: kind === "todo" ? todoFields(locale) : calendarFields(locale) }
+    schema_id: table.schema,
+    name: args.name ?? scheduleLabel(locale, table.name),
+    payload: { title_field_id: "title", fields: table.fields(locale) }
   };
 }
 const DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz";
@@ -2322,7 +2515,7 @@ class BindFailure extends Error {
     this.binding = binding;
   }
 }
-const STANDARD_SCHEMAS = [TODO_SCHEMA_ID, CALENDAR_SCHEMA_ID];
+const STANDARD_SCHEMAS = [TODO_SCHEMA_ID, CALENDAR_SCHEMA_ID, PLACE_SCHEMA_ID];
 const asList = (v) => v === void 0 ? [] : Array.isArray(v) ? v : [v];
 const label = (name, decl) => decl.title ?? name;
 function bindingAccepts(decl, data) {
@@ -2643,7 +2836,7 @@ function createOps(results, opts) {
       ids[spec.ref] = entity_id;
       const base = { entity_id, parent_id: opts.folderId, order_key: opts.orderKey(), name: opts.freeName(spec.name) };
       if (spec.kind === "standard") {
-        const kind = spec.schema_id === TODO_SCHEMA_ID ? "todo" : spec.schema_id === CALENDAR_SCHEMA_ID ? "calendar" : null;
+        const kind = standardTableKind(spec.schema_id);
         if (!kind)
           throw new BindFailure(`cannot create a table of ${spec.schema_id}`, "INVALID");
         ops.push(standardTableOp(kind, { ...base, locale: opts.locale }));
@@ -2740,7 +2933,7 @@ const AIWS_COMPONENT_FILE = "component.json";
 const AIWS_COMPOSITION_FILE = "composition.json";
 const AIWS_MANIFEST_FILE = "aiws-manifest.json";
 const AIWS_BUILD_STATE_FILE = ".aiws-build.json";
-const AIWS_MANIFEST_VERSION = 6;
+const AIWS_MANIFEST_VERSION = 7;
 const AIWS_HTML_API_VERSION = 7;
 const AIWS_DECLARATIVE_API_VERSION = 1;
 const AIWS_TEMPLATE_FORMAT = "aiws-template/1";
@@ -3601,8 +3794,18 @@ function templateProblems(t, controls) {
     return ["a template is an object { id, title, snapshot, digest, requires, description?, params?, reset?, meta? }"];
   const out = [];
   for (const k of Object.keys(t))
-    if (!["id", "title", "description", "snapshot", "digest", "requires", "params", "reset", "meta", "category"].includes(k))
+    if (!["id", "title", "description", "snapshot", "digest", "requires", "params", "reset", "meta", "category", "data"].includes(k))
       out.push(`unknown key ${k}`);
+  if (t.data !== void 0) {
+    if (t.category !== "workspace")
+      out.push("data: only a workspace template takes data");
+    if (!isRecord(t.data) || typeof t.data.schema !== "string" || !/^https:\/\/[^\s#]+$/.test(t.data.schema))
+      out.push("data: { schema: <https URL of a schema document>, schema_obj_id?, wizard?, bindings? }");
+    else
+      for (const k of Object.keys(t.data))
+        if (!["schema", "schema_obj_id", "wizard", "bindings"].includes(k))
+          out.push(`data: unknown key ${k}`);
+  }
   if (t.category !== void 0 && !["workspace", "canvas", "paper"].includes(t.category))
     out.push("category: workspace, canvas or paper");
   if (t.meta !== void 0 && (!isRecord(t.meta) || encoder.encode(JSON.stringify(t.meta)).length > AIWS_TEMPLATE_META_BYTES))
@@ -3754,6 +3957,8 @@ async function verifyBundle(files) {
       diagnostics.push({ file: AIWS_MANIFEST_FILE, severity: "error", message: `${label2}: ${p}` });
     if (isRecord(t) && t.category === void 0 !== manifest.manifest_version < 6)
       diagnostics.push({ file: AIWS_MANIFEST_FILE, severity: "error", message: `${label2}: category (workspace, canvas or paper) is required from manifest_version 6 and unknown before it` });
+    if (isRecord(t) && t.data !== void 0 && manifest.manifest_version < 7)
+      diagnostics.push({ file: AIWS_MANIFEST_FILE, severity: "error", message: `${label2}: data needs manifest_version 7` });
     if (!isRecord(t) || typeof t.id !== "string" || !TEMPLATE_ID.test(t.id))
       continue;
     const dir = templateDir(t.id);
@@ -4076,7 +4281,7 @@ async function createControlSource(nfsp, dir, files) {
   return ref;
 }
 export {
-  insertRecordOp as $,
+  orderKeyBetween as $,
   AIWORKSPACE_SERVICE_NAME as A,
   expandSeries as B,
   seriesStartOf as C,
@@ -4086,104 +4291,108 @@ export {
   describeRRule as G,
   recurrencePresets as H,
   CALENDAR_SCHEMA_ID as I,
-  SCHEDULE_TODO_ID as J,
-  SCHEDULE_CALENDAR_ID as K,
-  SCHEDULE_SURFACE_ID as L,
-  TODO_DONE as M,
-  AIWS_PROTOCOL_VERSION as N,
-  scheduleLabel as O,
-  todoFields as P,
-  calendarFields as Q,
+  PLACE_CATEGORIES as J,
+  SCHEDULE_TODO_ID as K,
+  SCHEDULE_CALENDAR_ID as L,
+  SCHEDULE_SURFACE_ID as M,
+  TODO_DONE as N,
+  AIWS_PROTOCOL_VERSION as O,
+  PLACE_SCHEMA_ID as P,
+  scheduleLabel as Q,
   RRuleError as R,
   SCHEDULE_WORKSPACE_NAME as S,
   TODO_SCHEMA_ID as T,
-  standardTableOp as U,
-  isOrderKey as V,
+  todoFields as U,
+  calendarFields as V,
   WEEKDAYS as W,
-  orderKeyBetween as X,
-  orderKeysBetween as Y,
-  newRecordId as Z,
-  setValuesOps as _,
+  placeFields as X,
+  standardTableKind as Y,
+  standardTableOp as Z,
+  isOrderKey as _,
   AiwsFailure as a,
-  ensureFolder as a$,
-  deleteRecordsOp as a0,
-  canonicalOriginal as a1,
-  todoItem as a2,
-  sortTodos as a3,
-  todoAddOps as a4,
-  todoCompleteOps as a5,
-  todoMoveOps as a6,
-  todoUpdateOps as a7,
-  orderAt as a8,
-  localDate as a9,
-  AIWS_BUILD_STATE_FILE as aA,
-  AIWS_MANIFEST_VERSION as aB,
-  AIWS_HTML_API_VERSION as aC,
-  AIWS_DECLARATIVE_API_VERSION as aD,
-  AIWS_TEMPLATE_FORMAT as aE,
-  AIWS_MAX_SOURCE_FILES as aF,
-  AiwsSourceError as aG,
-  joinPath as aH,
-  folderName as aI,
-  homeControlDir as aJ,
-  homeExportDir as aK,
-  sourceStateKey as aL,
-  aiwsContentDigest as aM,
-  sourcesKey as aN,
-  AIWS_MAX_INLINE_BYTES as aO,
-  packBuildFiles as aP,
-  buildFiles as aQ,
-  isSourcePath as aR,
-  checkDeclarative as aS,
-  checkComposition as aT,
-  checkComponent as aU,
-  slotCells as aV,
-  compatManifest as aW,
-  templateDir as aX,
-  aiwsTemplateDigest as aY,
-  verifyBundle as aZ,
-  exportBundle as a_,
-  viewerTimeZone as aa,
-  calendarOccurrences as ab,
-  eventAddOps as ac,
-  eventEditOps as ad,
-  eventDeleteOps as ae,
-  eventSkipOps as af,
-  eventPostponeOps as ag,
-  ScheduleClient as ah,
-  findOccurrence as ai,
-  scheduleBoardOps as aj,
-  BindFailure as ak,
-  STANDARD_SCHEMAS as al,
-  bindingAccepts as am,
-  noUiDialogs as an,
-  checkBindResult as ao,
-  defaultOnBind as ap,
-  stepsOnBind as aq,
-  defaultOnInit as ar,
-  resolveBindings as as,
-  createOps as at,
-  bindingsPayload as au,
-  boundIds as av,
-  checkBindSteps as aw,
-  AIWS_COMPONENT_FILE as ax,
-  AIWS_COMPOSITION_FILE as ay,
-  AIWS_MANIFEST_FILE as az,
+  templateDir as a$,
+  orderKeysBetween as a0,
+  newRecordId as a1,
+  setValuesOps as a2,
+  insertRecordOp as a3,
+  deleteRecordsOp as a4,
+  canonicalOriginal as a5,
+  todoItem as a6,
+  sortTodos as a7,
+  todoAddOps as a8,
+  todoCompleteOps as a9,
+  checkBindSteps as aA,
+  AIWS_COMPONENT_FILE as aB,
+  AIWS_COMPOSITION_FILE as aC,
+  AIWS_MANIFEST_FILE as aD,
+  AIWS_BUILD_STATE_FILE as aE,
+  AIWS_MANIFEST_VERSION as aF,
+  AIWS_HTML_API_VERSION as aG,
+  AIWS_DECLARATIVE_API_VERSION as aH,
+  AIWS_TEMPLATE_FORMAT as aI,
+  AIWS_MAX_SOURCE_FILES as aJ,
+  AiwsSourceError as aK,
+  joinPath as aL,
+  folderName as aM,
+  homeControlDir as aN,
+  homeExportDir as aO,
+  sourceStateKey as aP,
+  aiwsContentDigest as aQ,
+  sourcesKey as aR,
+  AIWS_MAX_INLINE_BYTES as aS,
+  packBuildFiles as aT,
+  buildFiles as aU,
+  isSourcePath as aV,
+  checkDeclarative as aW,
+  checkComposition as aX,
+  checkComponent as aY,
+  slotCells as aZ,
+  compatManifest as a_,
+  todoMoveOps as aa,
+  todoUpdateOps as ab,
+  orderAt as ac,
+  localDate as ad,
+  viewerTimeZone as ae,
+  calendarOccurrences as af,
+  eventAddOps as ag,
+  eventEditOps as ah,
+  eventDeleteOps as ai,
+  eventSkipOps as aj,
+  eventPostponeOps as ak,
+  ScheduleClient as al,
+  findOccurrence as am,
+  scheduleBoardOps as an,
+  BindFailure as ao,
+  STANDARD_SCHEMAS as ap,
+  bindingAccepts as aq,
+  noUiDialogs as ar,
+  checkBindResult as as,
+  defaultOnBind as at,
+  stepsOnBind as au,
+  defaultOnInit as av,
+  resolveBindings as aw,
+  createOps as ax,
+  bindingsPayload as ay,
+  boundIds as az,
   aiwsReferenceUrl as b,
-  findFolder as b0,
-  hasControlSource as b1,
-  writeHomeFile as b2,
-  collectSources as b3,
-  writeSourceFile as b4,
-  sourcesDigest as b5,
-  unbuiltChanges as b6,
-  readBuildState as b7,
-  writeBuildState as b8,
-  buildControl as b9,
-  pullControl as ba,
-  watchControl as bb,
-  controlSkeleton as bc,
-  createControlSource as bd,
+  aiwsTemplateDigest as b0,
+  verifyBundle as b1,
+  exportBundle as b2,
+  ensureFolder as b3,
+  findFolder as b4,
+  hasControlSource as b5,
+  writeHomeFile as b6,
+  collectSources as b7,
+  writeSourceFile as b8,
+  sourcesDigest as b9,
+  unbuiltChanges as ba,
+  readBuildState as bb,
+  writeBuildState as bc,
+  buildControl as bd,
+  pullControl as be,
+  watchControl as bf,
+  controlSkeleton as bg,
+  createControlSource as bh,
   parseAiwsReferenceUrl as c,
   dayOf as d,
   aiwsPageUrl as e,
@@ -4209,4 +4418,4 @@ export {
   ymdOf as y,
   zonedToUtc as z
 };
-//# sourceMappingURL=aiws_ext-373b3f9e.mjs.map
+//# sourceMappingURL=aiws_ext-a35cf80c.mjs.map

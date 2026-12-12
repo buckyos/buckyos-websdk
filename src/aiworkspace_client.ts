@@ -1,5 +1,6 @@
 import { canonicalJson, encodeObjQueryComponent, normalizeObjectUrl, objectSegments, objServiceUrl, parseObjectUrl } from './object_url'
 import type { kRPCClient } from './krpc_client'
+import type { SceneDataDeclaration } from './aiws_scene'
 
 export const AIWORKSPACE_SERVICE_NAME = 'aiworkspace'
 
@@ -324,6 +325,8 @@ export interface AiwsTemplateItem {
   meta?: Record<string, unknown>
   /** Manifest 6 (N2): `workspace` makes a new Workspace; `canvas` and `paper` are added into one. */
   category?: AiwsTemplateCategory
+  /** Manifest 7, `workspace` only: a scene template's data — its JSON Schema, wizard and bindings (aiws_scene). */
+  data?: SceneDataDeclaration
 }
 
 export type AiwsTemplateCategory = 'workspace' | 'canvas' | 'paper'
@@ -333,7 +336,9 @@ export type AiwsTemplateCategory = 'workspace' | 'canvas' | 'paper'
 export interface AiwsTemplateExport {
   surfaces: string[]
   data?: string[]
-  template: { id: string; title: string; description?: string; params?: Record<string, AiwsTemplateParam>; reset?: { tables: string[] }; meta?: Record<string, unknown> }
+  template: { id: string; title: string; description?: string; params?: Record<string, AiwsTemplateParam>; reset?: { tables: string[] }; meta?: Record<string, unknown>; category?: AiwsTemplateCategory
+    /** a scene template's data declaration, and the caller's own schema documents it uses (the system's come along) */
+    data?: SceneDataDeclaration; schemas?: Record<string, unknown>[] }
 }
 
 /** `ext.build` / `ext.import`: one entry per control (`created | rebuilt | unchanged | satisfied`), the first also at the top. */
@@ -373,7 +378,20 @@ export interface AiwsLibraryPackage {
   approved_by: string | null
   source: { kind: string; referrer?: string; curator?: string; note?: string } | null
   controls: { ident: string; name: string; kind: string; version: number; digest: string; dir: string; title?: string; description?: string; catalog?: Record<string, unknown>; deps?: string[]; migrations?: AiwsControlMigration[] }[]
-  templates?: { id: string; title: string; description?: string; params?: Record<string, AiwsTemplateParam>; requires: AiwsTemplateItem['requires']; meta: Record<string, unknown> | null; category: AiwsTemplateCategory | null }[]
+  templates?: { id: string; title: string; description?: string; params?: Record<string, AiwsTemplateParam>; requires: AiwsTemplateItem['requires']; meta: Record<string, unknown> | null; category: AiwsTemplateCategory | null
+    /** A scene template: which schema its data is (by URL and title); `null` otherwise. */
+    data?: { schema: string; schema_obj_id: string | null; title: string | null } | null }[]
+}
+
+/** `ext.template_schema`: what a scene template's data is. `schema.dereferenced` is the schema with every `$ref`
+ * replaced (to build a form from); `schema.documents` the documents it uses by URL (for `SceneValidator`). */
+export interface AiwsTemplateSchema {
+  pkg_id: string
+  template_id: string
+  version: string
+  params: Record<string, AiwsTemplateParam>
+  data: SceneDataDeclaration | null
+  schema?: { url: string; obj_id: string; obj_type: string; title: string | null; final: boolean; dereferenced: Record<string, unknown>; documents: Record<string, Record<string, unknown>> }
 }
 
 /** A control's migration from an older version (manifest 6, M13): `ext.upgrade` applies the one from the version a
@@ -633,10 +651,14 @@ export class AiWorkspaceClient {
   extExportTemplate(params: { workspace_id: string } & AiwsTemplateExport) {
     return this.call<{ template: AiwsTemplateItem; controls: Record<string, unknown>[]; files: { path: string; base64: string }[] }>('ext.export_template', { ...params })
   }
-  /** A new Workspace from a template of the caller's library (installing a template never creates one). */
-  extCreateFromTemplate(params: { pkg_id: string; template_id: string; title?: string; params?: Record<string, string | number | boolean> }) {
-    return this.call<{ workspace_id: string }>('ext.create_from_template', params)
+  /** A new Workspace from a template of the caller's library (installing a template never creates one). A scene
+   * template takes `data`: refused with `INVALID_SCHEMA` / `TEMPLATE_DATA_INVALID` and `data.problems` when it does not
+   * fit, else bound into the Workspace and kept as `template_data`. */
+  extCreateFromTemplate(params: { pkg_id: string; template_id: string; title?: string; params?: Record<string, string | number | boolean>; data?: unknown }) {
+    return this.call<{ workspace_id: string; template_data?: { schema: string; obj_id: string }; bindings?: Record<string, unknown>[] }>('ext.create_from_template', params)
   }
+  /** What a scene template's data is: the schema (expanded and as documents), the wizard, the bindings. */
+  extTemplateSchema(pkg_id: string, template_id: string) { return this.call<AiwsTemplateSchema>('ext.template_schema', { pkg_id, template_id }) }
   /** A template's Surfaces into an existing Workspace, under `parent_id` (`surfaces` or a canvas folder; ids remapped by
    * `id_seed`, default a random one; one Commit): the same seed again answers `created: false` and writes nothing. `ids`
    * maps the template's entity ids to the new ones. */

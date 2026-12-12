@@ -1,4 +1,4 @@
-import { ba as getDefaultExportFromCjs, aR as commonjsGlobal } from "./ndn_types-53de9a82.mjs";
+import { aO as getDefaultExportFromCjs, aS as commonjsGlobal } from "./ndn_types-198c9793.mjs";
 function _typeof$8(o) {
   "@babel/helpers - typeof";
   return _typeof$8 = "function" == typeof Symbol && "symbol" == typeof Symbol.iterator ? function(o2) {
@@ -3214,4 +3214,4 @@ export {
   fetchHttpStack,
   isSupported
 };
-//# sourceMappingURL=tus_client-69f38968.mjs.map
+//# sourceMappingURL=tus_client-0e7023bf.mjs.map

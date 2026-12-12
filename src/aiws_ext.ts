@@ -30,7 +30,7 @@ export const AIWS_BUILD_STATE_FILE = '.aiws-build.json'
  * Workspace templates; version 4 `actions` and the composite projections; version 5 a composite's declared
  * `on_bind` / `on_init_control` (控件 on_bind TODO), and an HTML control's `"script"` for them; version 6 a template's
  * `category` and a control's `migrations` in the AIWS manifest (PIKG freeze N2, M13). */
-export const AIWS_MANIFEST_VERSION = 6
+export const AIWS_MANIFEST_VERSION = 7
 /** The newest HTML Block host API (`window.aiws` v3: `emit`, `createBlock { parent, slot }`, `context.interactive`; v4:
  * `onConfig`, `serverNow`, `userState`, `mediaUrl`; v5: `aiws.on('bind')` / `aiws.on('init_control')` run without a page
  * before placing; v6: `aiws.query(sql, params?)` runs one SQL SELECT over the logical tables, answered as `doc.query
@@ -682,7 +682,8 @@ const TEMPLATE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/
  * service's `MAX_META_BYTES`); never read by the service. */
 const AIWS_TEMPLATE_META_BYTES = 4096
 
-/** Where a Workspace template's files sit in a bundle: `templates/<id>/` (`snapshot.json`, `objects/`, `chunks/`). */
+/** Where a Workspace template's files sit in a bundle: `templates/<id>/` (`snapshot.json`, `objects/`, `chunks/`,
+ * `permissions.json`, and a scene template's `schemas/`). */
 export function templateDir(id: string): string {
   return `templates/${id}/`
 }
@@ -700,7 +701,13 @@ export async function aiwsTemplateDigest(files: Iterable<[string, Uint8Array]>, 
 function templateProblems(t: unknown, controls: Set<string>): string[] {
   if (!isRecord(t)) return ['a template is an object { id, title, snapshot, digest, requires, description?, params?, reset?, meta? }']
   const out: string[] = []
-  for (const k of Object.keys(t)) if (!['id', 'title', 'description', 'snapshot', 'digest', 'requires', 'params', 'reset', 'meta', 'category'].includes(k)) out.push(`unknown key ${k}`)
+  for (const k of Object.keys(t)) if (!['id', 'title', 'description', 'snapshot', 'digest', 'requires', 'params', 'reset', 'meta', 'category', 'data'].includes(k)) out.push(`unknown key ${k}`)
+  // a scene template's data (manifest 7): its shape here, its schema documents by the service (store/src/scene.rs)
+  if (t.data !== undefined) {
+    if (t.category !== 'workspace') out.push('data: only a workspace template takes data')
+    if (!isRecord(t.data) || typeof t.data.schema !== 'string' || !/^https:\/\/[^\s#]+$/.test(t.data.schema)) out.push('data: { schema: <https URL of a schema document>, schema_obj_id?, wizard?, bindings? }')
+    else for (const k of Object.keys(t.data)) if (!['schema', 'schema_obj_id', 'wizard', 'bindings'].includes(k)) out.push(`data: unknown key ${k}`)
+  }
   if (t.category !== undefined && !['workspace', 'canvas', 'paper'].includes(t.category as string)) out.push('category: workspace, canvas or paper')
   if (t.meta !== undefined && (!isRecord(t.meta) || encoder.encode(JSON.stringify(t.meta)).length > AIWS_TEMPLATE_META_BYTES)) out.push(`meta: a JSON object of at most ${AIWS_TEMPLATE_META_BYTES} bytes (its JSON text)`)
   if (typeof t.id !== 'string' || !TEMPLATE_ID.test(t.id)) out.push('id: [a-z0-9][a-z0-9-]{0,63}')
@@ -795,6 +802,7 @@ export async function verifyBundle(files: Map<string, Uint8Array>): Promise<{ ma
     const label = isRecord(t) && typeof t.id === 'string' ? `template ${t.id}` : `workspace_templates[${i}]`
     for (const p of templateProblems(t, idents)) diagnostics.push({ file: AIWS_MANIFEST_FILE, severity: 'error', message: `${label}: ${p}` })
     if (isRecord(t) && (t.category === undefined) !== (manifest.manifest_version < 6)) diagnostics.push({ file: AIWS_MANIFEST_FILE, severity: 'error', message: `${label}: category (workspace, canvas or paper) is required from manifest_version 6 and unknown before it` })
+    if (isRecord(t) && t.data !== undefined && manifest.manifest_version < 7) diagnostics.push({ file: AIWS_MANIFEST_FILE, severity: 'error', message: `${label}: data needs manifest_version 7` })
     if (!isRecord(t) || typeof t.id !== 'string' || !TEMPLATE_ID.test(t.id)) continue
     const dir = templateDir(t.id)
     if (dirs.has(dir)) { diagnostics.push({ file: AIWS_MANIFEST_FILE, severity: 'error', message: `${label} is listed twice` }); continue }

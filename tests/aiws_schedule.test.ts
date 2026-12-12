@@ -1,6 +1,6 @@
 import {
   calendarOccurrences, eventAddOps, eventDeleteOps, eventEditOps, findOccurrence, orderAt, orderKeyBetween, orderKeysBetween, isOrderKey,
-  ScheduleClient, sortTodos, standardTableOp, todoAddOps, todoCompleteOps, todoItem, todoMoveOps, todoUpdateOps, type Op, type RowLike,
+  ScheduleClient, sortTodos, standardTableKind, standardTableOp, todoAddOps, todoCompleteOps, todoItem, todoMoveOps, todoUpdateOps, type Op, type RowLike,
 } from '../src/aiws_schedule'
 
 const win = (from: string, to: string) => ({ fromMs: Date.parse(from), toMs: Date.parse(to) })
@@ -55,6 +55,15 @@ describe('to-do operations', () => {
     expect(op.payload).toMatchObject({ fields: expect.arrayContaining([expect.objectContaining({ field_id: 'status', default: 'todo' })]) })
     const fields = (op.payload as { fields: { field_id: string; type: string }[] }).fields
     expect(fields.map((f) => `${f.field_id}:${f.type}`)).toEqual(['title:text', 'status:select', 'due:date', 'order:text', 'done_at:datetime', 'ext:json'])
+  })
+  it('creates a standard place table (the map control)', () => {
+    const op = standardTableOp('place', { entity_id: 'places', parent_id: 'data', order_key: 'u', locale: 'ja' })
+    expect(op).toMatchObject({ schema_id: 'buckyos.place@1', name: '場所', payload: { title_field_id: 'title' } })
+    const fields = (op.payload as { fields: { field_id: string; type: string; options?: { option_id: string }[] }[] }).fields
+    expect(fields.map((f) => `${f.field_id}:${f.type}`)).toEqual(['title:text', 'address:text', 'lat:number', 'lon:number', 'category:select', 'day:number', 'date:date', 'order:text', 'note:text', 'url:text', 'ext:json'])
+    expect(fields[4].options!.map((o) => o.option_id)).toEqual(['sight', 'food', 'lodging', 'transport', 'shop', 'other'])
+    expect(standardTableKind('buckyos.place@1')).toBe('place')
+    expect(standardTableKind('example.place@1')).toBeNull()
   })
   it('adds at the end, completes, reopens and moves with cell expectations', () => {
     const { record_id, ops, order } = todoAddOps('todo', { title: 'Buy milk' }, { items: [{ order: 'b' }, { order: 'c' }] })

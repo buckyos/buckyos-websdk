@@ -1,6 +1,6 @@
 {
   "name": "buckyos",
-  "version": "0.7.228",
+  "version": "0.7.229",
   "description": "BuckyOS WebSDK for browser and Node.js environments",
   "license": "Apache-2.0",
   "repository": {
@@ -74,6 +74,11 @@
       "types": "./dist/aiws_ext.d.ts",
       "import": "./dist/aiws_ext.mjs",
       "require": "./dist/aiws_ext.cjs"
+    },
+    "./aiws_scene": {
+      "types": "./dist/aiws_scene.d.ts",
+      "import": "./dist/aiws_scene.mjs",
+      "require": "./dist/aiws_scene.cjs"
     },
     "./content": {
       "types": "./dist/content.d.ts",
@@ -174,6 +179,8 @@
   "dependencies": {
     "@noble/hashes": "^2.4.0",
     "@peculiar/x509": "^1.14.3",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "canonicalize": "2.1.0",
     "ethers": "^6.17.0",
     "jssha": "^3.3.1",

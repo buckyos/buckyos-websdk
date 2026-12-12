@@ -1119,6 +1119,8 @@ function occurrenceId(recordId, original) {
 }
 const TODO_SCHEMA_ID = "buckyos.todo@1";
 const CALENDAR_SCHEMA_ID = "buckyos.calendar@1";
+const PLACE_SCHEMA_ID = "buckyos.place@1";
+const PLACE_CATEGORIES = ["sight", "food", "lodging", "transport", "shop", "other"];
 const SCHEDULE_WORKSPACE_NAME = "schedule";
 const SCHEDULE_TODO_ID = "todo";
 const SCHEDULE_CALENDAR_ID = "calendar";
@@ -1147,7 +1149,23 @@ const LABELS = {
     todo_table: "待办",
     calendar_table: "日程",
     workspace: "我的日程",
-    board: "日程"
+    board: "日程",
+    place_title: "名称",
+    address: "地址",
+    lat: "纬度",
+    lon: "经度",
+    category: "类别",
+    day: "第几天",
+    date: "日期",
+    note: "备注",
+    url: "链接",
+    sight: "景点",
+    food: "餐饮",
+    lodging: "住宿",
+    transport: "交通",
+    shop: "购物",
+    other: "其他",
+    place_table: "地点"
   },
   en: {
     title: "Title",
@@ -1170,7 +1188,23 @@ const LABELS = {
     todo_table: "To-do",
     calendar_table: "Calendar",
     workspace: "My schedule",
-    board: "Schedule"
+    board: "Schedule",
+    place_title: "Name",
+    address: "Address",
+    lat: "Latitude",
+    lon: "Longitude",
+    category: "Category",
+    day: "Day",
+    date: "Date",
+    note: "Note",
+    url: "Link",
+    sight: "Sight",
+    food: "Food",
+    lodging: "Lodging",
+    transport: "Transport",
+    shop: "Shopping",
+    other: "Other",
+    place_table: "Places"
   },
   "zh-TW": {
     title: "標題",
@@ -1193,7 +1227,23 @@ const LABELS = {
     todo_table: "待辦事項",
     calendar_table: "行程",
     workspace: "我的行程",
-    board: "行程"
+    board: "行程",
+    place_title: "名稱",
+    address: "地址",
+    lat: "緯度",
+    lon: "經度",
+    category: "類別",
+    day: "第幾天",
+    date: "日期",
+    note: "備註",
+    url: "連結",
+    sight: "景點",
+    food: "餐飲",
+    lodging: "住宿",
+    transport: "交通",
+    shop: "購物",
+    other: "其他",
+    place_table: "地點"
   },
   ja: {
     title: "タイトル",
@@ -1216,7 +1266,23 @@ const LABELS = {
     todo_table: "ToDo",
     calendar_table: "予定",
     workspace: "マイスケジュール",
-    board: "スケジュール"
+    board: "スケジュール",
+    place_title: "名前",
+    address: "住所",
+    lat: "緯度",
+    lon: "経度",
+    category: "カテゴリ",
+    day: "日目",
+    date: "日付",
+    note: "メモ",
+    url: "リンク",
+    sight: "観光",
+    food: "食事",
+    lodging: "宿泊",
+    transport: "交通",
+    shop: "買い物",
+    other: "その他",
+    place_table: "場所"
   },
   ko: {
     title: "제목",
@@ -1239,7 +1305,23 @@ const LABELS = {
     todo_table: "할 일",
     calendar_table: "일정",
     workspace: "내 일정",
-    board: "일정"
+    board: "일정",
+    place_title: "이름",
+    address: "주소",
+    lat: "위도",
+    lon: "경도",
+    category: "분류",
+    day: "일차",
+    date: "날짜",
+    note: "메모",
+    url: "링크",
+    sight: "명소",
+    food: "음식",
+    lodging: "숙소",
+    transport: "교통",
+    shop: "쇼핑",
+    other: "기타",
+    place_table: "장소"
   },
   fr: {
     title: "Titre",
@@ -1262,7 +1344,23 @@ const LABELS = {
     todo_table: "Tâches",
     calendar_table: "Calendrier",
     workspace: "Mon agenda",
-    board: "Agenda"
+    board: "Agenda",
+    place_title: "Nom",
+    address: "Adresse",
+    lat: "Latitude",
+    lon: "Longitude",
+    category: "Catégorie",
+    day: "Jour",
+    date: "Date",
+    note: "Note",
+    url: "Lien",
+    sight: "Visite",
+    food: "Restauration",
+    lodging: "Hébergement",
+    transport: "Transport",
+    shop: "Shopping",
+    other: "Autre",
+    place_table: "Lieux"
   },
   de: {
     title: "Titel",
@@ -1285,7 +1383,23 @@ const LABELS = {
     todo_table: "Aufgaben",
     calendar_table: "Kalender",
     workspace: "Mein Terminplan",
-    board: "Terminplan"
+    board: "Terminplan",
+    place_title: "Name",
+    address: "Adresse",
+    lat: "Breitengrad",
+    lon: "Längengrad",
+    category: "Kategorie",
+    day: "Tag",
+    date: "Datum",
+    note: "Notiz",
+    url: "Link",
+    sight: "Sehenswürdigkeit",
+    food: "Essen",
+    lodging: "Unterkunft",
+    transport: "Verkehr",
+    shop: "Einkaufen",
+    other: "Sonstiges",
+    place_table: "Orte"
   },
   es: {
     title: "Título",
@@ -1308,7 +1422,23 @@ const LABELS = {
     todo_table: "Tareas",
     calendar_table: "Calendario",
     workspace: "Mi agenda",
-    board: "Agenda"
+    board: "Agenda",
+    place_title: "Nombre",
+    address: "Dirección",
+    lat: "Latitud",
+    lon: "Longitud",
+    category: "Categoría",
+    day: "Día",
+    date: "Fecha",
+    note: "Nota",
+    url: "Enlace",
+    sight: "Lugar de interés",
+    food: "Comida",
+    lodging: "Alojamiento",
+    transport: "Transporte",
+    shop: "Compras",
+    other: "Otro",
+    place_table: "Lugares"
   },
   ar: {
     title: "العنوان",
@@ -1331,7 +1461,23 @@ const LABELS = {
     todo_table: "المهام",
     calendar_table: "التقويم",
     workspace: "جدولي",
-    board: "الجدول"
+    board: "الجدول",
+    place_title: "الاسم",
+    address: "العنوان",
+    lat: "خط العرض",
+    lon: "خط الطول",
+    category: "الفئة",
+    day: "اليوم",
+    date: "التاريخ",
+    note: "ملاحظة",
+    url: "الرابط",
+    sight: "معلم سياحي",
+    food: "طعام",
+    lodging: "إقامة",
+    transport: "مواصلات",
+    shop: "تسوق",
+    other: "أخرى",
+    place_table: "الأماكن"
   },
   ru: {
     title: "Название",
@@ -1354,7 +1500,23 @@ const LABELS = {
     todo_table: "Задачи",
     calendar_table: "Календарь",
     workspace: "Моё расписание",
-    board: "Расписание"
+    board: "Расписание",
+    place_title: "Название",
+    address: "Адрес",
+    lat: "Широта",
+    lon: "Долгота",
+    category: "Категория",
+    day: "День",
+    date: "Дата",
+    note: "Заметка",
+    url: "Ссылка",
+    sight: "Достопримечательность",
+    food: "Еда",
+    lodging: "Жильё",
+    transport: "Транспорт",
+    shop: "Покупки",
+    other: "Другое",
+    place_table: "Места"
   }
 };
 function scheduleLabel(locale, key) {
@@ -1384,17 +1546,39 @@ function calendarFields(locale = "zh") {
     { field_id: "ext", name: l("ext"), type: "json", nullable: true }
   ];
 }
+function placeFields(locale = "zh") {
+  const l = (k) => scheduleLabel(locale, k);
+  return [
+    { field_id: "title", name: l("place_title"), type: "text", required: true },
+    { field_id: "address", name: l("address"), type: "text", nullable: true },
+    { field_id: "lat", name: l("lat"), type: "number", nullable: true },
+    { field_id: "lon", name: l("lon"), type: "number", nullable: true },
+    { field_id: "category", name: l("category"), type: "select", nullable: true, options: PLACE_CATEGORIES.map((id) => ({ option_id: id, label: l(id) })) },
+    { field_id: "day", name: l("day"), type: "number", nullable: true },
+    { field_id: "date", name: l("date"), type: "date", nullable: true },
+    { field_id: "order", name: l("order"), type: "text", nullable: true },
+    { field_id: "note", name: l("note"), type: "text", nullable: true },
+    { field_id: "url", name: l("url"), type: "text", nullable: true },
+    { field_id: "ext", name: l("ext"), type: "json", nullable: true }
+  ];
+}
+const STANDARD_TABLES = {
+  todo: { schema: TODO_SCHEMA_ID, name: "todo_table", fields: todoFields },
+  calendar: { schema: CALENDAR_SCHEMA_ID, name: "calendar_table", fields: calendarFields },
+  place: { schema: PLACE_SCHEMA_ID, name: "place_table", fields: placeFields }
+};
 function standardTableOp(kind, args) {
   const locale = args.locale ?? "zh";
+  const table = STANDARD_TABLES[kind];
   return {
     op: "entity.create",
     entity_id: args.entity_id,
     type_id: "buckyos.table-source",
     parent_id: args.parent_id,
     order_key: args.order_key,
-    schema_id: kind === "todo" ? TODO_SCHEMA_ID : CALENDAR_SCHEMA_ID,
-    name: args.name ?? scheduleLabel(locale, kind === "todo" ? "todo_table" : "calendar_table"),
-    payload: { title_field_id: "title", fields: kind === "todo" ? todoFields(locale) : calendarFields(locale) }
+    schema_id: table.schema,
+    name: args.name ?? scheduleLabel(locale, table.name),
+    payload: { title_field_id: "title", fields: table.fields(locale) }
   };
 }
 const DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz";

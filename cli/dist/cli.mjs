@@ -2,7 +2,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import * as nodePath from "node:path";
 import { resolve as resolve$5, dirname as dirname$3 } from "node:path";
-import { BuckyOSSDK, RuntimeType, buckyos, namelib, VerifyHubClient, createAppInstanceId, parseSessionTokenClaims, pikg, controlSkeleton, aiwsContentDigest, AIWS_MANIFEST_VERSION, AIWS_MANIFEST_FILE, taskMgrTaskEventPath, ndm_proxy, ndn, objectUrl as objectUrl$1, ExecutorCommandStream, resolveBindings, noUiDialogs, createOps, orderKeyBetween, bindingsPayload, AIWS_PROTOCOL_VERSION, BindFailure, aiwsTarget, watchControl, buildControl, pullControl, exportBundle, AiwsFailure, tableDelete, optionAdd, fieldAdd, tableSet, tableInsert, textAppend, textDeleteBlocks, textReplaceAll, textReplaceBlock, move, rename, setProps, folderCreate, canvasCreate, blockCreate, NfspClient, AiwsSourceError, packBuildFiles, commitOps, aiwsPageUrl, templateDir, isSourcePath } from "buckyos/node";
+import { BuckyOSSDK, RuntimeType, buckyos, namelib, VerifyHubClient, createAppInstanceId, parseSessionTokenClaims, pikg, controlSkeleton, aiwsContentDigest, AIWS_MANIFEST_VERSION, AIWS_MANIFEST_FILE, taskMgrTaskEventPath, ndm_proxy, ndn, objectUrl as objectUrl$1, ExecutorCommandStream, resolveBindings, noUiDialogs, createOps, orderKeyBetween, bindingsPayload, AIWS_PROTOCOL_VERSION, BindFailure, aiwsTarget, watchControl, buildControl, pullControl, exportBundle, AiwsFailure, tableDelete, optionAdd, fieldAdd, tableSet, tableInsert, textAppend, textDeleteBlocks, textReplaceAll, textReplaceBlock, move, rename, setProps, folderCreate, canvasCreate, blockCreate, NfspClient, AiwsSourceError, packBuildFiles, commitOps, schemaMatches, SceneValidator, formatSceneProblems, aiwsPageUrl, templateDir, isSourcePath } from "buckyos/node";
 import * as provisionSdk from "buckyos/provision";
 import { providerErrorFromRpc, AiccLlmClient, LLMComputeException } from "buckyos/xllm";
 import { createHash } from "node:crypto";
@@ -2542,7 +2542,7 @@ function replPrompt(config) {
   return `buckyos[${profile}|${zone}|${identity}]> `;
 }
 const EMPTY_INPUT$3 = { type: "object", properties: {}, additionalProperties: false };
-const OBJECT_OUTPUT$i = { type: "object", additionalProperties: true };
+const OBJECT_OUTPUT$j = { type: "object", additionalProperties: true };
 function createAuthModule() {
   return {
     name: "auth",
@@ -2552,7 +2552,7 @@ function createAuthModule() {
         verb: "whoami",
         summary: "Show the effective principal and application identity",
         inputSchema: EMPTY_INPUT$3,
-        outputSchema: OBJECT_OUTPUT$i,
+        outputSchema: OBJECT_OUTPUT$j,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "read" },
         asyncMode: "sync",
@@ -2570,7 +2570,7 @@ function createAuthModule() {
         verb: "session-status",
         summary: "Show the in-memory session state without exposing credentials",
         inputSchema: EMPTY_INPUT$3,
-        outputSchema: OBJECT_OUTPUT$i,
+        outputSchema: OBJECT_OUTPUT$j,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "read" },
         asyncMode: "sync",
@@ -2591,7 +2591,7 @@ const EMPTY_INPUT$2 = {
   properties: {},
   additionalProperties: false
 };
-const OBJECT_OUTPUT$h = { type: "object", additionalProperties: true };
+const OBJECT_OUTPUT$i = { type: "object", additionalProperties: true };
 function createCoreModules(registry) {
   return [createCommandModule(registry), createConfigModule(), createCompletionModule(registry)];
 }
@@ -2604,7 +2604,7 @@ function createCommandModule(registry) {
         verb: "list",
         summary: "List registered modules and commands",
         inputSchema: EMPTY_INPUT$2,
-        outputSchema: OBJECT_OUTPUT$h,
+        outputSchema: OBJECT_OUTPUT$i,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "read" },
         asyncMode: "sync",
@@ -2637,7 +2637,7 @@ function createCommandModule(registry) {
           required: ["target_module", "target_verb"],
           additionalProperties: false
         },
-        outputSchema: OBJECT_OUTPUT$h,
+        outputSchema: OBJECT_OUTPUT$i,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "read" },
         asyncMode: "sync",
@@ -2659,7 +2659,7 @@ function createConfigModule() {
         verb: "list",
         summary: "List the global configuration and available profiles",
         inputSchema: EMPTY_INPUT$2,
-        outputSchema: OBJECT_OUTPUT$h,
+        outputSchema: OBJECT_OUTPUT$i,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "read" },
         asyncMode: "sync",
@@ -2690,7 +2690,7 @@ function createConfigModule() {
           },
           additionalProperties: false
         },
-        outputSchema: OBJECT_OUTPUT$h,
+        outputSchema: OBJECT_OUTPUT$i,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "read" },
         asyncMode: "sync",
@@ -2736,7 +2736,7 @@ function createConfigModule() {
           required: ["key", "value"],
           additionalProperties: false
         },
-        outputSchema: OBJECT_OUTPUT$h,
+        outputSchema: OBJECT_OUTPUT$i,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "write" },
         asyncMode: "sync",
@@ -2776,7 +2776,7 @@ function createConfigModule() {
           required: ["profile_name"],
           additionalProperties: false
         },
-        outputSchema: OBJECT_OUTPUT$h,
+        outputSchema: OBJECT_OUTPUT$i,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "write" },
         asyncMode: "sync",
@@ -2808,7 +2808,7 @@ function createConfigModule() {
           properties: { effective: { type: "boolean" } },
           additionalProperties: false
         },
-        outputSchema: OBJECT_OUTPUT$h,
+        outputSchema: OBJECT_OUTPUT$i,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "read" },
         asyncMode: "sync",
@@ -3050,7 +3050,7 @@ async function buckyosInfo(ctx) {
   );
 }
 const SERVICE_NAME = "system_config";
-const OBJECT_OUTPUT$g = { type: "object", additionalProperties: false };
+const OBJECT_OUTPUT$h = { type: "object", additionalProperties: false };
 const KEY_INPUT = {
   type: "object",
   properties: { key: { type: "string", minLength: 1 } },
@@ -3068,7 +3068,7 @@ function createSystemConfigModule() {
         positionals: [{ name: "key", description: "System-config key" }],
         inputSchema: KEY_INPUT,
         outputSchema: {
-          ...OBJECT_OUTPUT$g,
+          ...OBJECT_OUTPUT$h,
           properties: {
             key: { type: "string" },
             value: { type: "string" },
@@ -3111,7 +3111,7 @@ function createSystemConfigModule() {
           additionalProperties: false
         },
         outputSchema: {
-          ...OBJECT_OUTPUT$g,
+          ...OBJECT_OUTPUT$h,
           properties: {
             key: { type: "string" },
             items: { type: "array", items: { type: "string" } }
@@ -3165,7 +3165,7 @@ function setCommand() {
       additionalProperties: false
     },
     outputSchema: {
-      ...OBJECT_OUTPUT$g,
+      ...OBJECT_OUTPUT$h,
       properties: { key: { type: "string" }, updated: { type: "boolean" } },
       required: ["key", "updated"]
     },
@@ -3204,7 +3204,7 @@ function setFileCommand() {
       additionalProperties: false
     },
     outputSchema: {
-      ...OBJECT_OUTPUT$g,
+      ...OBJECT_OUTPUT$h,
       properties: { key: { type: "string" }, updated: { type: "boolean" } },
       required: ["key", "updated"]
     },
@@ -3241,7 +3241,7 @@ function mutationCommand(options) {
       additionalProperties: false
     },
     outputSchema: {
-      ...OBJECT_OUTPUT$g,
+      ...OBJECT_OUTPUT$h,
       properties: {
         key: { type: "string" },
         [options.resultProperty]: { type: "boolean" }
@@ -4672,7 +4672,7 @@ async function readSkillDirectory(root, limit) {
   await walk(realRoot, "");
   return { files, ignored };
 }
-const PACKAGE_VERSION = "0.7.228";
+const PACKAGE_VERSION = "0.7.229";
 const TOOL_VERSION = PACKAGE_VERSION;
 const SDK_VERSION = PACKAGE_VERSION;
 const PROTOCOL_VERSION = "1";
@@ -4692,7 +4692,7 @@ const SAFE_GENERATED_FILE = /^[A-Za-z0-9._-]+$/;
 const CYOBJ_FILE = /^pkg:[0-9a-f]{64}\.cyobj$/;
 const MODEL_PACKAGE_META_FILE = "model.package_meta.json";
 const MODEL_CLOSURE_FILE = "model.closure.json";
-const OBJECT_OUTPUT$f = { type: "object", additionalProperties: true };
+const OBJECT_OUTPUT$g = { type: "object", additionalProperties: true };
 const APP_KINDS = ["static-web", "script", "docker", "agent", "agent-skills", "aiws-controls", "ext-tools", "model"];
 const PATH_KINDS = {
   "static-web": { key: "web", category: "web", selectorType: "static" },
@@ -4754,7 +4754,7 @@ function createPikgModule(dependencies = {}) {
           },
           additionalProperties: false
         },
-        outputSchema: OBJECT_OUTPUT$f,
+        outputSchema: OBJECT_OUTPUT$g,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "read" },
         asyncMode: "sync",
@@ -4811,7 +4811,7 @@ function createPikgModule(dependencies = {}) {
           },
           additionalProperties: false
         },
-        outputSchema: OBJECT_OUTPUT$f,
+        outputSchema: OBJECT_OUTPUT$g,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "write" },
         asyncMode: "sync",
@@ -4857,7 +4857,7 @@ function createPikgModule(dependencies = {}) {
           },
           additionalProperties: false
         },
-        outputSchema: OBJECT_OUTPUT$f,
+        outputSchema: OBJECT_OUTPUT$g,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "write" },
         asyncMode: "sync",
@@ -4882,7 +4882,7 @@ function createPikgModule(dependencies = {}) {
           properties: { dist_dir: { type: "string", minLength: 1 } },
           additionalProperties: false
         },
-        outputSchema: OBJECT_OUTPUT$f,
+        outputSchema: OBJECT_OUTPUT$g,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "write" },
         asyncMode: "sync",
@@ -4902,7 +4902,7 @@ function createPikgModule(dependencies = {}) {
           required: ["pikg_path"],
           additionalProperties: false
         },
-        outputSchema: OBJECT_OUTPUT$f,
+        outputSchema: OBJECT_OUTPUT$g,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "read" },
         asyncMode: "sync",
@@ -4939,7 +4939,7 @@ function createPikgModule(dependencies = {}) {
           required: ["pikg_path"],
           additionalProperties: false
         },
-        outputSchema: OBJECT_OUTPUT$f,
+        outputSchema: OBJECT_OUTPUT$g,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "write" },
         asyncMode: "sync",
@@ -4965,7 +4965,7 @@ function createPikgModule(dependencies = {}) {
           properties: { meta_dir: { type: "string", minLength: 1 } },
           additionalProperties: false
         },
-        outputSchema: OBJECT_OUTPUT$f,
+        outputSchema: OBJECT_OUTPUT$g,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "destructive" },
         asyncMode: "sync",
@@ -7152,7 +7152,7 @@ const CONTROL_PANEL_SERVICE = "control-panel";
 const PLAN_SCHEMA_VERSION = 4;
 const STAGING_RELEASE_TIMEOUT_MS = 5e3;
 const ZIP_LOCAL_MAGIC = [80, 75, 3, 4];
-const OBJECT_OUTPUT$e = { type: "object", additionalProperties: true };
+const OBJECT_OUTPUT$f = { type: "object", additionalProperties: true };
 const INSTALL_POLICIES = [
   "strict-public",
   "normal",
@@ -7164,7 +7164,7 @@ const INSPECTION_CORE_KEYS = ["schema_version", "plan", "resolution_status", "st
 function createAppModule(dependencies = {}) {
   const commands = [
     fetchCommand(dependencies),
-    listCommand$3(),
+    listCommand$4(),
     getCommand$3(),
     installCommand$1(dependencies),
     upgradeCommand(dependencies),
@@ -7208,7 +7208,7 @@ function cancelCommand$1() {
       required: ["task_id"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$e,
+    outputSchema: OBJECT_OUTPUT$f,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "write" },
     asyncMode: "sync",
@@ -7243,7 +7243,7 @@ function fetchCommand(dependencies) {
       target: { type: "object", additionalProperties: true },
       install_params: { type: "object", additionalProperties: true }
     }),
-    outputSchema: OBJECT_OUTPUT$e,
+    outputSchema: OBJECT_OUTPUT$f,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "sync",
@@ -7255,12 +7255,12 @@ function fetchCommand(dependencies) {
     handler: async (ctx, input) => await fetchApp(ctx, input, dependencies)
   };
 }
-function listCommand$3() {
+function listCommand$4() {
   return {
     verb: "list",
     summary: "List visible installed Apps",
     inputSchema: emptyInputSchema(),
-    outputSchema: OBJECT_OUTPUT$e,
+    outputSchema: OBJECT_OUTPUT$f,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "sync",
@@ -7321,7 +7321,7 @@ function installCommand$1(dependencies) {
       install_params: { type: "object", additionalProperties: true },
       policy: { type: "string", enum: [...INSTALL_POLICIES] }
     }),
-    outputSchema: OBJECT_OUTPUT$e,
+    outputSchema: OBJECT_OUTPUT$f,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "write" },
     asyncMode: "either",
@@ -7370,7 +7370,7 @@ function upgradeCommand(dependencies) {
       },
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$e,
+    outputSchema: OBJECT_OUTPUT$f,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "write" },
     asyncMode: "either",
@@ -7499,7 +7499,7 @@ function statusCommand$1() {
       properties: { app_name: { type: "string", minLength: 1 } },
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$e,
+    outputSchema: OBJECT_OUTPUT$f,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "sync",
@@ -7548,7 +7548,7 @@ function publishCommand(dependencies) {
       required: ["pikg"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$e,
+    outputSchema: OBJECT_OUTPUT$f,
     resultSchemaVersion: 2,
     access: { mode: "fixed", level: "write" },
     asyncMode: "sync",
@@ -7592,7 +7592,7 @@ function publishedCommand() {
       properties: { all: { type: "boolean" } },
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$e,
+    outputSchema: OBJECT_OUTPUT$f,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "sync",
@@ -7620,7 +7620,7 @@ function unpublishCommand() {
       required: ["package"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$e,
+    outputSchema: OBJECT_OUTPUT$f,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "write" },
     asyncMode: "sync",
@@ -7670,7 +7670,7 @@ function rollbackCommand(dependencies) {
       required: ["app_name"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$e,
+    outputSchema: OBJECT_OUTPUT$f,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "write" },
     asyncMode: "either",
@@ -7710,7 +7710,7 @@ function reconfigureCommand(dependencies) {
       required: ["app_name", "install_params"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$e,
+    outputSchema: OBJECT_OUTPUT$f,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "write" },
     asyncMode: "either",
@@ -9025,7 +9025,7 @@ function selectorCommand(options) {
       required: ["app_name"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$e,
+    outputSchema: OBJECT_OUTPUT$f,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: options.access },
     asyncMode: options.asyncMode,
@@ -9197,7 +9197,7 @@ function toHex(bytes) {
   return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 const CONTROL_PANEL$4 = "control-panel";
-const OBJECT_OUTPUT$d = { type: "object", additionalProperties: true };
+const OBJECT_OUTPUT$e = { type: "object", additionalProperties: true };
 function createDiagnosticModule(dependencies = {}) {
   return {
     name: "diagnostic",
@@ -9236,7 +9236,7 @@ function collectCommand() {
       required: ["services"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$d,
+    outputSchema: OBJECT_OUTPUT$e,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "privileged" },
     asyncMode: "task",
@@ -9290,7 +9290,7 @@ function exportCommand$2(dependencies) {
       required: ["bundle_id", "path"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$d,
+    outputSchema: OBJECT_OUTPUT$e,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "privileged" },
     asyncMode: "sync",
@@ -9332,7 +9332,7 @@ function compact$2(value) {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== void 0));
 }
 const CONTROL_PANEL$3 = "control-panel";
-const OBJECT_OUTPUT$c = { type: "object", additionalProperties: true };
+const OBJECT_OUTPUT$d = { type: "object", additionalProperties: true };
 const LOG_LEVELS = ["error", "warning", "info", "debug", "trace"];
 function createLogModule(dependencies = {}) {
   return {
@@ -9353,7 +9353,7 @@ function servicesCommand() {
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     outputSchema: {
       type: "object",
-      properties: { services: { type: "array", items: OBJECT_OUTPUT$c } },
+      properties: { services: { type: "array", items: OBJECT_OUTPUT$d } },
       required: ["services"],
       additionalProperties: false
     },
@@ -9426,7 +9426,7 @@ function tailCommand(dependencies) {
       }
     ],
     inputSchema: filterSchema({ from: { type: "string", enum: ["start", "end"] } }),
-    outputSchema: OBJECT_OUTPUT$c,
+    outputSchema: OBJECT_OUTPUT$d,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "stream",
@@ -9482,7 +9482,7 @@ function exportCommand$1(dependencies) {
       ...filterSchema({ path: { type: "string", minLength: 1 } }),
       required: ["path"]
     },
-    outputSchema: OBJECT_OUTPUT$c,
+    outputSchema: OBJECT_OUTPUT$d,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "sync",
@@ -9634,15 +9634,15 @@ function abortableSleep$1(milliseconds, signal) {
 }
 const TASK_MANAGER = "task-manager";
 const CONTROL_PANEL$2 = "control-panel";
-const OBJECT_OUTPUT$b = { type: "object", additionalProperties: true };
+const OBJECT_OUTPUT$c = { type: "object", additionalProperties: true };
 function createTaskModule() {
   return {
     name: "task",
     summary: "Inspect, wait for, cancel, and retry durable Tasks",
-    commands: [listCommand$2(), getCommand$2(), waitCommand(), cancelCommand(), retryCommand()]
+    commands: [listCommand$3(), getCommand$2(), waitCommand(), cancelCommand(), retryCommand()]
   };
 }
-function listCommand$2() {
+function listCommand$3() {
   return {
     verb: "list",
     summary: "List visible Tasks",
@@ -9737,7 +9737,7 @@ function getCommand$2() {
       required: ["task_id"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$b,
+    outputSchema: OBJECT_OUTPUT$c,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "sync",
@@ -9778,7 +9778,7 @@ function waitCommand() {
     summary: "Stream changes until a Task becomes terminal",
     positionals: [{ name: "task_id", description: "Opaque Task ID", required: true }],
     inputSchema: taskIdSchema(),
-    outputSchema: OBJECT_OUTPUT$b,
+    outputSchema: OBJECT_OUTPUT$c,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "stream",
@@ -9829,7 +9829,7 @@ function cancelCommand() {
       required: ["task_id"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$b,
+    outputSchema: OBJECT_OUTPUT$c,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "write" },
     asyncMode: "sync",
@@ -9872,7 +9872,7 @@ function retryCommand() {
       required: ["task_id"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$b,
+    outputSchema: OBJECT_OUTPUT$c,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "write" },
     asyncMode: "either",
@@ -9946,7 +9946,7 @@ function invalidResponse$1(label) {
   throw new ToolError("INVALID_SERVICE_RESPONSE", `${label} is invalid`, EXIT_INTERNAL);
 }
 const sdk = provisionSdk;
-const OBJECT_OUTPUT$a = { type: "object", additionalProperties: true };
+const OBJECT_OUTPUT$b = { type: "object", additionalProperties: true };
 const ROOT_OPTION = {
   name: "root",
   description: "Installed BuckyOS root on this machine (BUCKYOS_ROOT); read by status/check, written by activate",
@@ -10030,7 +10030,7 @@ function statusCommand(deps) {
       additionalProperties: false
     },
     outputSchema: {
-      ...OBJECT_OUTPUT$a,
+      ...OBJECT_OUTPUT$b,
       properties: {
         root: { type: "string" },
         state: {
@@ -10068,7 +10068,7 @@ function checkCommand(deps) {
       additionalProperties: false
     },
     outputSchema: {
-      ...OBJECT_OUTPUT$a,
+      ...OBJECT_OUTPUT$b,
       properties: {
         ready: { type: "boolean" },
         root: { type: "string" },
@@ -10116,7 +10116,7 @@ function activateCommand(deps) {
       additionalProperties: false
     },
     outputSchema: {
-      ...OBJECT_OUTPUT$a,
+      ...OBJECT_OUTPUT$b,
       properties: {
         root: { type: "string" },
         state: { type: "string", enum: ["configured"] },
@@ -10398,7 +10398,7 @@ function inputFingerprint(input) {
   hash.update(new TextEncoder().encode(JSON.stringify(material)));
   return hash.digestHex();
 }
-const OBJECT_OUTPUT$9 = { type: "object", additionalProperties: true };
+const OBJECT_OUTPUT$a = { type: "object", additionalProperties: true };
 const SKILLS_SUB_PKG = "agent_skills";
 const SKILL_SCOPES = ["ui", "work"];
 const IMPORT_SCOPES = ["work", "ui", "plan"];
@@ -10439,7 +10439,7 @@ function command$1(definition) {
       required: ["agent_id", ...required ?? []],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$9,
+    outputSchema: OBJECT_OUTPUT$a,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level },
     asyncMode: "sync",
@@ -10475,7 +10475,7 @@ function createSkillModule(dependencies = {}) {
           "buckyos skill list --agent jarvis.example.zone --kind work --scope ui",
           "buckyos skill list --agent jarvis.example.zone --all --stats"
         ],
-        handler: async (ctx, input) => await listCommand$1(ctx, input)
+        handler: async (ctx, input) => await listCommand$2(ctx, input)
       }),
       command$1({
         verb: "status",
@@ -10724,7 +10724,7 @@ function createSkillModule(dependencies = {}) {
     ]
   };
 }
-async function listCommand$1(ctx, input) {
+async function listCommand$2(ctx, input) {
   const agentId = agentIdFrom(input);
   const scope = inputString(input, "scope");
   let kind = inputString(input, "kind");
@@ -11211,7 +11211,7 @@ function base64(bytes) {
   return btoa(binary);
 }
 const CONTROL_PANEL$1 = "control-panel";
-const OBJECT_OUTPUT$8 = { type: "object", additionalProperties: true };
+const OBJECT_OUTPUT$9 = { type: "object", additionalProperties: true };
 const ID$2 = { type: "string", minLength: 1 };
 const DEVICE_PREFIX = "exec-";
 const AGENT_RUNTIME_ACTIONS = ["list", "enable", "disable", "default"];
@@ -11385,7 +11385,7 @@ function command(definition) {
   const { level, properties, required, ...rest } = definition;
   return {
     inputSchema: { type: "object", properties, required: required ?? [], additionalProperties: false },
-    outputSchema: OBJECT_OUTPUT$8,
+    outputSchema: OBJECT_OUTPUT$9,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level },
     asyncMode: "sync",
@@ -11467,7 +11467,7 @@ function agentRuntimeCommand() {
       required: ["action", "agent_id"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$8,
+    outputSchema: OBJECT_OUTPUT$9,
     resultSchemaVersion: 1,
     access: { mode: "operation", operationIdField: "action", possibleLevels: ["read", "write"] },
     asyncMode: "sync",
@@ -11656,7 +11656,7 @@ async function revoke(ctx, input) {
   return { runtime_id: device.runtime_id, executor_id: device.executor_id, revoked: true, assigned_to: assigned, impacts, ...revoked };
 }
 const CONTROL_PANEL = "control-panel";
-const OBJECT_OUTPUT$7 = { type: "object", additionalProperties: true };
+const OBJECT_OUTPUT$8 = { type: "object", additionalProperties: true };
 const AGENT_POSITIONAL = {
   name: "agent_id",
   description: "Agent ID as `agent list` prints it (raw host name, e.g. jarvis.example.zone)"
@@ -11687,7 +11687,7 @@ function createAgentModule() {
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
         outputSchema: {
           type: "object",
-          properties: { agents: { type: "array", items: OBJECT_OUTPUT$7 } },
+          properties: { agents: { type: "array", items: OBJECT_OUTPUT$8 } },
           required: ["agents"],
           additionalProperties: false
         },
@@ -11713,7 +11713,7 @@ function createAgentModule() {
         summary: "Get one Agent: profile, settings, install state, template, and runtime",
         positionals: [AGENT_POSITIONAL],
         inputSchema: AGENT_INPUT,
-        outputSchema: OBJECT_OUTPUT$7,
+        outputSchema: OBJECT_OUTPUT$8,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "read" },
         asyncMode: "sync",
@@ -11726,7 +11726,7 @@ function createAgentModule() {
         summary: "Get the public profile (display name, bio, avatar) of an Agent",
         positionals: [AGENT_POSITIONAL],
         inputSchema: AGENT_INPUT,
-        outputSchema: OBJECT_OUTPUT$7,
+        outputSchema: OBJECT_OUTPUT$8,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "read" },
         asyncMode: "sync",
@@ -11767,8 +11767,8 @@ function createAgentModule() {
           type: "object",
           properties: {
             agent_id: { type: "string" },
-            before: OBJECT_OUTPUT$7,
-            profile: OBJECT_OUTPUT$7
+            before: OBJECT_OUTPUT$8,
+            profile: OBJECT_OUTPUT$8
           },
           required: ["agent_id", "before", "profile"],
           additionalProperties: false
@@ -11836,7 +11836,7 @@ function createAgentModule() {
           required: ["agent_id"],
           additionalProperties: false
         },
-        outputSchema: OBJECT_OUTPUT$7,
+        outputSchema: OBJECT_OUTPUT$8,
         resultSchemaVersion: 1,
         access: { mode: "fixed", level: "write" },
         asyncMode: "sync",
@@ -11874,7 +11874,7 @@ function createAgentModule() {
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
         outputSchema: {
           type: "object",
-          properties: { templates: { type: "array", items: OBJECT_OUTPUT$7 } },
+          properties: { templates: { type: "array", items: OBJECT_OUTPUT$8 } },
           required: ["templates"],
           additionalProperties: false
         },
@@ -11922,7 +11922,7 @@ function templateDeleteCommand() {
       required: ["template_id"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$7,
+    outputSchema: OBJECT_OUTPUT$8,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "destructive" },
     asyncMode: "sync",
@@ -11957,7 +11957,7 @@ function templateUpdateCommand() {
       required: ["agent_id"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$7,
+    outputSchema: OBJECT_OUTPUT$8,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "write" },
     asyncMode: "sync",
@@ -12057,7 +12057,7 @@ async function callAgent(ctx, method, params) {
     throw error;
   }
 }
-const OBJECT_OUTPUT$6 = { type: "object", additionalProperties: true };
+const OBJECT_OUTPUT$7 = { type: "object", additionalProperties: true };
 const DAY_MS$1 = 864e5;
 const EXPIRES_HELP = "1d, 7d (default), 30d, none, or an RFC 3339 time";
 function createShareModule() {
@@ -12066,7 +12066,7 @@ function createShareModule() {
     summary: "Share files and folders as links, and manage what you have shared",
     commands: [
       createCommand(),
-      listCommand(),
+      listCommand$1(),
       getCommand$1(),
       updateCommand(),
       stopCommand(),
@@ -12168,7 +12168,7 @@ function createCommand() {
       required: ["path"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$6,
+    outputSchema: OBJECT_OUTPUT$7,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "write" },
     asyncMode: "either",
@@ -12213,7 +12213,7 @@ function createCommand() {
     }
   };
 }
-function listCommand() {
+function listCommand$1() {
   return {
     verb: "list",
     summary: "List your shares",
@@ -12237,7 +12237,7 @@ function listCommand() {
       },
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$6,
+    outputSchema: OBJECT_OUTPUT$7,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "sync",
@@ -12269,7 +12269,7 @@ function getCommand$1() {
       required: ["share_id"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$6,
+    outputSchema: OBJECT_OUTPUT$7,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "sync",
@@ -12306,7 +12306,7 @@ function updateCommand() {
       required: ["share_id"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$6,
+    outputSchema: OBJECT_OUTPUT$7,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "write" },
     asyncMode: "sync",
@@ -12350,7 +12350,7 @@ function stopCommand() {
       required: ["share_id"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$6,
+    outputSchema: OBJECT_OUTPUT$7,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "destructive" },
     asyncMode: "sync",
@@ -12382,7 +12382,7 @@ function statsCommand() {
       },
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$6,
+    outputSchema: OBJECT_OUTPUT$7,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "sync",
@@ -12402,7 +12402,7 @@ function statsCommand() {
   };
 }
 const AICC = "aicc";
-const OBJECT_OUTPUT$5 = { type: "object", additionalProperties: true };
+const OBJECT_OUTPUT$6 = { type: "object", additionalProperties: true };
 const EMPTY_INPUT = { type: "object", properties: {}, additionalProperties: false };
 const RANGES = ["last1d", "last7d", "last30d"];
 const GROUPS = [
@@ -12458,7 +12458,7 @@ function aiccCommand(command2) {
       required: options.filter((option) => option.required).map((option) => option.name.replaceAll("-", "_")),
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$5,
+    outputSchema: OBJECT_OUTPUT$6,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: command2.level },
     asyncMode: "sync",
@@ -12623,7 +12623,7 @@ function tokenCommand() {
       required: ["action"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$5,
+    outputSchema: OBJECT_OUTPUT$6,
     resultSchemaVersion: 1,
     access: { mode: "operation", operationIdField: "action", possibleLevels: ["read", "write", "destructive"] },
     asyncMode: "sync",
@@ -12708,7 +12708,7 @@ function readCommand$2(options) {
     summary: options.summary,
     description: options.description,
     inputSchema: EMPTY_INPUT,
-    outputSchema: OBJECT_OUTPUT$5,
+    outputSchema: OBJECT_OUTPUT$6,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "sync",
@@ -12731,7 +12731,7 @@ function routingCommand() {
       properties: { view: { type: "string", minLength: 1 }, json: { type: "boolean" } },
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$5,
+    outputSchema: OBJECT_OUTPUT$6,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "sync",
@@ -12800,7 +12800,7 @@ function usecaseCommand() {
       required: ["action", "usecase"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$5,
+    outputSchema: OBJECT_OUTPUT$6,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "write" },
     asyncMode: "sync",
@@ -12872,7 +12872,7 @@ function routingGroupCommand() {
       required: ["action"],
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$5,
+    outputSchema: OBJECT_OUTPUT$6,
     resultSchemaVersion: 1,
     access: { mode: "operation", operationIdField: "action", possibleLevels: ["read", "write", "destructive"] },
     asyncMode: "sync",
@@ -12954,7 +12954,7 @@ function usageCommand() {
       },
       additionalProperties: false
     },
-    outputSchema: OBJECT_OUTPUT$5,
+    outputSchema: OBJECT_OUTPUT$6,
     resultSchemaVersion: 1,
     access: { mode: "fixed", level: "read" },
     asyncMode: "sync",
@@ -12998,6 +12998,91 @@ function timeRange(input) {
     throw new UsageError("ARGUMENT_CONFLICT", "--range cannot be combined with --since");
   }
   return { kind: "explicit", start_time_ms: since, end_time_ms: until ?? Date.now() };
+}
+const MSG_CENTER = "msg-center";
+const OBJECT_OUTPUT$5 = { type: "object", additionalProperties: true };
+const ITEMS_OUTPUT = {
+  type: "object",
+  properties: { items: { type: "array", items: OBJECT_OUTPUT$5 } },
+  required: ["items"],
+  additionalProperties: true
+};
+function createGroupModule() {
+  return {
+    name: "group",
+    summary: "List the groups you are in and who is in a group",
+    commands: [listCommand(), membersCommand()]
+  };
+}
+async function call$4(ctx, method, params) {
+  const result = expectObject$4(await callService(ctx, MSG_CENTER, method, params), method);
+  if (!Array.isArray(result.items)) {
+    throw new ToolError("INVALID_SERVICE_RESPONSE", `${method} items must be an array`, EXIT_INTERNAL);
+  }
+  return result;
+}
+function text$1(value) {
+  return typeof value === "string" && value.trim() ? value : void 0;
+}
+function listCommand() {
+  return {
+    verb: "list",
+    summary: "List the groups the caller is a member of",
+    description: "One line per group: its DID, its name and the caller's role there. An Agent sees the groups it was invited into.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    outputSchema: ITEMS_OUTPUT,
+    resultSchemaVersion: 1,
+    access: { mode: "fixed", level: "read" },
+    asyncMode: "sync",
+    requiresSession: true,
+    examples: ["buckyos group list"],
+    handler: async (ctx) => {
+      const result = await call$4(ctx, "group.list_by_member", {});
+      const items = result.items.map((group) => {
+        const doc = group.doc ?? {};
+        const profile = doc.profile ?? {};
+        const member = group.member ?? {};
+        return {
+          group_did: doc.id ?? group.group_did ?? null,
+          name: text$1(profile.name) ?? null,
+          role: member.role ?? null,
+          state: member.state ?? null
+        };
+      });
+      return { items, joined: Array.isArray(result.joined) ? result.joined : [] };
+    }
+  };
+}
+function membersCommand() {
+  return {
+    verb: "members",
+    summary: "List the members of a group",
+    description: "Every member record the caller may see: DID, role (owner, admin, member) and state (joined, invited, …). Members of other Zones are listed by their DID too; a group that hides its member list from ordinary members refuses it (member-list-hidden).",
+    positionals: [{ name: "group_did", description: "The group's DID, as `group list` shows it", required: true }],
+    inputSchema: {
+      type: "object",
+      properties: { group_did: { type: "string", minLength: 5 } },
+      required: ["group_did"],
+      additionalProperties: false
+    },
+    outputSchema: ITEMS_OUTPUT,
+    resultSchemaVersion: 1,
+    access: { mode: "fixed", level: "read" },
+    asyncMode: "sync",
+    requiresSession: true,
+    examples: ["buckyos group members did:bns:kyoto-trip.alice"],
+    handler: async (ctx, input) => {
+      const groupDid = requiredInputString(input, "group_did");
+      const result = await call$4(ctx, "group.list_members", { group_did: groupDid });
+      const items = result.items.map((member) => ({
+        did: member.member_did,
+        role: member.role ?? null,
+        state: member.state ?? null,
+        kind: member.entity_kind ?? null
+      }));
+      return { group_did: groupDid, items };
+    }
+  };
 }
 const OBJECT_OUTPUT$4 = { type: "object", additionalProperties: true };
 const SERVICE$2 = "nfs-server";
@@ -14172,7 +14257,8 @@ const NOT_DATA = /* @__PURE__ */ new Set([
 ]);
 const BUILTIN_SIZE = {
   todo: { w: 420, h: 520 },
-  calendar: { w: 860, h: 620 }
+  calendar: { w: 860, h: 620 },
+  map: { w: 720, h: 520 }
 };
 function givenOnly(title) {
   return (ctx) => {
@@ -14223,10 +14309,10 @@ function freeName(taken, base) {
 const placeCommand = {
   verb: "place",
   summary: "Place a control on a canvas the way a person inserts it: its on_bind settles its data (none → created, one → bound); give a binding where it would ask",
-  description: "CONTROL is `todo`, `calendar` or a definition of the workspace (its entity id, or its identity <author_did>#<name>). Bindings you give (--bind \"photos=d1;votes=t1,t2\", a list for a `many` binding) are taken; the rest follow the control's on_bind with no dialogs: a choice a person would make fails with NEEDS_UI naming the binding to give. Data it creates (a standard table, a composite's declared table or folder) goes into the canvas's content folder, owned by the control. A composite's on_init_control actions (e.g. preparing a ballot) are listed in `then`: run them yourself (the Desktop runs them for a person). An HTML control whose own script decides its data (on_bind \"script\", see its AGENT.md) is not run here: give its bindings with --bind; a required one missing fails with NEEDS_UI.",
+  description: "CONTROL is `todo`, `calendar`, `map` or a definition of the workspace (its entity id, or its identity <author_did>#<name>). Bindings you give (--bind \"photos=d1;votes=t1,t2\", a list for a `many` binding) are taken; the rest follow the control's on_bind with no dialogs: a choice a person would make fails with NEEDS_UI naming the binding to give. Data it creates (a standard table, a composite's declared table or folder) goes into the canvas's content folder, owned by the control. A composite's on_init_control actions (e.g. preparing a ballot) are listed in `then`: run them yourself (the Desktop runs them for a person). An HTML control whose own script decides its data (on_bind \"script\", see its AGENT.md) is not run here: give its bindings with --bind; a required one missing fails with NEEDS_UI.",
   positionals: [{
     name: "control",
-    description: "todo | calendar | a definition id | <author_did>#<name>",
+    description: "todo | calendar | map | a definition id | <author_did>#<name>",
     required: true
   }],
   options: [
@@ -14286,6 +14372,7 @@ const placeCommand = {
   examples: [
     "buckyos aiws place todo --workspace ws_… --surface sf_…",
     'buckyos aiws place calendar --workspace ws_… --surface sf_… --bind "events=t_cal"',
+    "buckyos aiws place map --workspace ws_… --surface sf_…",
     'buckyos aiws place did:bns:buckyos#photo-vote --workspace ws_… --surface sf_… --bind "photos=d_trip"'
   ],
   handler: async (ctx, input) => {
@@ -14314,7 +14401,7 @@ const placeCommand = {
     let op;
     let title = inputString(input, "title") ?? void 0;
     const id = `c${Math.random().toString(36).slice(2, 14)}`;
-    if (control === "todo" || control === "calendar") {
+    if (Object.hasOwn(BUILTIN_SIZE, control)) {
       const contract = expectObject$4(
         (await call(ctx, "control.describe", { kind: control })).control,
         "control"
@@ -14627,7 +14714,7 @@ const aclCommand = {
 const aclEditCommand = {
   verb: "acl-edit",
   summary: "Change permissions: `set <subject> <path> --allow … --deny …` (replaces that entry; both empty removes it), `rm <subject> <path>`, `group-add <id> [--title]`, `group-rm <id>`, `member-add <group> <members>`, `member-rm <group> <members>`, `anonymous on|off`, `bind <wish> <group|none> [--mode]`, `entry-add <group> --methods …`, `entry-close <entry_id> [--remove-members]`, `publish <path> [--name]`, `unpublish <path>`",
-  description: "Needs manage (giving or taking manage, or changing the members of a group holding it, is the owner's). Members: a principal, group:<system group>, contact:<your did>#<tag>, * (every unrestricted account of the Zone); a group is never a member of a group. @all and @guest never get manage or run; @guest exists only while anonymous access is on. A share entry leads into a group holding neither manage nor run. A canvas's data lives in its content folder, outside the canvas: set / rm on a canvas write the same entry on its content folder too, and on a canvas folder (or /surfaces) on the content folder of every canvas under it, all in one acl.set (as the Desktop's rule editor pairs a canvas with its content folder); `linked` in the answer lists them. Canvases made later are not covered: run the same set again (it is idempotent). One acl.set takes at most 500 entries: past 499 canvases, set the sub-folders one by one.",
+  description: "Needs manage (giving or taking manage, or changing the members of a group holding it, is the owner's). Members: a principal (a user id of this Zone, or the DID of a person of another Zone: named in a group with capabilities and neither manage nor run, they open the Workspace link and sign in with that DID, no invitation needed), group:<system group>, contact:<your did>#<tag>, * (every unrestricted account of the Zone); a group is never a member of a group. @all and @guest never get manage or run; @guest exists only while anonymous access is on. A share entry leads into a group holding neither manage nor run. A canvas's data lives in its content folder, outside the canvas: set / rm on a canvas write the same entry on its content folder too, and on a canvas folder (or /surfaces) on the content folder of every canvas under it, all in one acl.set (as the Desktop's rule editor pairs a canvas with its content folder); `linked` in the answer lists them. Canvases made later are not covered: run the same set again (it is idempotent). One acl.set takes at most 500 entries: past 499 canvases, set the sub-folders one by one.",
   positionals: [
     { name: "action", description: "set | rm | group-add | group-rm | member-add | member-rm | anonymous | bind | entry-add | entry-close | publish | unpublish", required: true },
     { name: "target", description: `set / rm: ${SUBJECT_HELP}; group-*, member-*, entry-add: group id; anonymous: on | off; bind, publish, unpublish: ${PATH_HELP}; entry-close: entry id`, required: false },
@@ -14640,7 +14727,7 @@ const aclEditCommand = {
     { name: "title", property: "title", description: "group-add: the group's title", type: "string" },
     { name: "description", property: "description", description: "group-add: what the group is for", type: "string" },
     { name: "mode", property: "mode", description: "bind: union (default) or intersection with the triggerer's permissions", type: "string", enum: ["union", "intersection"] },
-    { name: "methods", property: "methods", description: "entry-add: ways in, comma-separated: guest, password, self_register, did_login", type: "string" },
+    { name: "methods", property: "methods", description: "entry-add: guest (an anonymous visitor link; an invitation to sign in is made by the owner in the share panel)", type: "string" },
     { name: "expires-at", property: "expires_at", description: "entry-add: unix seconds", type: "integer" },
     { name: "max-joins", property: "max_joins", description: "entry-add: how many may join at most", type: "integer" },
     { name: "remove-members", property: "remove_members", description: "entry-close: those who joined through it leave the group too", type: "boolean" },
@@ -14673,7 +14760,7 @@ const aclEditCommand = {
     "buckyos aiws acl-edit set @all /data/工资 --deny read --workspace ws_abc",
     "buckyos aiws acl-edit set @topic-a-friends /surfaces/topic-a --allow read,comment,update --workspace ws_abc",
     "buckyos aiws acl-edit anonymous on --workspace ws_abc",
-    "buckyos aiws acl-edit entry-add visitors --methods guest,password --workspace ws_abc"
+    "buckyos aiws acl-edit entry-add visitors --methods guest --workspace ws_abc"
   ],
   handler: async (ctx, input) => {
     const workspace_id = requiredInputString(input, "workspace_id");
@@ -16600,6 +16687,14 @@ async function exportTemplate(ctx, input) {
   if (meta !== void 0 && (!meta || typeof meta !== "object" || Array.isArray(meta) || JSON.stringify(meta).length > 4096)) {
     throw new UsageError("AIWS_USAGE", "--meta: a JSON object of at most 4096 bytes (inline or a file)");
   }
+  const sceneText = inputString(input, "scene");
+  const scene = sceneText ? await jsonArgument(ctx, "scene", sceneText) : void 0;
+  if (scene !== void 0 && (!scene || typeof scene !== "object" || Array.isArray(scene) || typeof scene.schema !== "string")) {
+    throw new UsageError("AIWS_USAGE", "--scene: a JSON object { schema: <URL>, schema_obj_id?, wizard?, bindings? } (inline or a file)");
+  }
+  const schemaDocs = inputString(input, "schema_docs") ? await Promise.all(list(input, "schema_docs").map((f) => jsonArgument(ctx, "schema-docs", f))) : void 0;
+  if (schemaDocs && !scene)
+    throw new UsageError("AIWS_USAGE", "--schema-docs go with --scene");
   const template = {
     id,
     title: requiredInputString(input, "title"),
@@ -16607,7 +16702,9 @@ async function exportTemplate(ctx, input) {
     ...param ? { params: exportParams(param) } : {},
     ...inputString(input, "reset") ? { reset: { tables: list(input, "reset") } } : {},
     ...meta ? { meta } : {},
-    category: category ?? "workspace"
+    category: category ?? "workspace",
+    ...scene ? { data: scene } : {},
+    ...schemaDocs ? { schemas: schemaDocs } : {}
   };
   const out = getHost().path.resolve(ctx.cwd, requiredInputString(input, "out"));
   const spec = { surfaces: list(input, "surfaces"), ...inputString(input, "data") ? { data: list(input, "data") } : {}, template };
@@ -16635,16 +16732,16 @@ async function exportTemplate(ctx, input) {
   const result = {
     ok: true,
     bundle: await writeBundle(out, files),
-    template: { id: item.id, title: item.title, category: item.category, digest: item.digest, requires: item.requires },
+    template: { id: item.id, title: item.title, category: item.category, digest: item.digest, requires: item.requires, ...item.data ? { data: item.data } : {} },
     controls: controlSummary(manifest.controls)
   };
   return packBundle(ctx, input, out, id, result, { workspace_id: ws, templates: [spec] });
 }
 const templateCommand = {
   verb: "template",
-  summary: "Workspace templates (snapshots carried in control packages): `list` (the templates of your library), `create <pkg_id>#<template_id>` (a new Workspace from one: answers its workspace_id; with --workspace --parent its canvases in a Workspace you have), `export` (Surfaces of a Workspace as a template bundle with the controls it needs; --install saves it into your library, --pikg packs it)",
-  description: "create: --title names the new Workspace; --param k=v[,k=v…] sets the template’s params (typed as the template declares them; `template list` shows them; a comma not followed by `<name>=` stays in the value). Installing a template never creates a Workspace; each create makes an independent one. create --workspace <ws> --parent <path or id> puts the template’s canvases with their Blocks, content and the controls they need into that Workspace under the parent (/surfaces or a canvas folder) in one Commit, --title naming the first canvas: ids are remapped from --seed (default: --idempotency-key, else a new one), so the same seed again makes nothing and answers what that first time made, by the version it was made from (`created: false`). It answers root_id (the first canvas), roots, ids (the template’s entity ids → the new ones: find a Block the template names, e.g. `ids.lead`), created, version (of the package it was made from), trusted_html (false: the HTML controls it brought run only once a manager trusts them — the package’s risk level is not low and you do not manage them), path and, when the Workspace has a public origin, url (the canvas’s page). A template’s category decides the form: workspace → a new Workspace only, canvas and paper → --workspace only. export: --workspace, --surfaces s1,s2, --id and --title are required; --category (default workspace), --meta, --data e1,e2 carries data entities along, --param name:type[:default][,…] (type string | number | boolean) declares what a creator fills into {{params.<name>}}, --reset t1,t2 names tables a new Workspace starts without rows. It writes <out>/aiws/ (aiws-manifest.json at manifest_version 6 with the template in workspace_templates, controls/<dir>/ of the controls it needs, templates/<id>/); --install saves it straight into your library and --pikg packs it, as `ext-export` does.",
-  positionals: [{ name: "action", description: "list | create | export", required: true }, { name: "target", description: "create: <pkg_id>#<template_id>", required: false }],
+  summary: "Workspace templates (snapshots carried in control packages): `list` (the templates of your library; --schema filters scene templates by the schema of their data), `schema <pkg_id>#<template_id>` (what a scene template's data is: its schema with every $ref expanded, the wizard's steps, the bindings), `create <pkg_id>#<template_id>` (a new Workspace from one: answers its workspace_id; --data hands a scene template its data; with --workspace --parent its canvases in a Workspace you have), `export` (Surfaces of a Workspace as a template bundle with the controls it needs; --install saves it into your library, --pikg packs it)",
+  description: "create: --title names the new Workspace; --param k=v[,k=v…] sets the template’s params (typed as the template declares them; `template list` shows them; a comma not followed by `<name>=` stays in the value). Installing a template never creates a Workspace; each create makes an independent one. create --workspace <ws> --parent <path or id> puts the template’s canvases with their Blocks, content and the controls they need into that Workspace under the parent (/surfaces or a canvas folder) in one Commit, --title naming the first canvas: ids are remapped from --seed (default: --idempotency-key, else a new one), so the same seed again makes nothing and answers what that first time made, by the version it was made from (`created: false`). It answers root_id (the first canvas), roots, ids (the template’s entity ids → the new ones: find a Block the template names, e.g. `ids.lead`), created, version (of the package it was made from), trusted_html (false: the HTML controls it brought run only once a manager trusts them — the package’s risk level is not low and you do not manage them), path and, when the Workspace has a public origin, url (the canvas’s page). A template’s category decides the form: workspace → a new Workspace only, canvas and paper → --workspace only. A scene template (list shows `data: { schema, title }`) is made from data: `template schema <ref>` prints the JSON Schema of that data (every $ref expanded) with the wizard’s steps and the bindings; `template create <ref> --data <file|->` hands the whole JSON over — checked here first (every missing or invalid item by its JSON Pointer, non-zero exit, nothing created), then by the service, which puts it into the new Workspace mechanically (people into a group, rows into tables, {{data:/pointer}} placeholders) and keeps it as `template_data`; no wish runs. list --schema <URL> keeps the templates whose data is that schema (`…/team-trip/v*` matches every version). export: --workspace, --surfaces s1,s2, --id and --title are required; --category (default workspace), --meta, --data e1,e2 carries data entities along, --param name:type[:default][,…] (type string | number | boolean) declares what a creator fills into {{params.<name>}}, --reset t1,t2 names tables a new Workspace starts without rows, --scene <JSON|file> makes it a scene template ({ schema, wizard?, bindings? }; the schema documents it uses come along, --schema-docs f1,f2 adds your own). It writes <out>/aiws/ (aiws-manifest.json at manifest_version 7 with the template in workspace_templates, controls/<dir>/ of the controls it needs, templates/<id>/); --install saves it straight into your library and --pikg packs it, as `ext-export` does.",
+  positionals: [{ name: "action", description: "list | schema | create | export", required: true }, { name: "target", description: "schema, create: <pkg_id>#<template_id>", required: false }],
   options: [
     { name: "workspace", property: "workspace_id", description: "create: the Workspace to put the canvases in (default: a new one); export: Workspace id (ws_…)", type: "string" },
     { name: "parent", property: "parent", description: "create with --workspace: where the canvases go, /surfaces or a canvas folder (path or id)", type: "string" },
@@ -16653,7 +16750,10 @@ const templateCommand = {
     { name: "id", property: "id", description: "export: template id ([a-z0-9][a-z0-9-]{0,63})", type: "string" },
     { name: "title", property: "title", description: "create: title of the new Workspace (with --workspace: of the first canvas); export: title of the template", type: "string" },
     { name: "description", property: "description", description: "export: what the template is for", type: "string" },
-    { name: "data", property: "data", description: "export: data entity ids to carry along, comma-separated", type: "string" },
+    { name: "data", property: "data", description: "create: a scene template's data, a JSON file or - (stdin); export: data entity ids to carry along, comma-separated", type: "string" },
+    { name: "schema", property: "schema", description: "list: only scene templates whose data is this schema (a URL; …/v* matches every version)", type: "string" },
+    { name: "scene", property: "scene", description: "export: make it a scene template, { schema, wizard?, bindings? } as JSON inline or a file", type: "string" },
+    { name: "schema-docs", property: "schema_docs", description: "export with --scene: your own schema documents (JSON files), comma-separated", type: "string" },
     { name: "param", property: "param", description: "create: k=v[,k=v…]; export: name:type[:default][,…]", type: "string" },
     { name: "reset", property: "reset", description: "export: tables a new Workspace starts without rows, comma-separated", type: "string" },
     { name: "category", property: "category", description: "export: workspace (default: a new Workspace, with its permission design) | canvas (added into a Workspace) | paper (a Topic's reading paper, a canvas)", type: "string", enum: [...TEMPLATE_CATEGORIES] },
@@ -16664,8 +16764,11 @@ const templateCommand = {
   inputSchema: {
     type: "object",
     properties: {
-      action: { type: "string", enum: ["list", "create", "export"] },
+      action: { type: "string", enum: ["list", "schema", "create", "export"] },
       target: { type: "string" },
+      schema: { type: "string" },
+      scene: { type: "string" },
+      schema_docs: { type: "string" },
       workspace_id: { type: "string" },
       parent: { type: "string" },
       seed: { type: "string" },
@@ -16692,6 +16795,9 @@ const templateCommand = {
   examples: [
     "buckyos aiws template list",
     'buckyos aiws template create team-pack.alice.bns.did#team-board --title "Ops board" --param team_name=Ops',
+    'buckyos aiws template list --schema "https://ndn.buckyos.org/schemas/team-trip/v*"',
+    "buckyos aiws template schema team-trip.buckyos#team-trip",
+    'buckyos aiws template create team-trip.buckyos#team-trip --title "Kyoto in April" --data trip.json',
     'buckyos aiws template create paper.alice.bns.did#morning --workspace ws_abc --parent "/surfaces/AI 芯片/2026-11" --seed ai-chips-20261130-am --title "11 月 30 日早报" --param "topic=AI 芯片,date=2026-11-30"',
     'buckyos aiws template export --workspace ws_abc --surfaces sf_board --id team-board --title "Team task board" --param team_name:string:Team --reset tasks --out ./team-pack --install',
     `buckyos aiws template export --workspace ws_abc --surfaces sf_issue --id weekly --title "Weekly issue" --category canvas --meta '{"kind":"reading"}' --out ./weekly-pack --pikg`
@@ -16701,17 +16807,48 @@ const templateCommand = {
     if (action === "list") {
       const library = await aiws(ctx, "ext.list_library", {});
       const packages = Array.isArray(library.packages) ? library.packages : [];
-      return { ok: true, templates: packages.flatMap((p) => (p.templates ?? []).map((t) => ({ ref: `${p.pkg_id}#${t.id}`, pkg_id: p.pkg_id, version: p.version, ...t }))) };
+      const schema = inputString(input, "schema");
+      const rows = packages.flatMap((p) => (p.templates ?? []).map((t) => ({ ref: `${p.pkg_id}#${t.id}`, pkg_id: p.pkg_id, version: p.version, ...t })));
+      return { ok: true, templates: schema ? rows.filter((t) => schemaMatches(schema, t.data?.schema)) : rows };
     }
     if (action === "export")
       return exportTemplate(ctx, input);
-    if (action !== "create")
-      throw new UsageError("AIWS_USAGE", "template: list, create <pkg_id>#<template_id> or export --workspace <ws> --surfaces <ids> --id <id> --title <title> --out <dir>");
+    if (!["create", "schema"].includes(action))
+      throw new UsageError("AIWS_USAGE", "template: list, schema <pkg_id>#<template_id>, create <pkg_id>#<template_id> or export --workspace <ws> --surfaces <ids> --id <id> --title <title> --out <dir>");
     const target = requiredInputString(input, "target");
     const cut = target.indexOf("#");
     if (cut <= 0 || cut === target.length - 1)
       throw new UsageError("AIWS_USAGE", `${target}: <pkg_id>#<template_id>`);
     const [pkg_id, template_id] = [target.slice(0, cut), target.slice(cut + 1)];
+    if (action === "schema") {
+      const r = await aiws(ctx, "ext.template_schema", { pkg_id, template_id });
+      const schema = r.schema;
+      const data = r.data;
+      if (!data || !schema)
+        return { ok: true, ref: target, version: r.version, params: r.params, data: null };
+      const { documents: _documents, ...shown } = schema;
+      return { ok: true, ref: target, version: r.version, params: r.params, schema: shown, wizard: data.wizard ?? null, bindings: data.bindings ?? [] };
+    }
+    const dataArg = inputString(input, "data");
+    let sceneData;
+    if (dataArg !== void 0) {
+      const text2 = dataArg === "-" ? await getHost().readStdin() : await getHost().readTextFile(getHost().path.resolve(ctx.cwd, dataArg));
+      try {
+        sceneData = JSON.parse(text2);
+      } catch (error) {
+        throw new UsageError("AIWS_USAGE", `--data ${dataArg}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (inputString(input, "workspace_id"))
+        throw new UsageError("AIWS_USAGE", "--data goes with a new Workspace (a scene template is a workspace template)");
+      const r = await aiws(ctx, "ext.template_schema", { pkg_id, template_id });
+      const schema = r.schema;
+      if (!r.data || !schema)
+        throw new UsageError("AIWS_USAGE", `${target} takes no data (it is not a scene template)`);
+      const problems = new SceneValidator(schema.documents).problems(schema.url, sceneData);
+      if (problems.length > 0) {
+        throw new ToolError("TEMPLATE_DATA_INVALID", `the data does not fit ${schema.url}: ${formatSceneProblems(problems)}`, void 0, false, { problems, schema: schema.url });
+      }
+    }
     const param = inputString(input, "param");
     let params;
     if (param) {
@@ -16727,7 +16864,7 @@ const templateCommand = {
     if (!ws) {
       if (inputString(input, "parent") || inputString(input, "seed"))
         throw new UsageError("AIWS_USAGE", "--parent and --seed go with --workspace");
-      return aiws(ctx, "ext.create_from_template", { pkg_id, template_id, ...title ? { title } : {}, ...params ? { params } : {} });
+      return aiws(ctx, "ext.create_from_template", { pkg_id, template_id, ...title ? { title } : {}, ...params ? { params } : {}, ...sceneData !== void 0 ? { data: sceneData } : {} });
     }
     const parent = inputString(input, "parent");
     if (!parent)
@@ -17154,6 +17291,7 @@ function createRegistry(pikgDependencies, appDependencies, logDependencies, diag
   registry.register(createAgentModule());
   registry.register(createAiModule());
   registry.register(createShareModule());
+  registry.register(createGroupModule());
   registry.register(createBucketModule());
   registry.register(createObjModule());
   registry.register(createExecutorModule());

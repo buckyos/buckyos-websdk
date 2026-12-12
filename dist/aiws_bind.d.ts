@@ -174,7 +174,7 @@ export interface BindHost {
     reason: 'insert' | 'rebind';
     no_ui: boolean;
     find(q: DataQuery): DataInfo[];
-    /** Standard schemas the host creates a table of (default: the to-do and calendar tables). */
+    /** Standard schemas the host creates a table of (default: the to-do, calendar and place tables). */
     standardSchemas?: string[];
     dialogs: BindDialogs;
     /** The control the placed one goes into, when it is one already on the canvas (a Block put into a composite). */

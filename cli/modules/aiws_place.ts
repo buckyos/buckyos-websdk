@@ -31,6 +31,7 @@ const NOT_DATA = new Set([
 const BUILTIN_SIZE: Record<string, { w: number; h: number }> = {
   todo: { w: 420, h: 520 },
   calendar: { w: 860, h: 620 },
+  map: { w: 720, h: 520 },
 }
 
 type Envelope = Record<string, unknown> & {
@@ -133,10 +134,10 @@ export const placeCommand: CommandDefinition = {
   summary:
     'Place a control on a canvas the way a person inserts it: its on_bind settles its data (none → created, one → bound); give a binding where it would ask',
   description:
-    'CONTROL is `todo`, `calendar` or a definition of the workspace (its entity id, or its identity <author_did>#<name>). Bindings you give (--bind "photos=d1;votes=t1,t2", a list for a `many` binding) are taken; the rest follow the control\'s on_bind with no dialogs: a choice a person would make fails with NEEDS_UI naming the binding to give. Data it creates (a standard table, a composite\'s declared table or folder) goes into the canvas\'s content folder, owned by the control. A composite\'s on_init_control actions (e.g. preparing a ballot) are listed in `then`: run them yourself (the Desktop runs them for a person). An HTML control whose own script decides its data (on_bind "script", see its AGENT.md) is not run here: give its bindings with --bind; a required one missing fails with NEEDS_UI.',
+    'CONTROL is `todo`, `calendar`, `map` or a definition of the workspace (its entity id, or its identity <author_did>#<name>). Bindings you give (--bind "photos=d1;votes=t1,t2", a list for a `many` binding) are taken; the rest follow the control\'s on_bind with no dialogs: a choice a person would make fails with NEEDS_UI naming the binding to give. Data it creates (a standard table, a composite\'s declared table or folder) goes into the canvas\'s content folder, owned by the control. A composite\'s on_init_control actions (e.g. preparing a ballot) are listed in `then`: run them yourself (the Desktop runs them for a person). An HTML control whose own script decides its data (on_bind "script", see its AGENT.md) is not run here: give its bindings with --bind; a required one missing fails with NEEDS_UI.',
   positionals: [{
     name: 'control',
-    description: 'todo | calendar | a definition id | <author_did>#<name>',
+    description: 'todo | calendar | map | a definition id | <author_did>#<name>',
     required: true,
   }],
   options: [
@@ -196,6 +197,7 @@ export const placeCommand: CommandDefinition = {
   examples: [
     'buckyos aiws place todo --workspace ws_… --surface sf_…',
     'buckyos aiws place calendar --workspace ws_… --surface sf_… --bind "events=t_cal"',
+    'buckyos aiws place map --workspace ws_… --surface sf_…',
     'buckyos aiws place did:bns:buckyos#photo-vote --workspace ws_… --surface sf_… --bind "photos=d_trip"',
   ],
   handler: async (ctx, input) => {
@@ -233,7 +235,7 @@ export const placeCommand: CommandDefinition = {
     let op: Record<string, unknown>
     let title = inputString(input, 'title') ?? undefined
     const id = `c${Math.random().toString(36).slice(2, 14)}`
-    if (control === 'todo' || control === 'calendar') {
+    if (Object.hasOwn(BUILTIN_SIZE, control)) {
       const contract = expectObject(
         (await call(ctx, 'control.describe', { kind: control })).control,
         'control',

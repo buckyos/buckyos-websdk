@@ -16,9 +16,12 @@ import {
   move,
   NfspClient,
   optionAdd,
+  formatSceneProblems,
   packBuildFiles,
   pullControl,
   rename,
+  SceneValidator,
+  schemaMatches,
   setProps,
   tableDelete,
   tableInsert,
@@ -228,7 +231,7 @@ const aclCommand: CommandDefinition = {
 const aclEditCommand: CommandDefinition = {
   verb: 'acl-edit',
   summary: 'Change permissions: `set <subject> <path> --allow … --deny …` (replaces that entry; both empty removes it), `rm <subject> <path>`, `group-add <id> [--title]`, `group-rm <id>`, `member-add <group> <members>`, `member-rm <group> <members>`, `anonymous on|off`, `bind <wish> <group|none> [--mode]`, `entry-add <group> --methods …`, `entry-close <entry_id> [--remove-members]`, `publish <path> [--name]`, `unpublish <path>`',
-  description: 'Needs manage (giving or taking manage, or changing the members of a group holding it, is the owner\'s). Members: a principal, group:<system group>, contact:<your did>#<tag>, * (every unrestricted account of the Zone); a group is never a member of a group. @all and @guest never get manage or run; @guest exists only while anonymous access is on. A share entry leads into a group holding neither manage nor run. A canvas\'s data lives in its content folder, outside the canvas: set / rm on a canvas write the same entry on its content folder too, and on a canvas folder (or /surfaces) on the content folder of every canvas under it, all in one acl.set (as the Desktop\'s rule editor pairs a canvas with its content folder); `linked` in the answer lists them. Canvases made later are not covered: run the same set again (it is idempotent). One acl.set takes at most 500 entries: past 499 canvases, set the sub-folders one by one.',
+  description: 'Needs manage (giving or taking manage, or changing the members of a group holding it, is the owner\'s). Members: a principal (a user id of this Zone, or the DID of a person of another Zone: named in a group with capabilities and neither manage nor run, they open the Workspace link and sign in with that DID, no invitation needed), group:<system group>, contact:<your did>#<tag>, * (every unrestricted account of the Zone); a group is never a member of a group. @all and @guest never get manage or run; @guest exists only while anonymous access is on. A share entry leads into a group holding neither manage nor run. A canvas\'s data lives in its content folder, outside the canvas: set / rm on a canvas write the same entry on its content folder too, and on a canvas folder (or /surfaces) on the content folder of every canvas under it, all in one acl.set (as the Desktop\'s rule editor pairs a canvas with its content folder); `linked` in the answer lists them. Canvases made later are not covered: run the same set again (it is idempotent). One acl.set takes at most 500 entries: past 499 canvases, set the sub-folders one by one.',
   positionals: [
     { name: 'action', description: 'set | rm | group-add | group-rm | member-add | member-rm | anonymous | bind | entry-add | entry-close | publish | unpublish', required: true },
     { name: 'target', description: `set / rm: ${SUBJECT_HELP}; group-*, member-*, entry-add: group id; anonymous: on | off; bind, publish, unpublish: ${PATH_HELP}; entry-close: entry id`, required: false },
@@ -241,7 +244,7 @@ const aclEditCommand: CommandDefinition = {
     { name: 'title', property: 'title', description: 'group-add: the group\'s title', type: 'string' },
     { name: 'description', property: 'description', description: 'group-add: what the group is for', type: 'string' },
     { name: 'mode', property: 'mode', description: 'bind: union (default) or intersection with the triggerer\'s permissions', type: 'string', enum: ['union', 'intersection'] },
-    { name: 'methods', property: 'methods', description: 'entry-add: ways in, comma-separated: guest, password, self_register, did_login', type: 'string' },
+    { name: 'methods', property: 'methods', description: 'entry-add: guest (an anonymous visitor link; an invitation to sign in is made by the owner in the share panel)', type: 'string' },
     { name: 'expires-at', property: 'expires_at', description: 'entry-add: unix seconds', type: 'integer' },
     { name: 'max-joins', property: 'max_joins', description: 'entry-add: how many may join at most', type: 'integer' },
     { name: 'remove-members', property: 'remove_members', description: 'entry-close: those who joined through it leave the group too', type: 'boolean' },
@@ -265,7 +268,7 @@ const aclEditCommand: CommandDefinition = {
     'buckyos aiws acl-edit set @all /data/工资 --deny read --workspace ws_abc',
     'buckyos aiws acl-edit set @topic-a-friends /surfaces/topic-a --allow read,comment,update --workspace ws_abc',
     'buckyos aiws acl-edit anonymous on --workspace ws_abc',
-    'buckyos aiws acl-edit entry-add visitors --methods guest,password --workspace ws_abc',
+    'buckyos aiws acl-edit entry-add visitors --methods guest --workspace ws_abc',
   ],
   handler: async (ctx, input) => {
     const workspace_id = requiredInputString(input, 'workspace_id')
@@ -2166,9 +2169,18 @@ async function exportTemplate(ctx: CommandContext, input: Record<string, unknown
   if (meta !== undefined && (!meta || typeof meta !== 'object' || Array.isArray(meta) || JSON.stringify(meta).length > 4096)) {
     throw new UsageError('AIWS_USAGE', '--meta: a JSON object of at most 4096 bytes (inline or a file)')
   }
+  // a scene template (manifest 7): the data declaration { schema, wizard?, bindings? } and the caller's own schema documents
+  const sceneText = inputString(input, 'scene')
+  const scene = sceneText ? await jsonArgument(ctx, 'scene', sceneText) : undefined
+  if (scene !== undefined && (!scene || typeof scene !== 'object' || Array.isArray(scene) || typeof (scene as Record<string, unknown>).schema !== 'string')) {
+    throw new UsageError('AIWS_USAGE', '--scene: a JSON object { schema: <URL>, schema_obj_id?, wizard?, bindings? } (inline or a file)')
+  }
+  const schemaDocs = inputString(input, 'schema_docs') ? await Promise.all(list(input, 'schema_docs').map((f) => jsonArgument(ctx, 'schema-docs', f))) : undefined
+  if (schemaDocs && !scene) throw new UsageError('AIWS_USAGE', '--schema-docs go with --scene')
   const template = {
     id, title: requiredInputString(input, 'title'), ...(description ? { description } : {}), ...(param ? { params: exportParams(param) } : {}),
     ...(inputString(input, 'reset') ? { reset: { tables: list(input, 'reset') } } : {}), ...(meta ? { meta } : {}), category: category ?? 'workspace',
+    ...(scene ? { data: scene } : {}), ...(schemaDocs ? { schemas: schemaDocs } : {}),
   }
   const out = getHost().path.resolve(ctx.cwd, requiredInputString(input, 'out'))
   const spec = { surfaces: list(input, 'surfaces'), ...(inputString(input, 'data') ? { data: list(input, 'data') } : {}), template }
@@ -2191,7 +2203,7 @@ async function exportTemplate(ctx: CommandContext, input: Record<string, unknown
   manifest = { ...manifest, manifest_version: AIWS_MANIFEST_VERSION, workspace_templates: [item] }
   files.set(AIWS_MANIFEST_FILE, new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`))
   const result: Record<string, unknown> = {
-    ok: true, bundle: await writeBundle(out, files), template: { id: item.id, title: item.title, category: item.category, digest: item.digest, requires: item.requires },
+    ok: true, bundle: await writeBundle(out, files), template: { id: item.id, title: item.title, category: item.category, digest: item.digest, requires: item.requires, ...(item.data ? { data: item.data } : {}) },
     controls: controlSummary(manifest.controls as Record<string, unknown>[]),
   }
   return packBundle(ctx, input, out, id, result, { workspace_id: ws, templates: [spec] })
@@ -2199,9 +2211,9 @@ async function exportTemplate(ctx: CommandContext, input: Record<string, unknown
 
 const templateCommand: CommandDefinition = {
   verb: 'template',
-  summary: 'Workspace templates (snapshots carried in control packages): `list` (the templates of your library), `create <pkg_id>#<template_id>` (a new Workspace from one: answers its workspace_id; with --workspace --parent its canvases in a Workspace you have), `export` (Surfaces of a Workspace as a template bundle with the controls it needs; --install saves it into your library, --pikg packs it)',
-  description: 'create: --title names the new Workspace; --param k=v[,k=v…] sets the template’s params (typed as the template declares them; `template list` shows them; a comma not followed by `<name>=` stays in the value). Installing a template never creates a Workspace; each create makes an independent one. create --workspace <ws> --parent <path or id> puts the template’s canvases with their Blocks, content and the controls they need into that Workspace under the parent (/surfaces or a canvas folder) in one Commit, --title naming the first canvas: ids are remapped from --seed (default: --idempotency-key, else a new one), so the same seed again makes nothing and answers what that first time made, by the version it was made from (`created: false`). It answers root_id (the first canvas), roots, ids (the template’s entity ids → the new ones: find a Block the template names, e.g. `ids.lead`), created, version (of the package it was made from), trusted_html (false: the HTML controls it brought run only once a manager trusts them — the package’s risk level is not low and you do not manage them), path and, when the Workspace has a public origin, url (the canvas’s page). A template’s category decides the form: workspace → a new Workspace only, canvas and paper → --workspace only. export: --workspace, --surfaces s1,s2, --id and --title are required; --category (default workspace), --meta, --data e1,e2 carries data entities along, --param name:type[:default][,…] (type string | number | boolean) declares what a creator fills into {{params.<name>}}, --reset t1,t2 names tables a new Workspace starts without rows. It writes <out>/aiws/ (aiws-manifest.json at manifest_version 6 with the template in workspace_templates, controls/<dir>/ of the controls it needs, templates/<id>/); --install saves it straight into your library and --pikg packs it, as `ext-export` does.',
-  positionals: [{ name: 'action', description: 'list | create | export', required: true }, { name: 'target', description: 'create: <pkg_id>#<template_id>', required: false }],
+  summary: 'Workspace templates (snapshots carried in control packages): `list` (the templates of your library; --schema filters scene templates by the schema of their data), `schema <pkg_id>#<template_id>` (what a scene template\'s data is: its schema with every $ref expanded, the wizard\'s steps, the bindings), `create <pkg_id>#<template_id>` (a new Workspace from one: answers its workspace_id; --data hands a scene template its data; with --workspace --parent its canvases in a Workspace you have), `export` (Surfaces of a Workspace as a template bundle with the controls it needs; --install saves it into your library, --pikg packs it)',
+  description: 'create: --title names the new Workspace; --param k=v[,k=v…] sets the template’s params (typed as the template declares them; `template list` shows them; a comma not followed by `<name>=` stays in the value). Installing a template never creates a Workspace; each create makes an independent one. create --workspace <ws> --parent <path or id> puts the template’s canvases with their Blocks, content and the controls they need into that Workspace under the parent (/surfaces or a canvas folder) in one Commit, --title naming the first canvas: ids are remapped from --seed (default: --idempotency-key, else a new one), so the same seed again makes nothing and answers what that first time made, by the version it was made from (`created: false`). It answers root_id (the first canvas), roots, ids (the template’s entity ids → the new ones: find a Block the template names, e.g. `ids.lead`), created, version (of the package it was made from), trusted_html (false: the HTML controls it brought run only once a manager trusts them — the package’s risk level is not low and you do not manage them), path and, when the Workspace has a public origin, url (the canvas’s page). A template’s category decides the form: workspace → a new Workspace only, canvas and paper → --workspace only. A scene template (list shows `data: { schema, title }`) is made from data: `template schema <ref>` prints the JSON Schema of that data (every $ref expanded) with the wizard’s steps and the bindings; `template create <ref> --data <file|->` hands the whole JSON over — checked here first (every missing or invalid item by its JSON Pointer, non-zero exit, nothing created), then by the service, which puts it into the new Workspace mechanically (people into a group, rows into tables, {{data:/pointer}} placeholders) and keeps it as `template_data`; no wish runs. list --schema <URL> keeps the templates whose data is that schema (`…/team-trip/v*` matches every version). export: --workspace, --surfaces s1,s2, --id and --title are required; --category (default workspace), --meta, --data e1,e2 carries data entities along, --param name:type[:default][,…] (type string | number | boolean) declares what a creator fills into {{params.<name>}}, --reset t1,t2 names tables a new Workspace starts without rows, --scene <JSON|file> makes it a scene template ({ schema, wizard?, bindings? }; the schema documents it uses come along, --schema-docs f1,f2 adds your own). It writes <out>/aiws/ (aiws-manifest.json at manifest_version 7 with the template in workspace_templates, controls/<dir>/ of the controls it needs, templates/<id>/); --install saves it straight into your library and --pikg packs it, as `ext-export` does.',
+  positionals: [{ name: 'action', description: 'list | schema | create | export', required: true }, { name: 'target', description: 'schema, create: <pkg_id>#<template_id>', required: false }],
   options: [
     { name: 'workspace', property: 'workspace_id', description: 'create: the Workspace to put the canvases in (default: a new one); export: Workspace id (ws_…)', type: 'string' },
     { name: 'parent', property: 'parent', description: 'create with --workspace: where the canvases go, /surfaces or a canvas folder (path or id)', type: 'string' },
@@ -2210,7 +2222,10 @@ const templateCommand: CommandDefinition = {
     { name: 'id', property: 'id', description: 'export: template id ([a-z0-9][a-z0-9-]{0,63})', type: 'string' },
     { name: 'title', property: 'title', description: 'create: title of the new Workspace (with --workspace: of the first canvas); export: title of the template', type: 'string' },
     { name: 'description', property: 'description', description: 'export: what the template is for', type: 'string' },
-    { name: 'data', property: 'data', description: 'export: data entity ids to carry along, comma-separated', type: 'string' },
+    { name: 'data', property: 'data', description: 'create: a scene template\'s data, a JSON file or - (stdin); export: data entity ids to carry along, comma-separated', type: 'string' },
+    { name: 'schema', property: 'schema', description: 'list: only scene templates whose data is this schema (a URL; …/v* matches every version)', type: 'string' },
+    { name: 'scene', property: 'scene', description: 'export: make it a scene template, { schema, wizard?, bindings? } as JSON inline or a file', type: 'string' },
+    { name: 'schema-docs', property: 'schema_docs', description: 'export with --scene: your own schema documents (JSON files), comma-separated', type: 'string' },
     { name: 'param', property: 'param', description: 'create: k=v[,k=v…]; export: name:type[:default][,…]', type: 'string' },
     { name: 'reset', property: 'reset', description: 'export: tables a new Workspace starts without rows, comma-separated', type: 'string' },
     { name: 'category', property: 'category', description: 'export: workspace (default: a new Workspace, with its permission design) | canvas (added into a Workspace) | paper (a Topic\'s reading paper, a canvas)', type: 'string', enum: [...TEMPLATE_CATEGORIES] },
@@ -2221,7 +2236,7 @@ const templateCommand: CommandDefinition = {
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['list', 'create', 'export'] }, target: { type: 'string' }, workspace_id: { type: 'string' }, parent: { type: 'string' }, seed: { type: 'string' }, surfaces: { type: 'string' }, id: { type: 'string' },
+      action: { type: 'string', enum: ['list', 'schema', 'create', 'export'] }, target: { type: 'string' }, schema: { type: 'string' }, scene: { type: 'string' }, schema_docs: { type: 'string' }, workspace_id: { type: 'string' }, parent: { type: 'string' }, seed: { type: 'string' }, surfaces: { type: 'string' }, id: { type: 'string' },
       title: { type: 'string' }, description: { type: 'string' }, data: { type: 'string' }, param: { type: 'string' }, reset: { type: 'string' }, category: { type: 'string', enum: [...TEMPLATE_CATEGORIES] }, meta: { type: 'string' },
       out: { type: 'string' }, ...PACKAGE_INPUT,
     },
@@ -2236,6 +2251,9 @@ const templateCommand: CommandDefinition = {
   examples: [
     'buckyos aiws template list',
     'buckyos aiws template create team-pack.alice.bns.did#team-board --title "Ops board" --param team_name=Ops',
+    'buckyos aiws template list --schema "https://ndn.buckyos.org/schemas/team-trip/v*"',
+    'buckyos aiws template schema team-trip.buckyos#team-trip',
+    'buckyos aiws template create team-trip.buckyos#team-trip --title "Kyoto in April" --data trip.json',
     'buckyos aiws template create paper.alice.bns.did#morning --workspace ws_abc --parent "/surfaces/AI 芯片/2026-11" --seed ai-chips-20261130-am --title "11 月 30 日早报" --param "topic=AI 芯片,date=2026-11-30"',
     'buckyos aiws template export --workspace ws_abc --surfaces sf_board --id team-board --title "Team task board" --param team_name:string:Team --reset tasks --out ./team-pack --install',
     'buckyos aiws template export --workspace ws_abc --surfaces sf_issue --id weekly --title "Weekly issue" --category canvas --meta \'{"kind":"reading"}\' --out ./weekly-pack --pikg',
@@ -2245,14 +2263,40 @@ const templateCommand: CommandDefinition = {
     if (action === 'list') {
       const library = await aiws(ctx, 'ext.list_library', {})
       const packages = (Array.isArray(library.packages) ? library.packages : []) as { pkg_id: string; version?: string; templates?: Record<string, unknown>[] }[]
-      return { ok: true, templates: packages.flatMap((p) => (p.templates ?? []).map((t) => ({ ref: `${p.pkg_id}#${t.id}`, pkg_id: p.pkg_id, version: p.version, ...t }))) }
+      const schema = inputString(input, 'schema')
+      const rows: Record<string, unknown>[] = packages.flatMap((p) => (p.templates ?? []).map((t) => ({ ref: `${p.pkg_id}#${t.id}`, pkg_id: p.pkg_id, version: p.version, ...t })))
+      // the filter is the client's (README “Workspace templates”: the list carries data.schema)
+      return { ok: true, templates: schema ? rows.filter((t) => schemaMatches(schema, (t.data as { schema?: string } | null | undefined)?.schema)) : rows }
     }
     if (action === 'export') return exportTemplate(ctx, input)
-    if (action !== 'create') throw new UsageError('AIWS_USAGE', 'template: list, create <pkg_id>#<template_id> or export --workspace <ws> --surfaces <ids> --id <id> --title <title> --out <dir>')
+    if (!['create', 'schema'].includes(action)) throw new UsageError('AIWS_USAGE', 'template: list, schema <pkg_id>#<template_id>, create <pkg_id>#<template_id> or export --workspace <ws> --surfaces <ids> --id <id> --title <title> --out <dir>')
     const target = requiredInputString(input, 'target')
     const cut = target.indexOf('#')
     if (cut <= 0 || cut === target.length - 1) throw new UsageError('AIWS_USAGE', `${target}: <pkg_id>#<template_id>`)
     const [pkg_id, template_id] = [target.slice(0, cut), target.slice(cut + 1)]
+    if (action === 'schema') {
+      const r = await aiws(ctx, 'ext.template_schema', { pkg_id, template_id })
+      const schema = r.schema as Record<string, unknown> | undefined
+      const data = r.data as Record<string, unknown> | null
+      if (!data || !schema) return { ok: true, ref: target, version: r.version, params: r.params, data: null }
+      const { documents: _documents, ...shown } = schema
+      return { ok: true, ref: target, version: r.version, params: r.params, schema: shown, wizard: data.wizard ?? null, bindings: data.bindings ?? [] }
+    }
+    // a scene template's data: the whole JSON, checked here against the template's own documents before it is sent
+    const dataArg = inputString(input, 'data')
+    let sceneData: unknown
+    if (dataArg !== undefined) {
+      const text = dataArg === '-' ? await getHost().readStdin() : await getHost().readTextFile(getHost().path.resolve(ctx.cwd, dataArg))
+      try { sceneData = JSON.parse(text) } catch (error) { throw new UsageError('AIWS_USAGE', `--data ${dataArg}: ${error instanceof Error ? error.message : String(error)}`) }
+      if (inputString(input, 'workspace_id')) throw new UsageError('AIWS_USAGE', '--data goes with a new Workspace (a scene template is a workspace template)')
+      const r = await aiws(ctx, 'ext.template_schema', { pkg_id, template_id })
+      const schema = r.schema as { url: string; documents: Record<string, Record<string, unknown>> } | undefined
+      if (!r.data || !schema) throw new UsageError('AIWS_USAGE', `${target} takes no data (it is not a scene template)`)
+      const problems = new SceneValidator(schema.documents).problems(schema.url, sceneData)
+      if (problems.length > 0) {
+        throw new ToolError('TEMPLATE_DATA_INVALID', `the data does not fit ${schema.url}: ${formatSceneProblems(problems)}`, undefined, false, { problems, schema: schema.url })
+      }
+    }
     const param = inputString(input, 'param')
     let params: Record<string, string | number | boolean> | undefined
     if (param) {
@@ -2266,7 +2310,7 @@ const templateCommand: CommandDefinition = {
     const ws = inputString(input, 'workspace_id')
     if (!ws) {
       if (inputString(input, 'parent') || inputString(input, 'seed')) throw new UsageError('AIWS_USAGE', '--parent and --seed go with --workspace')
-      return aiws(ctx, 'ext.create_from_template', { pkg_id, template_id, ...(title ? { title } : {}), ...(params ? { params } : {}) })
+      return aiws(ctx, 'ext.create_from_template', { pkg_id, template_id, ...(title ? { title } : {}), ...(params ? { params } : {}), ...(sceneData !== undefined ? { data: sceneData } : {}) })
     }
     const parent = inputString(input, 'parent')
     if (!parent) throw new UsageError('AIWS_USAGE', 'template create --workspace: pass --parent <path or id> (/surfaces or a canvas folder)')

@@ -424,6 +424,25 @@ export interface MetaRecord {
   visibility?: string
 }
 
+/** A rating: 0–5. Not rated is `null` (a sum may count it as 3; show it as not rated). */
+export type RatingValue = 0 | 1 | 2 | 3 | 4 | 5
+
+/** The ratings of one file's content (nfs_server `rating.get`). */
+export interface RatingItem {
+  /** The content ID they hang on: a cyfile's `content` (`mix256:…` up to 32 MiB), `obj:sha256:<hash>` for a larger local file. */
+  anchor: string
+  /** Every rater's rating: a user id for a Zone account, a DID for anyone else. */
+  ratings: Record<string, RatingValue>
+  /** The caller's own, or null. */
+  mine: RatingValue | null
+}
+
+/** What `rating.set` names: a cyfile (or chunk) object id, or a path / ref the caller can read. */
+export type RatingTarget = { obj: string } | LocatorLike
+
+/** One `rating.get` answer, in request order (`objs` first, then `ats`), echoing what it answers. */
+export type RatingGetItem = { obj?: string; at?: Locator } & (RatingItem | { error: NfspErrorBody })
+
 export interface SearchHit {
   copy_ref?: WireRef | null
   match_source: string
@@ -1061,6 +1080,27 @@ export class NfspClient {
     const args: Record<string, unknown> = { records }
     if (loc.ref) args.ref = loc.ref
     return (await this.write('set_meta', { at: loc, args })) as { updated: number }
+  }
+
+  // ---------- ratings ----------
+
+  /**
+   * Sets (0–5) or clears (`null`) one rating on the target's content. A user sets their own;
+   * a service (the Admin session) sets the rating of the `rater` it names.
+   */
+  async ratingSet(target: RatingTarget, value: RatingValue | null, opts?: { rater?: string }): Promise<RatingItem & { rater: string }> {
+    const args: Record<string, unknown> = { value, rater: opts?.rater }
+    if (typeof target === 'object' && 'obj' in target) {
+      args.obj = target.obj
+      return (await this.write('rating.set', { args })) as RatingItem & { rater: string }
+    }
+    return (await this.write('rating.set', { at: toLocator(target), args })) as RatingItem & { rater: string }
+  }
+
+  /** All ratings of each object (`objs`) and path (`ats`) the caller can read, with the caller's own. */
+  async ratingGet(items: { objs?: string[]; ats?: LocatorLike[] }): Promise<{ items: RatingGetItem[] }> {
+    const ats = items.ats?.map((at) => pruneUndefined(toLocator(at) as unknown as Record<string, unknown>))
+    return (await this.call('rating.get', { args: { objs: items.objs, ats } })) as { items: RatingGetItem[] }
   }
 
   // ---------- search ----------

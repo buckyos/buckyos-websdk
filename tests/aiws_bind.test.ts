@@ -55,6 +55,20 @@ describe('the default rule', () => {
     expect(Array.isArray(r?.bindings.events)).toBe(true)
   })
 
+  it('a map with no place table gets a standard one; with place tables, all of them', async () => {
+    const PLACE = 'buckyos.place@1'
+    const map: BindNode = { id: 'm', title: 'Map', children: [], decls: { places: { accepts: ['buckyos.table-source'], schema_id: PLACE, required: true, many: true, title: 'Places' } } }
+    const none = await resolveBindings(map, host([table('t1', TODO)]))
+    expect(none.ok).toBe(true)
+    if (!none.ok) return
+    let n = 0
+    const { ops, ids } = createOps(none.results, { folderId: 'f', newId: () => `p${++n}`, orderKey: () => 'k', freeName: (s) => s, locale: 'en' })
+    expect(ops).toMatchObject([{ op: 'entity.create', type_id: 'buckyos.table-source', schema_id: PLACE, entity_id: 'p1', name: 'Map' }])
+    expect(bindingsPayload(none.results.get('m')!.bindings, map.decls, ids)).toEqual({ places: [{ entity_id: 'p1' }] })
+    const two = await resolveBindings(map, host([table('a', PLACE), table('b', PLACE), table('c', CAL)]))
+    expect(two.ok && two.results.get('m')?.bindings).toEqual({ places: ['a', 'b'] })
+  })
+
   it('a required binding it cannot create fails, naming it', async () => {
     const node: BindNode = { id: 'v', title: 'Vote', children: [], decls: { photos: { accepts: ['buckyos.dir'], required: true, title: 'Photos' } } }
     const out = await resolveBindings(node, host([table('a', TODO)]))

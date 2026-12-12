@@ -36,13 +36,14 @@ var __privateMethod = (obj2, member, method) => {
 };
 var _listener, _listeners, _cancelled, _allowInsecure, _gzip, _headers, _method, _timeout, _url, _body, _bodyType, _creds, _preflight, _process, _retry, _signal, _throttle, _getUrlFunc, _send, send_fn, _statusCode, _statusMessage, _headers2, _body2, _request, _error, _names, _data, _dataLength, _writeData, writeData_fn, _data2, _offset, _bytesRead, _parent, _maxInflation, _incrementBytesRead, incrementBytesRead_fn, _peekBytes, peekBytes_fn, _a, _r, _s, _v, _networkV, _privateKey, _options, _type, _to, _data3, _nonce, _gasLimit, _gasPrice, _maxPriorityFeePerGas, _maxFeePerGas, _value, _chainId, _sig, _accessList, _maxFeePerBlobGas, _blobVersionedHashes, _kzg, _blobs, _auths, _blobWrapperVersion, _getSerialized, getSerialized_fn, _types, _fullTypes, _encoderCache, _getEncoder, getEncoder_fn, _offset2, _tokens, _subTokenString, subTokenString_fn, _walkAsync, walkAsync_fn, _getCoder, getCoder_fn, _errors, _events, _functions, _abiCoder, _getFunction, getFunction_fn, _getEvent, getEvent_fn, _transactions, _logs, _startBlock, _iface, _iface2, _filter, _b, _supports2544, _resolver, _fetch, fetch_fn, _getResolver, getResolver_fn, _url2, _processFunc, _name, _chainId2, _plugins, _provider, _poller, _interval, _blockNumber, _poll, poll_fn, _provider2, _poll2, _running, _tag, _lastBlock, _filter2, _hash, _provider3, _filter3, _poller2, _running2, _blockNumber2, _poll3, poll_fn2, _subs, _plugins2, _pausedState, _destroyed, _networkPromise, _anyNetwork, _performCache, _lastBlockNumber, _nextTimer, _timers, _disableCcipRead, _requestRate, _requestTimes, _options2, _getDelay, getDelay_fn, _perform, perform_fn, _call, call_fn, _checkNetwork, checkNetwork_fn, _getAccountValue, getAccountValue_fn, _getBlock, getBlock_fn, _hasSub, hasSub_fn, _getSub, getSub_fn, _throwUnsupported, throwUnsupported_fn, _provider4, _filterIdPromise, _poller3, _running3, _network, _hault, _poll4, poll_fn3, _teardown, teardown_fn, _event, _options3, _nextId, _payloads, _drainTimer, _notReady, _network2, _pendingDetectNetwork, _scheduleDrain, scheduleDrain_fn, _pollingInterval, _connect, _signingKey, _data4, _checksum, _words, _loadWords, loadWords_fn, _account, account_fn, _fromSeed, fromSeed_fn, _fromAccount, fromAccount_fn;
 import { R as RPCError, I as kRPCClient, y as AiccClient } from "./aicc_client-c43e5f3e.mjs";
-import { s as DID$1, N as NODE_IDENTITY_SCHEMA_V2, e as isBuckyOSLocalNodeIdentityConfig, l as parseBuckyOSOwnerDocument, t as canonicalize, u as signJwtEdDSA, F as FileObject, v as NdnError, w as buildNamedObjectByJson, O as ObjId, x as OBJ_TYPE_FILE, y as OBJ_TYPE_DIR, z as bytesToHex$3, A as sha256Utf8, B as ACTION_TYPE_DOWNLOAD, C as ACTION_TYPE_INSTALLED, E as ACTION_TYPE_LIKED, G as ACTION_TYPE_PURCHASED, H as ACTION_TYPE_SHARED, I as ACTION_TYPE_UNLIKED, J as ACTION_TYPE_VIEWED, K as BaseContentObject, L as CYFS_CONTENT_TYPE_NAMED_OBJECT_JSON, M as CYFS_CONTENT_TYPE_NAMED_OBJECT_JWT, P as ChunkId, Q as ChunkType, R as DEFAULT_HASH_METHOD, S as DirObject, T as HashMethod, U as InclusionProof, V as KnownStandardObject, W as MSG_OBJECT_RESERVED_KEYS, X as MSG_REACTION_KEY_MAX_BYTES, Y as MSG_SESSION_ID_MAX_CHARS, Z as NamedObjectBase, _ as OBJ_TYPE_ACTION, $ as OBJ_TYPE_CHUNK_LIST, a0 as OBJ_TYPE_INCLUSION_PROOF, a1 as OBJ_TYPE_LIST, a2 as OBJ_TYPE_MSG, a3 as OBJ_TYPE_OBJMAP, a4 as OBJ_TYPE_PACK, a5 as OBJ_TYPE_PATH, a6 as OBJ_TYPE_PKG, a7 as OBJ_TYPE_RECEIPT, a8 as OBJ_TYPE_RELATION, a9 as PathObject, aa as RELATION_TYPE_PART_OF, ab as RELATION_TYPE_SAME, ac as RelationObject, ad as SimpleChunkList, ae as SimpleMapItem, af as SimpleObjectMap, ag as actionObjectFromJson, ah as base32Decode, ai as base32Encode, aj as buildNamedObjectByJwt, ak as buildObjId, al as calcPkgMetaObjId, am as canonicalizeJson, an as decodeMsgObjectJwt, ao as extractObjIdByPath, ap as hexToBytes$1, aq as isCyfsNamedObjectContentType, ar as isValidMsgSessionId, as as loadNamedObj, at as loadNamedObjAndVerify, au as loadNamedObjectFromObjStr, av as msgJwtKidDid, aw as msgObjectFromJsonChecked, ax as namedObjectEncodingFromContentType, ay as normalizePackageMetaForObjId, az as randomMsgNonce, aA as receiptObjFromJson, aB as sha256Bytes, aC as toCanonicalJsonString, aD as validateMsgObject, aE as varintDecode, aF as varintEncode, aG as verifyMsgObjectJwt, aH as verifyNamedObject, aI as verifyNamedObjectFromJwt, aJ as verifyNamedObjectFromStr, aK as getPublicKeyXFromPrivatePem, aL as base64UrlDecodeToBytes, aM as verifyJwtEdDSA, aN as base64UrlDecodeToString } from "./ndn_types-53de9a82.mjs";
+import { s as DID$1, N as NODE_IDENTITY_SCHEMA_V2, e as isBuckyOSLocalNodeIdentityConfig, l as parseBuckyOSOwnerDocument, t as canonicalize, u as signJwtEdDSA, F as FileObject, v as NdnError, w as buildNamedObjectByJson, O as ObjId, x as OBJ_TYPE_FILE, y as OBJ_TYPE_DIR, z as bytesToHex$3, A as sha256Utf8, B as ACTION_TYPE_DOWNLOAD, C as ACTION_TYPE_INSTALLED, E as ACTION_TYPE_LIKED, G as ACTION_TYPE_PURCHASED, H as ACTION_TYPE_SHARED, I as ACTION_TYPE_UNLIKED, J as ACTION_TYPE_VIEWED, K as BaseContentObject, L as CYFS_CONTENT_TYPE_NAMED_OBJECT_JSON, M as CYFS_CONTENT_TYPE_NAMED_OBJECT_JWT, P as ChunkId, Q as ChunkType, R as DEFAULT_HASH_METHOD, S as DirObject, T as HashMethod, U as InclusionProof, V as KnownStandardObject, W as MSG_OBJECT_RESERVED_KEYS, X as MSG_REACTION_KEY_MAX_BYTES, Y as MSG_SESSION_ID_MAX_CHARS, Z as NamedObjectBase, _ as OBJ_TYPE_ACTION, $ as OBJ_TYPE_CHUNK_LIST, a0 as OBJ_TYPE_INCLUSION_PROOF, a1 as OBJ_TYPE_LIST, a2 as OBJ_TYPE_MSG, a3 as OBJ_TYPE_OBJMAP, a4 as OBJ_TYPE_PACK, a5 as OBJ_TYPE_PATH, a6 as OBJ_TYPE_PKG, a7 as OBJ_TYPE_RECEIPT, a8 as OBJ_TYPE_RELATION, a9 as PathObject, aa as RELATION_TYPE_PART_OF, ab as RELATION_TYPE_SAME, ac as RelationObject, ad as SimpleChunkList, ae as SimpleMapItem, af as SimpleObjectMap, ag as actionObjectFromJson, ah as base32Decode, ai as base32Encode, aj as buildNamedObjectByJwt, ak as buildObjId, al as calcPkgMetaObjId, am as canonicalizeJson, an as decodeMsgObjectJwt, ao as extractObjIdByPath, ap as hexToBytes$1, aq as isCyfsNamedObjectContentType, ar as isValidMsgSessionId, as as loadNamedObj, at as loadNamedObjAndVerify, au as loadNamedObjectFromObjStr, av as msgJwtKidDid, aw as msgObjectFromJsonChecked, ax as namedObjectEncodingFromContentType, ay as normalizePackageMetaForObjId, az as randomMsgNonce, aA as receiptObjFromJson, aB as sha256Bytes, aC as toCanonicalJsonString, aD as validateMsgObject, aE as varintDecode, aF as varintEncode, aG as verifyMsgObjectJwt, aH as verifyNamedObject, aI as verifyNamedObjectFromJwt, aJ as verifyNamedObjectFromStr, aK as getPublicKeyXFromPrivatePem, aL as base64UrlDecodeToBytes, aM as verifyJwtEdDSA, aN as base64UrlDecodeToString } from "./ndn_types-198c9793.mjs";
 import { sniffMagic, mediaTypeFromExtension, extensionOf, stripMediaTypeParams, heifImageSize, isoBoxes, ContentRegistryClient } from "./content.mjs";
 import { c as createHasher, o as oidNist, S as SHA256_IV, H as HashMD, C as Chi$1, a as clean, r as rotr$1, M as Maj$1, b as bytesToHex$4 } from "./_md-9f003b9a.mjs";
-import { m as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, aZ as verifyBundle, Z as newRecordId, $ as insertRecordOp, _ as setValuesOps, a0 as deleteRecordsOp, X as orderKeyBetween, k as commitOverLimit, N as AIWS_PROTOCOL_VERSION, a as AiwsFailure, l as commitWithParts } from "./aiws_ext-373b3f9e.mjs";
-import { g as getBrowserIdentityRaw, c as clearBrowserUserInfo, s as saveBrowserIdentity, a as saveBrowserUserInfo, b as getBrowserUserInfo, d as clearBrowserIdentity, h as hashPassword, e as saveLocalAccountInfo, f as cleanLocalAccountInfo } from "./account-bac544d4.mjs";
+import { m as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, b1 as verifyBundle, a1 as newRecordId, a3 as insertRecordOp, a2 as setValuesOps, a4 as deleteRecordsOp, $ as orderKeyBetween, k as commitOverLimit, O as AIWS_PROTOCOL_VERSION, a as AiwsFailure, l as commitWithParts } from "./aiws_ext-a35cf80c.mjs";
+import { g as getBrowserIdentityRaw, c as clearBrowserUserInfo, s as saveBrowserIdentity, a as saveBrowserUserInfo, b as getBrowserUserInfo, d as clearBrowserIdentity, h as hashPassword, e as saveLocalAccountInfo, f as cleanLocalAccountInfo } from "./account-83b7c4cf.mjs";
 import { U as UserPreferencesStore, r as readUserPreferences, a as getRuntimeEnvironment, g as getBuckyApi } from "./user_preferences-1d49850a.mjs";
-import { a as objEventKey } from "./object_url-56f9b371.mjs";
+import { parseAppOpenUrl, systemOpenAppUrl, isAppPath, parseSystemOpenApp, readAppOpenRequest } from "./open-app.mjs";
+import { a as objEventKey } from "./object_url-4957612c.mjs";
 function ensureSSOEnvironment() {
   if (typeof window === "undefined" || typeof window.location === "undefined") {
     throw new Error("AuthClient can only be created in browser SSO environments");
@@ -7385,9 +7386,9 @@ function unarrayifyInteger(data, offset, length) {
 function _decodeChildren(data, offset, childOffset, length) {
   const result = [];
   while (childOffset < offset + 1 + length) {
-    const decoded = _decode(data, childOffset);
-    result.push(decoded.result);
-    childOffset += decoded.consumed;
+    const decoded2 = _decode(data, childOffset);
+    result.push(decoded2.result);
+    childOffset += decoded2.consumed;
     assert(childOffset <= offset + 1 + length, "child data too short", "BUFFER_OVERRUN", {
       buffer: data,
       length,
@@ -7436,9 +7437,9 @@ function _decode(data, offset) {
 }
 function decodeRlp(_data5) {
   const data = getBytes(_data5, "data");
-  const decoded = _decode(data, 0);
-  assertArgument(decoded.consumed === data.length, "unexpected junk after rlp payload", "data", _data5);
-  return decoded.result;
+  const decoded2 = _decode(data, 0);
+  assertArgument(decoded2.consumed === data.length, "unexpected junk after rlp payload", "data", _data5);
+  return decoded2.result;
 }
 function arrayifyInteger(value) {
   const result = [];
@@ -26316,17 +26317,17 @@ function decodeSnRegionProbeConfig(value) {
     const probes = asArray(region.probe_urls, `regions[${regionIndex}].probe_urls`).map(
       (probeValue, probeIndex) => {
         const probe = asRecord(probeValue, `regions[${regionIndex}].probe_urls[${probeIndex}]`);
-        const decoded = {
+        const decoded2 = {
           id: asString(probe.id, `regions[${regionIndex}].probe_urls[${probeIndex}].id`),
           url: asString(probe.url, `regions[${regionIndex}].probe_urls[${probeIndex}].url`)
         };
         if (probe.provider !== void 0 && probe.provider !== null) {
-          decoded.provider = asString(
+          decoded2.provider = asString(
             probe.provider,
             `regions[${regionIndex}].probe_urls[${probeIndex}].provider`
           );
         }
-        return decoded;
+        return decoded2;
       }
     );
     return {
@@ -28556,12 +28557,12 @@ function decodeValue(value, shape, path, typeName) {
             decodeValue(raw, field.shape, fieldPath, typeName);
           continue;
         }
-        const decoded = decodeValue(raw, field.shape, fieldPath, typeName);
-        if (field.omit === "false" && decoded === false)
+        const decoded2 = decodeValue(raw, field.shape, fieldPath, typeName);
+        if (field.omit === "false" && decoded2 === false)
           continue;
-        if (field.omit === "empty" && (Array.isArray(decoded) ? decoded.length === 0 : isRecord$2(decoded) && Object.keys(decoded).length === 0))
+        if (field.omit === "empty" && (Array.isArray(decoded2) ? decoded2.length === 0 : isRecord$2(decoded2) && Object.keys(decoded2).length === 0))
           continue;
-        setOwn(out, field.key, decoded);
+        setOwn(out, field.key, decoded2);
       }
       if (shape.flatten) {
         const declared = new Set(shape.fields.map((f2) => f2.key));
@@ -28595,12 +28596,12 @@ function fromJsonChecked(objType, value, shape, validate, opts = {}) {
     throw invalid$2("floating point numbers are not allowed");
   (_a2 = opts.before) == null ? void 0 : _a2.call(opts, value);
   const [objId] = buildNamedObjectByJson(objType, value);
-  const decoded = decodeValue(value, shape, "", label);
-  validate(decoded);
-  const [normalizedId] = buildNamedObjectByJson(objType, decoded);
+  const decoded2 = decodeValue(value, shape, "", label);
+  validate(decoded2);
+  const [normalizedId] = buildNamedObjectByJson(objType, decoded2);
   if (!normalizedId.equals(objId))
     throw invalid$2(`${label} JSON is not in canonical form`);
-  return [decoded, objId];
+  return [decoded2, objId];
 }
 const charCount = (text) => Array.from(text).length;
 const utf8Length$1 = (text) => new TextEncoder().encode(text).length;
@@ -31172,7 +31173,7 @@ async function uploadChunkViaTus(endpoint, file, chunkInfo, chunkIndex, fileHash
   const logicalPath = chunkInfo.chunkId;
   let tusModule;
   try {
-    tusModule = await import("./tus_client-69f38968.mjs");
+    tusModule = await import("./tus_client-0e7023bf.mjs");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new NdmError("UPLOAD_FAILED", `Failed to load tus-js-client: ${message}`);
@@ -33532,13 +33533,13 @@ function validateContentHandlers(value, permissions) {
     const open = expectObject(intents.open, "open");
     const entry = expectObject(open.entry, "entry");
     const path = expectNonEmptyString(entry.path, "entry.path");
-    let decoded;
+    let decoded2;
     try {
-      decoded = decodeURIComponent(path);
+      decoded2 = decodeURIComponent(path);
     } catch {
       throw invalid("appdoc", "invalid entry path");
     }
-    if (entry.type !== "web" || !decoded.startsWith("/") || decoded.startsWith("//") || decoded.includes("..") || decoded.includes("\\") || decoded.includes("://") || decoded.includes("#") || /[\r\n]/.test(decoded))
+    if (entry.type !== "web" || !decoded2.startsWith("/") || decoded2.startsWith("//") || decoded2.includes("..") || decoded2.includes("\\") || decoded2.includes("://") || decoded2.includes("#") || /[\r\n]/.test(decoded2))
       throw invalid("appdoc", "unsafe Web entry");
     if (open.priority !== void 0 && (!Number.isSafeInteger(open.priority) || Number(open.priority) < 0 || Number(open.priority) > 80))
       throw invalid("appdoc", "priority must be 0..80");
@@ -35160,6 +35161,181 @@ const ndm_proxy = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.definePro
   unpin,
   unpinOwner
 }, Symbol.toStringTag, { value: "Module" }));
+const DEFAULT_TITLES = {
+  workspace: "AI Workspace",
+  file_share: "Shared files",
+  share_invite: "Invitation",
+  agent_browser: "Agent browser",
+  app: "App"
+};
+const ICONS = {
+  workspace: "workspace",
+  file_share: "file",
+  share_invite: "invite",
+  agent_browser: "browser",
+  app: "app"
+};
+const MAX_ADDRESS = 8192;
+const WORKSPACE_HOST = /^aiws-([a-z0-9]+)\.(.+)$/;
+const SHARE_HOST = /^share\.(.+)$/;
+const SHARE_PATH = /^\/s\/[A-Za-z0-9_-]{8,128}(?:\/|$)/;
+const INVITE_PATH = /^\/sso\/share\/(inv-[A-Za-z0-9_-]{1,128})\/?$/;
+const APP_PAGE_PATH = /^\/app\/([^/]+)(\/.*)?$/;
+const NON_PAGE_SEGMENTS = /* @__PURE__ */ new Set(["kapi", "api", "s3", "bucket", "ndm", "nfs", "assets"]);
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const AGENT_BROWSER_APP = "agent-browser";
+function zoneHostOf(value) {
+  let host = (value ?? "").trim().toLowerCase();
+  if (!host)
+    return "";
+  if (host.includes("://")) {
+    try {
+      host = new URL(host).host;
+    } catch {
+      return "";
+    }
+  }
+  host = host.replace(/:\d+$/, "").replace(/\.$/, "");
+  return host.startsWith("sys.") ? host.slice(4) : host;
+}
+function titleText(text, addresses) {
+  const value = text == null ? void 0 : text.replace(/\s+/g, " ").trim();
+  if (!value)
+    return void 0;
+  const bare = (s) => s.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/\/+$/, "").toLowerCase();
+  const forms = /* @__PURE__ */ new Set();
+  for (const address of addresses) {
+    forms.add(bare(address));
+    try {
+      forms.add(bare(decodeURI(address)));
+    } catch {
+    }
+  }
+  return forms.has(bare(value)) ? void 0 : value;
+}
+function decoded(segment) {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return void 0;
+  }
+}
+function appPagePath(rest, url) {
+  const path = `${rest ?? ""}${url.search}${url.hash}`;
+  if (!path)
+    return void 0;
+  return path.startsWith("/") ? path : `/${path}`;
+}
+function agentBrowserPath(params) {
+  const rest = new URLSearchParams(params);
+  const agent = rest.get("agent_browser");
+  for (const name of ["agent_browser", "agent", "group"])
+    rest.delete(name);
+  const query = new URLSearchParams(agent ? { agent } : {});
+  rest.forEach((value, name) => query.append(name, value));
+  const search = query.toString();
+  return search ? `/?${search}` : "/";
+}
+function siteOf(address) {
+  if (!address)
+    return void 0;
+  try {
+    const url = new URL(address);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.hostname.replace(/^www\./, "") || void 0 : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function readWebAddress(url, knownZones) {
+  if (url.protocol !== "https:" && url.protocol !== "http:")
+    return null;
+  if (url.username || url.password)
+    return null;
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+  const workspace = WORKSPACE_HOST.exec(hostname);
+  if (workspace) {
+    const first = decoded(url.pathname.split("/")[1] ?? "") ?? "";
+    if (NON_PAGE_SEGMENTS.has(first))
+      return null;
+    const name = SLUG.test(first) && first !== "workspace" ? first : void 0;
+    return { kind: "workspace", zoneHost: workspace[2], name, details: { workspaceId: `ws_${workspace[1]}` } };
+  }
+  const share = SHARE_HOST.exec(hostname);
+  if (share && SHARE_PATH.test(url.pathname))
+    return { kind: "file_share", zoneHost: share[1] };
+  const zoneHost = hostname.startsWith("sys.") ? hostname.slice(4) : hostname;
+  const params = url.searchParams;
+  const invite = INVITE_PATH.exec(url.pathname);
+  if (invite)
+    return { kind: "share_invite", zoneHost, details: { inviteId: invite[1] } };
+  if (url.pathname === "/sso/entry" && params.get("service") && params.get("entry")) {
+    return { kind: "share_invite", zoneHost, details: { inviteId: params.get("entry") } };
+  }
+  if (url.pathname === "/" && params.has("agent_browser")) {
+    const agent = params.get("agent_browser") || void 0;
+    const path = agentBrowserPath(params);
+    return {
+      kind: "agent_browser",
+      zoneHost,
+      name: siteOf(params.get("url")),
+      details: agent ? { agent } : {},
+      app: isAppPath(path) ? { app: AGENT_BROWSER_APP, path } : void 0
+    };
+  }
+  if (url.pathname === "/" && params.has("open-app")) {
+    const request = parseSystemOpenApp(params);
+    return request ? { kind: "app", zoneHost, name: request.app, details: { appId: request.app }, app: request } : null;
+  }
+  const page2 = APP_PAGE_PATH.exec(url.pathname);
+  if (page2 && knownZones.has(zoneHost)) {
+    const app = decoded(page2[1]);
+    const path = appPagePath(page2[2], url);
+    const request = app ? readAppOpenRequest(path === void 0 ? { app } : { app, path }) : void 0;
+    return request ? { kind: "app", zoneHost, name: request.app, details: { appId: request.app }, app: request } : null;
+  }
+  return null;
+}
+function recognizeBuckyosLink(address, options = {}) {
+  const raw = (address ?? "").trim();
+  if (!raw || raw.length > MAX_ADDRESS)
+    return null;
+  const current = zoneHostOf(options.currentZoneHost);
+  const knownZones = new Set([current, ...(options.knownZoneHosts ?? []).map(zoneHostOf)].filter(Boolean));
+  let found;
+  let href;
+  if (/^buckyos:/i.test(raw)) {
+    const link = parseAppOpenUrl(raw);
+    if (!link)
+      return null;
+    const request = { app: link.app, ...link.path !== void 0 ? { path: link.path } : {}, ...link.window !== void 0 ? { window: link.window } : {} };
+    href = systemOpenAppUrl(`https://${link.zoneHost}`, request);
+    found = { kind: "app", zoneHost: zoneHostOf(link.zoneHost), name: link.app, details: { appId: link.app }, app: request };
+  } else {
+    let url;
+    try {
+      const base = options.base || (current ? `https://${current}` : void 0);
+      url = base ? new URL(raw, base) : new URL(raw);
+    } catch {
+      return null;
+    }
+    found = readWebAddress(url, knownZones);
+    href = url.href;
+  }
+  if (!found || !found.zoneHost)
+    return null;
+  const currentZone = !!current && found.zoneHost === current;
+  const text = titleText(options.text, [raw, href]);
+  return {
+    kind: found.kind,
+    icon: ICONS[found.kind],
+    title: text ?? found.name ?? DEFAULT_TITLES[found.kind],
+    titleFrom: text ? "text" : found.name ? "address" : "kind",
+    zoneHost: found.zoneHost,
+    currentZone,
+    open: currentZone && found.app ? { url: href, target: "desktop", app: found.app } : { url: href, target: "tab" },
+    ...found.details
+  };
+}
 function audioCapabilities() {
   const { container, capabilities } = getRuntimeEnvironment();
   return {
@@ -36773,48 +36949,49 @@ export {
   WorkflowJoinMode as by,
   WorkflowRetryFallback as bz,
   createSDKModule as c,
-  audioCapabilities as c0,
-  AudioError as c1,
-  acquireBackgroundAudio as c2,
-  startRecording as c3,
-  pauseRecording as c4,
-  resumeRecording as c5,
-  stopRecording as c6,
-  getRecordingStatus as c7,
-  listRecordings as c8,
-  getRecording as c9,
-  blockCreate as cA,
-  commitOps as cB,
-  markdownToBlocks as cC,
-  importFiles as cD,
-  ensureUploaded as cE,
-  releaseImportSession as cF,
-  deleteRecording as ca,
-  onRecordingState as cb,
-  COMPUTER_SEMANTIC_FORMAT as cc,
-  COMPUTER_ROLES as cd,
-  COMPUTER_ELEMENT_STATES as ce,
-  COMPUTER_ELEMENT_ACTIONS as cf,
-  ExecutorClient as cg,
-  ExecutorStreamError as ch,
-  encodeExecutorControl as ci,
-  ExecutorCommandStream as cj,
-  fieldNamed as ck,
-  cellValue as cl,
-  tableInsert as cm,
-  tableSet as cn,
-  tableDelete as co,
-  fieldAdd as cp,
-  optionAdd as cq,
-  textAppend as cr,
-  textReplaceBlock as cs,
-  textReplaceAll as ct,
-  textDeleteBlocks as cu,
-  rename as cv,
-  move as cw,
-  setProps as cx,
-  folderCreate as cy,
-  canvasCreate as cz,
+  recognizeBuckyosLink as c0,
+  audioCapabilities as c1,
+  AudioError as c2,
+  acquireBackgroundAudio as c3,
+  startRecording as c4,
+  pauseRecording as c5,
+  resumeRecording as c6,
+  stopRecording as c7,
+  getRecordingStatus as c8,
+  listRecordings as c9,
+  canvasCreate as cA,
+  blockCreate as cB,
+  commitOps as cC,
+  markdownToBlocks as cD,
+  importFiles as cE,
+  ensureUploaded as cF,
+  releaseImportSession as cG,
+  getRecording as ca,
+  deleteRecording as cb,
+  onRecordingState as cc,
+  COMPUTER_SEMANTIC_FORMAT as cd,
+  COMPUTER_ROLES as ce,
+  COMPUTER_ELEMENT_STATES as cf,
+  COMPUTER_ELEMENT_ACTIONS as cg,
+  ExecutorClient as ch,
+  ExecutorStreamError as ci,
+  encodeExecutorControl as cj,
+  ExecutorCommandStream as ck,
+  fieldNamed as cl,
+  cellValue as cm,
+  tableInsert as cn,
+  tableSet as co,
+  tableDelete as cp,
+  fieldAdd as cq,
+  optionAdd as cr,
+  textAppend as cs,
+  textReplaceBlock as ct,
+  textReplaceAll as cu,
+  textDeleteBlocks as cv,
+  rename as cw,
+  move as cx,
+  setProps as cy,
+  folderCreate as cz,
   ndm_proxy as d,
   createZoneClients as e,
   bucket_client as f,
@@ -36839,4 +37016,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-e5c53a1f.mjs.map
+//# sourceMappingURL=aiws_write-93882a98.mjs.map

@@ -14,6 +14,7 @@ export default defineConfig({
         content: resolve(__dirname, "src/content.ts"),
         transfer: resolve(__dirname, "src/transfer.ts"),
         aiws_ext: resolve(__dirname, "src/aiws_ext.ts"),
+        aiws_scene: resolve(__dirname, "src/aiws_scene.ts"),
         "app-frame": resolve(__dirname, "src/app-frame.ts"),
         "open-app": resolve(__dirname, "src/open_app.ts"),
         provision: resolve(__dirname, "src/provision.ts"),

@@ -1,4 +1,4 @@
-import { O as ObjId } from "./ndn_types-53de9a82.mjs";
+import { O as ObjId } from "./ndn_types-198c9793.mjs";
 const OBJ_SERVICE_NAMES = [
   "config",
   "dfs",
@@ -410,4 +410,4 @@ export {
   object_url as o,
   parseObjectUrl as p
 };
-//# sourceMappingURL=object_url-56f9b371.mjs.map
+//# sourceMappingURL=object_url-4957612c.mjs.map
