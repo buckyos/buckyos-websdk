@@ -514,6 +514,10 @@ export interface NotifyConversation {
     to_session?: string;
 }
 export interface NotifySource {
+    event_type?: string;
+    subject_task_id?: string;
+    group_key?: string;
+    occurred_at_ms?: number;
     /** Filled by msg-center from the caller's identity. */
     app_id?: string;
     /** Filled by msg-center when the caller is an Agent. */
@@ -571,6 +575,9 @@ export interface NotifyResult {
     committed_by?: string;
 }
 export interface NotifyView {
+    activity_policy?: 'keep' | 'hidden' | 'unread_only';
+    delivery_mode?: 'standard' | 'conversation_only' | 'center_only';
+    question?: NotifyRecordRef;
     notify_id: string;
     /** `https://<zone host>/messagehub?notify=<id>`, or the bare path. */
     url: string;
@@ -594,6 +601,7 @@ export interface NotifyView {
     deliveries?: NotifyDelivery[];
 }
 export interface NotifyListReq {
+    include_questions?: boolean;
     status?: NotifyStatus[];
     kind?: NotifyKind;
     category?: NotifyCategory;
