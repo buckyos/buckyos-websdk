@@ -123,24 +123,5 @@ export interface ResourceShare {
     methods: EntryMethods;
     expires_at?: number | null;
 }
-export declare const DEFAULT_JUMP_BASE_URL = "https://jump.buckyos.org";
-/**
- * Registered jump actions and their path (same path on jump and on the target
- * Zone). Only actions a Zone page implements are registered; `saveas` joins
- * when its Zone-side dialog exists.
- */
-export declare const JUMP_ACTION_PATHS: Readonly<Record<string, string>>;
-/**
- * A bare Zone hostname as a user may type it; `null` for anything carrying a
- * scheme, userinfo, port, path, query, fragment or an encoding trick.
- */
-export declare function normalizeZoneHostname(input: string): string | null;
-/** `https://<host><action path>` of a registered action, else `null`. */
-export declare function zoneActionUrl(hostname: string, action: string): string | null;
-/**
- * The jump URL of a registered action. Parameters go in the fragment so they
- * never reach the jump server; the fragment is still visible to page scripts
- * and is not a place for credentials.
- */
-export declare function buildJumpUrl(action: string, params: Record<string, string>, jumpBase?: string): string;
+export { DEFAULT_JUMP_BASE_URL, JUMP_ACTION_PATHS, normalizeZoneHostname, zoneActionUrl, buildJumpUrl } from './invoke';
 //# sourceMappingURL=hybrid_sso.d.ts.map

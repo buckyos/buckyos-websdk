@@ -92,13 +92,13 @@ describe('jump helpers', () => {
   })
 
   it('builds registered action URLs with parameters in the fragment', () => {
-    expect(zoneActionUrl('alice.example.com', 'app_installer')).toBe('https://alice.example.com/sysdlg/app_installer')
+    expect(zoneActionUrl('alice.example.com', 'app.install')).toBe('https://alice.example.com/sysdlg/app_installer')
     expect(zoneActionUrl('alice.example.com', 'saveas')).toBeNull()
-    const url = buildJumpUrl('app_installer', { app_url: 'https://a.example/app.pkg' })
-    expect(url.startsWith('https://jump.buckyos.org/sysdlg/app_installer#')).toBe(true)
+    const url = buildJumpUrl('app.install', { identifier: 'https://a.example/app.pkg' })
+    expect(url.startsWith('https://jump.buckyos.org/go/app.install#')).toBe(true)
     expect(new URL(url).search).toBe('')
-    expect(buildJumpUrl('app_installer', {}, 'https://jump.example')).toBe('https://jump.example/sysdlg/app_installer')
+    expect(buildJumpUrl('app.install', {identifier:'test'}, {jumpBase:'https://jump.example'})).toBe('https://jump.example/go/app.install#v=1&identifier=test')
     expect(() => buildJumpUrl('evil', {})).toThrow()
-    expect(() => buildJumpUrl('app_installer', {}, 'http://jump.example')).toThrow()
+    expect(() => buildJumpUrl('app.install', {identifier:'test'}, {jumpBase:'http://jump.example'})).toThrow()
   })
 })

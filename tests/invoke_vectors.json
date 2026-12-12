@@ -1,0 +1,36 @@
+{
+  "valid": [
+    ["https://jump.buckyos.org/go/app.install#v=1&identifier=notes", "buckyos://app.install?v=1&identifier=notes", "https://alice.web3.buckyos.ai/sysdlg/app_installer?identifier=notes"],
+    ["https://jump.buckyos.org/go/file.saveas#v=1&url=https%3A%2F%2Fcdn.example.com%2Fa.mp4", "buckyos://file.saveas?v=1&url=https%3A%2F%2Fcdn.example.com%2Fa.mp4", "https://alice.web3.buckyos.ai/sysdlg/saveas?url=https%3A%2F%2Fcdn.example.com%2Fa.mp4"],
+    ["https://jump.buckyos.org/go/app.install#v=1&zone=bob.example&choose=1&identifier=notes&ref=a+b", "buckyos://app.install?v=1&zone=bob.example&choose=1&identifier=notes&ref=a+b", "https://alice.web3.buckyos.ai/sysdlg/app_installer?identifier=notes&ref=a+b"],
+    ["https://jump.alice.web3.buckyos.ai/go/file.saveas#v=1&url=https%3A%2F%2Fcdn.example.com%2Fa.mp4", "buckyos://dialog.open?v=1&zone=alice.web3.buckyos.ai&intent=file.saveas&url=https%3A%2F%2Fcdn.example.com%2Fa.mp4", "https://alice.web3.buckyos.ai/sysdlg/saveas?url=https%3A%2F%2Fcdn.example.com%2Fa.mp4"],
+    ["https://jump.alice.web3.buckyos.ai/go/dialog.open#v=1&intent=app.install&direct=1&identifier=notes", "buckyos://dialog.open?v=1&zone=alice.web3.buckyos.ai&intent=app.install&direct=1&identifier=notes", "https://alice.web3.buckyos.ai/sysdlg/app_installer?identifier=notes#direct"],
+    ["https://jump.alice.web3.buckyos.ai/go/app.open#v=1&app=settings&path=%2Fprivacy", "buckyos://app.open?v=1&zone=alice.web3.buckyos.ai&app=settings&path=%2Fprivacy", "https://alice.web3.buckyos.ai/app/settings/privacy"],
+    ["https://jump.alice.web3.buckyos.ai/go/app.open#v=1&app=files&path=%2Fdoc%3Fx%3D1%23a&window=x+y", "buckyos://app.open?v=1&zone=alice.web3.buckyos.ai&app=files&path=%2Fdoc%3Fx%3D1%23a&window=x+y", "https://alice.web3.buckyos.ai/app/files/doc?x=1#a"],
+    ["https://jump.alice.web3.buckyos.ai/go/share.open#v=1&token=Ab_9", "buckyos://share.open?v=1&zone=alice.web3.buckyos.ai&token=Ab_9", "https://share.alice.web3.buckyos.ai/s/Ab_9"],
+    ["https://jump.alice.web3.buckyos.ai/go/owner.reset#v=1", "buckyos://owner.reset?v=1&zone=alice.web3.buckyos.ai", "https://alice.web3.buckyos.ai/login#forgot-password"],
+    ["https://jump.buckyos.ai/go/owner.reset#v=1&desktop=sys", "buckyos://owner.reset?v=1&zone=sys.buckyos.ai", "https://sys.buckyos.ai/login#forgot-password"]
+  ],
+  "invalid": [
+    "https://jump.buckyos.org/go/app.open#v=1&zone=alice.example&app=files",
+    "https://jump.buckyos.org/go/share.open#v=1&token=Abc",
+    "https://jump.buckyos.org/go/owner.reset#v=1",
+    "https://jump.buckyos.org/go/app.install#v=1&identifier=test&options=%7B%7D",
+    "https://jump.buckyos.org/go/app.install#v=1&identifier=test&task_id=23",
+    "https://jump.buckyos.org/go/app.install#v=1&v=1&identifier=notes",
+    "https://jump.alice.example/go/file.saveas#v=1&zone=bob.example&url=https%3A%2F%2Fx.com",
+    "https://jump.alice.example/go/app.install#v=1&choose=1&identifier=x",
+    "https://jump.alice.example/go/app.open#v=1&app=files&path=%2F%2Fevil.com",
+    "https://jump.alice.example/go/app.open#v=1&app=files&path=%2F..%2F..%2Fevil",
+    "https://jump.alice.example/go/owner.reset#v=1&password=test",
+    "https://jump.alice.example/go/share.open#v=1&token=a%2Fb",
+    "https://share.alice.example/go/share.open#v=1&token=A",
+    "https://jump.alice.example/go/file.saveas#v=1&url=data%3Ax",
+    "buckyos://dialog.open?v=1&zone=x.org&intent=app.install&identifier=x&target=https%3A%2F%2Fevil.com",
+    "buckyos://app.open?v=1&app=files",
+    "buckyos://owner.reset?v=1&zone=alice.example&zone=bob.example",
+    "buckyos://file.saveas?v=1&url=https%3A%2F%2Fuser%40example.org",
+    "buckyos://sign.payload?v=1",
+    "buckyos://intent?v=1&type=app.install"
+  ]
+}

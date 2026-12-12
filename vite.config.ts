@@ -16,6 +16,7 @@ export default defineConfig({
         aiws_ext: resolve(__dirname, "src/aiws_ext.ts"),
         aiws_scene: resolve(__dirname, "src/aiws_scene.ts"),
         "app-frame": resolve(__dirname, "src/app-frame.ts"),
+        invoke: resolve(__dirname, "src/invoke.ts"),
         "open-app": resolve(__dirname, "src/open_app.ts"),
         provision: resolve(__dirname, "src/provision.ts"),
         xllm: resolve(__dirname, "src/xllm/index.ts"),

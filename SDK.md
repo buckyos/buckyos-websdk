@@ -314,3 +314,26 @@ onRecordingState(status => { /* idle | recording | paused | interrupted */ })
     - Named Store 一旦分布式化，就肯定会daemon service
 
 ## 使用kevent/kmsgqueue
+
+## 外部调用与 Zone 选择（v1）
+
+```ts
+import { buildJumpUrl, formatInvokeUrl, invokeToJump, zoneUrlToInvoke } from 'buckyos/invoke'
+
+const targetHost = 'alice.web3.buckyos.ai'
+const client = formatInvokeUrl('app.open', { app: 'settings', path: '/privacy' }, targetHost)
+const fallback = buildJumpUrl('app.open', { app: 'settings', path: '/privacy' }, { targetHost })
+const save = buildJumpUrl('file.saveas', { url: 'https://cdn.example.com/a.mp4' }, { targetHost })
+const install = buildJumpUrl('app.install', { identifier: 'notes', zone: targetHost })
+const share = invokeToJump(zoneUrlToInvoke('https://share.alice.web3.buckyos.ai/s/Ab_9'))
+const fixed = zoneUrlToInvoke('https://alice.web3.buckyos.ai/sysdlg/app_installer?identifier=notes')
+const reset = formatInvokeUrl('owner.reset', {}, targetHost)
+```
+
+```html
+<a href="buckyos://app.open?v=1&amp;zone=alice.web3.buckyos.ai&amp;app=settings&amp;path=%2Fprivacy">直接打开客户端</a>
+<a href="https://jump.alice.web3.buckyos.ai/go/app.open#v=1&amp;app=settings&amp;path=%2Fprivacy">优先客户端，也可在浏览器打开</a>
+<a href="https://jump.buckyos.org/go/file.saveas#v=1&amp;url=https%3A%2F%2Fcdn.example.com%2Fa.mp4">选择 Zone 保存文件</a>
+```
+
+`targetHost` 绑定目标，无效即抛错。`params.zone` 仅为公共选择页的候选。仅目标未知时使用 `options.jumpBase`。已知目标的意图转为绑定的 `dialog.open`，可由 Zone 配置选择处理页。指定对话框 URL 则固定为 `direct=1`。链接只打开确认页。分享与密码帮助不能走公共入口，签名尚未开放。完整规则见[协议登记表](../BuckyOSApp/doc/BuckyOS外部调用协议设计.md)。

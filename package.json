@@ -65,6 +65,7 @@
       "default": "./dist/provision.mjs"
     },
     "./package.json": "./package.json",
+    "./invoke-vectors": "./tests/invoke_vectors.json",
     "./nfsp": {
       "types": "./dist/nfsp.d.ts",
       "import": "./dist/nfsp.mjs",
@@ -95,6 +96,11 @@
       "import": "./dist/app-frame.mjs",
       "require": "./dist/app-frame.cjs"
     },
+    "./invoke": {
+      "types": "./dist/invoke.d.ts",
+      "import": "./dist/invoke.mjs",
+      "require": "./dist/invoke.cjs"
+    },
     "./open-app": {
       "types": "./dist/open_app.d.ts",
       "import": "./dist/open-app.mjs",
@@ -118,6 +124,7 @@
   },
   "files": [
     "dist",
+    "tests/invoke_vectors.json",
     "cli/launcher.mjs",
     "cli/system_bootstrap.ts",
     "cli/system_launcher.ts",
