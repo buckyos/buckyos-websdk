@@ -226,6 +226,18 @@ class AiWorkspaceClient {
   assetImportObject(workspace_id, source, options = {}) {
     return this.call("asset.import_object", { workspace_id, ...source, ...options.aspect ? { aspect: options.aspect } : {} });
   }
+  assetBeginUpload(workspace_id, file) {
+    return this.call("asset.begin_upload", { workspace_id, ...file });
+  }
+  assetFinishUpload(workspace_id, ticket, link) {
+    return this.call("asset.finish_upload", { workspace_id, ticket, link });
+  }
+  dirList(workspace_id, entity_id, options = {}) {
+    return this.call("dir.list", { workspace_id, entity_id, ...options });
+  }
+  dirQuery(workspace_id, entity_ids, options = {}) {
+    return this.call("dir.query", { workspace_id, entity_ids, ...options });
+  }
   // ---- Block-controls (code-registered layouts such as the mind map)
   controlsList() {
     return this.call("control.list", {});
@@ -523,11 +535,16 @@ function offsetMs(ms, tz) {
   const p = zonedParts(ms, tz);
   return Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s) - Math.floor(ms / 1e3) * 1e3;
 }
+function wallToInstant(localMs, tz) {
+  const before = offsetMs(localMs - 864e5, tz), after2 = offsetMs(localMs + 864e5, tz);
+  const holds = (o) => offsetMs(localMs - o, tz) === o;
+  const a = holds(before), b = holds(after2);
+  if (a && b)
+    return Math.min(localMs - before, localMs - after2);
+  return b && !a ? localMs - after2 : localMs - before;
+}
 function zonedToUtc(day, minuteOfDay, secondOfMinute, tz) {
-  const local = day * 864e5 + minuteOfDay * 6e4 + secondOfMinute * 1e3;
-  const first = local - offsetMs(local, tz);
-  const second = local - offsetMs(first, tz);
-  return second !== first && local - offsetMs(second, tz) !== second ? Math.max(first, second) : second;
+  return wallToInstant(day * 864e5 + minuteOfDay * 6e4 + secondOfMinute * 1e3, tz);
 }
 function localDay(ms, tz) {
   const p = zonedParts(ms, tz);
@@ -1196,6 +1213,304 @@ function recurrencePresets(date, locale = "zh") {
   out.push({ id: "yearly", label: p.yearly(m, d), rrule: `FREQ=YEARLY;BYMONTH=${m};BYMONTHDAY=${d}` });
   return out;
 }
+const REL_MAX = 999;
+const DAY_MS = 864e5;
+const DAY_MIN = -719162;
+const DAY_MAX = 2932896;
+function daysFromCivil(y, m, d) {
+  y -= m <= 2 ? 1 : 0;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+function civilFromDays(z) {
+  z += 719468;
+  const era = Math.floor(z / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const m = mp + (mp < 10 ? 3 : -9);
+  return [yoe + era * 400 + (m <= 2 ? 1 : 0), m, d];
+}
+const pad = (n, w = 2) => String(n).padStart(w, "0");
+function relDayOf(date) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!m)
+    return null;
+  const y = +m[1], mo = +m[2], d = +m[3];
+  if (y < 1 || mo < 1 || mo > 12 || d < 1)
+    return null;
+  const day = daysFromCivil(y, mo, d);
+  const [yy, mm, dd] = civilFromDays(day);
+  return yy === y && mm === mo && dd === d ? day : null;
+}
+function relDateOf(day) {
+  const [y, m, d] = civilFromDays(day);
+  return `${pad(y, 4)}-${pad(m)}-${pad(d)}`;
+}
+function parseN(s) {
+  if (!/^-?(0|[1-9]\d{0,2})$/.test(s) || s === "-0")
+    return null;
+  return Number(s);
+}
+function clock(s) {
+  const m = /^(\d{2}):(\d{2})$/.exec(s);
+  if (!m)
+    return null;
+  const h = +m[1], mi = +m[2];
+  return h <= 23 && mi <= 59 ? h * 60 + mi : null;
+}
+function parseRelDate(s) {
+  if (typeof s !== "string" || s[0] !== "D")
+    return null;
+  const n = parseN(s.slice(1));
+  return n === null ? null : { n };
+}
+function parseRelTime(s) {
+  if (typeof s !== "string" || s[0] !== "D")
+    return null;
+  const t = s.indexOf("T");
+  if (t < 0)
+    return null;
+  const n = parseN(s.slice(1, t));
+  const rest = s.slice(t + 1);
+  if (n === null || rest.length < 5)
+    return null;
+  const minute = clock(rest.slice(0, 5));
+  if (minute === null)
+    return null;
+  const zone = rest.slice(5);
+  let offset = null;
+  if (zone === "Z")
+    offset = 0;
+  else if (zone !== "") {
+    const sign2 = zone[0] === "+" ? 1 : zone[0] === "-" ? -1 : 0;
+    const c = clock(zone.slice(1));
+    if (!sign2 || c === null)
+      return null;
+    offset = sign2 * c + 0;
+  }
+  return { n, minute, offset };
+}
+function formatRelDate(d) {
+  return `D${d.n}`;
+}
+function formatRelTime(t) {
+  const head = `D${t.n}T${pad(Math.floor(t.minute / 60))}:${pad(t.minute % 60)}`;
+  if (t.offset === null)
+    return head;
+  if (t.offset === 0)
+    return `${head}Z`;
+  const o = Math.abs(t.offset);
+  return `${head}${t.offset < 0 ? "-" : "+"}${pad(Math.floor(o / 60))}:${pad(o % 60)}`;
+}
+function isRelative(v) {
+  return typeof v === "string" && v[0] === "D" && (parseRelDate(v) !== null || parseRelTime(v) !== null);
+}
+const UNIT = "(?:d|days?|天|日)";
+function parseRelativeInput(type, text) {
+  const s = (text ?? "").trim();
+  const day = (sign2, digits) => {
+    const n2 = Number(digits) * (sign2 === "-" ? -1 : 1);
+    return Number.isInteger(n2) && Math.abs(n2) <= REL_MAX ? n2 + 0 : null;
+  };
+  if (type === "date") {
+    const m2 = new RegExp(`^d?\\s*([+-]?)\\s*(\\d{1,4})\\s*${UNIT}?$`, "i").exec(s);
+    if (!m2)
+      return null;
+    const n2 = day(m2[1], m2[2]);
+    return n2 === null ? null : formatRelDate({ n: n2 });
+  }
+  const m = new RegExp(`^d?\\s*([+-]?)\\s*(\\d{1,4})\\s*${UNIT}?(?:t|\\s+)(\\d{1,2})(?::(\\d{2}))?\\s*(z|[+-]\\d{1,2}(?::?\\d{2})?)?$`, "i").exec(s);
+  if (!m)
+    return null;
+  const n = day(m[1], m[2]);
+  const h = +m[3], mi = m[4] === void 0 ? 0 : +m[4];
+  if (n === null || h > 23 || mi > 59)
+    return null;
+  let offset = null;
+  if (m[5]) {
+    if (/^z$/i.test(m[5]))
+      offset = 0;
+    else {
+      const z = /^([+-])(\d{1,2})(?::?(\d{2}))?$/.exec(m[5]);
+      const oh = +z[2], om = z[3] === void 0 ? 0 : +z[3];
+      if (oh > 23 || om > 59)
+        return null;
+      offset = (z[1] === "-" ? -1 : 1) * (oh * 60 + om) + 0;
+    }
+  }
+  return formatRelTime({ n, minute: h * 60 + mi, offset });
+}
+function relativeText(value) {
+  const t = parseRelTime(value);
+  if (!t)
+    return value;
+  const s = formatRelTime(t);
+  const at = s.indexOf("T");
+  const zone = s.slice(at + 6);
+  return `${s.slice(0, at)} ${s.slice(at + 1, at + 6)}${zone === "Z" ? " UTC" : zone ? ` ${zone}` : ""}`;
+}
+function relBaseOf(content) {
+  const b = content == null ? void 0 : content.base;
+  if (!b || typeof b !== "object")
+    return null;
+  return {
+    date: typeof b.date === "string" && relDayOf(b.date) !== null ? b.date : null,
+    tz: typeof b.tz === "string" ? b.tz : null,
+    name: typeof b.name === "string" ? b.name : null
+  };
+}
+function runtimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+const baseDay = (reader) => {
+  var _a;
+  return ((_a = reader.base) == null ? void 0 : _a.date) ? relDayOf(reader.base.date) : null;
+};
+function relZone(reader) {
+  var _a;
+  const tz = (_a = reader.base) == null ? void 0 : _a.tz;
+  if (tz && isTimeZone(tz))
+    return tz;
+  const own = reader.viewerTz ?? runtimeZone();
+  return isTimeZone(own) ? own : "UTC";
+}
+function resolveRelDate(value, reader) {
+  const r = parseRelDate(value);
+  if (!r)
+    return relDayOf(value) === null ? null : value;
+  const base = baseDay(reader);
+  if (base === null)
+    return null;
+  const day = base + r.n;
+  return day < DAY_MIN || day > DAY_MAX ? null : relDateOf(day);
+}
+function resolveRelTimeMs(value, reader) {
+  const t = parseRelTime(value);
+  if (!t) {
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) && /^\d{4}-\d{2}-\d{2}T/.test(value) ? ms : null;
+  }
+  const base = baseDay(reader);
+  if (base === null)
+    return null;
+  const day = base + t.n;
+  if (day < DAY_MIN + 2 || day > DAY_MAX - 2)
+    return null;
+  if (t.offset !== null)
+    return day * DAY_MS + (t.minute - t.offset) * 6e4;
+  return wallToInstant(day * DAY_MS + t.minute * 6e4, relZone(reader));
+}
+function resolveRelative(type, value, reader) {
+  if (type === "date")
+    return resolveRelDate(value, reader);
+  const ms = resolveRelTimeMs(value, reader);
+  return ms === null ? null : new Date(ms).toISOString();
+}
+const sign = (n) => n < 0 ? -1 : n > 0 ? 1 : 0;
+function relTimeOrder(a, b) {
+  if (a.offset !== null && b.offset !== null)
+    return sign(a.n * 1440 + a.minute - a.offset - (b.n * 1440 + b.minute - b.offset));
+  return sign(a.n - b.n || a.minute - b.minute);
+}
+function compareRelative(type, a, b, reader) {
+  const known = baseDay(reader) !== null;
+  if (type === "datetime") {
+    const x2 = parseRelTime(a), y2 = parseRelTime(b);
+    if (!x2 && !y2 || known) {
+      const p = resolveRelTimeMs(a, reader), q = resolveRelTimeMs(b, reader);
+      return p === null || q === null ? null : sign(p - q);
+    }
+    return x2 && y2 ? relTimeOrder(x2, y2) : null;
+  }
+  const x = parseRelDate(a), y = parseRelDate(b);
+  if (!x && !y)
+    return a < b ? -1 : a > b ? 1 : 0;
+  if (known) {
+    const p = resolveRelDate(a, reader), q = resolveRelDate(b, reader);
+    return p === null || q === null ? null : p < q ? -1 : p > q ? 1 : 0;
+  }
+  return x && y ? sign(x.n - y.n) : null;
+}
+function relativeSortKey(type, value, reader) {
+  if (type === "datetime") {
+    const ms = resolveRelTimeMs(value, reader);
+    if (ms !== null)
+      return [1, ms];
+    const t = parseRelTime(value);
+    return t ? [0, t.n * 1440 + t.minute - (t.offset ?? 0)] : [1, Number.MAX_SAFE_INTEGER];
+  }
+  const date = resolveRelDate(value, reader);
+  if (date !== null)
+    return [1, relDayOf(date)];
+  const r = parseRelDate(value);
+  return r ? [0, r.n] : [1, Number.MAX_SAFE_INTEGER];
+}
+function sortRelative(type, reader) {
+  return (a, b) => {
+    const x = relativeSortKey(type, a, reader), y = relativeSortKey(type, b, reader);
+    return x[0] - y[0] || sign(x[1] - y[1]);
+  };
+}
+function shiftRelative(value, days, minutes = 0) {
+  const r = parseRelDate(value);
+  if (r) {
+    const n2 = r.n + days;
+    return Math.abs(n2) <= REL_MAX ? formatRelDate({ n: n2 + 0 }) : null;
+  }
+  const t = parseRelTime(value);
+  if (!t)
+    return null;
+  const total = (t.n + days) * 1440 + t.minute + minutes;
+  const n = Math.floor(total / 1440), minute = total - n * 1440;
+  return Math.abs(n) <= REL_MAX ? formatRelTime({ n: n + 0, minute, offset: t.offset }) : null;
+}
+function relativeDayNumber(type, value, reader) {
+  const rel2 = type === "date" ? parseRelDate(value) : parseRelTime(value);
+  if (rel2)
+    return rel2.n;
+  const base = baseDay(reader);
+  if (base === null)
+    return null;
+  if (type === "date") {
+    const day = relDayOf(value);
+    return day === null ? null : day - base;
+  }
+  const ms = resolveRelTimeMs(value, reader);
+  if (ms === null)
+    return null;
+  const p = zonedParts(ms, relZone(reader));
+  return daysFromCivil(p.y, p.m, p.d) - base;
+}
+function toRelative(type, value, reader) {
+  if (isRelative(value))
+    return value;
+  const n = relativeDayNumber(type, value, reader);
+  if (n === null || Math.abs(n) > REL_MAX)
+    return null;
+  if (type === "date")
+    return formatRelDate({ n });
+  const p = zonedParts(resolveRelTimeMs(value, reader), relZone(reader));
+  return formatRelTime({ n, minute: p.h * 60 + p.mi, offset: null });
+}
+function toConcrete(type, value, reader) {
+  return resolveRelative(type, value, reader);
+}
+function shiftDateValue(value, days) {
+  if (parseRelDate(value))
+    return shiftRelative(value, days);
+  const day = relDayOf(value);
+  return day === null ? null : relDateOf(day + days);
+}
 const TODO_SCHEMA_ID = "buckyos.todo@1";
 const CALENDAR_SCHEMA_ID = "buckyos.calendar@1";
 const PLACE_SCHEMA_ID = "buckyos.place@1";
@@ -1205,6 +1520,8 @@ const SCHEDULE_TODO_ID = "todo";
 const SCHEDULE_CALENDAR_ID = "calendar";
 const SCHEDULE_SURFACE_ID = "schedule-board";
 const TODO_DONE = "done";
+const TODO_SKIPPED = "skipped";
+const TODO_TREE = { parent_field: "parent", order_field: "order" };
 const AIWS_PROTOCOL_VERSION = "1.3";
 const LABELS = {
   zh: {
@@ -1217,6 +1534,9 @@ const LABELS = {
     todo: "待办",
     doing: "进行中",
     done: "已完成",
+    skipped: "不适用",
+    parent: "父任务",
+    assignee: "负责人",
     all_day: "全天",
     start: "开始",
     end: "结束",
@@ -1256,6 +1576,9 @@ const LABELS = {
     todo: "To do",
     doing: "In progress",
     done: "Done",
+    skipped: "Not applicable",
+    parent: "Parent",
+    assignee: "Assignee",
     all_day: "All day",
     start: "Start",
     end: "End",
@@ -1295,6 +1618,9 @@ const LABELS = {
     todo: "待辦",
     doing: "進行中",
     done: "已完成",
+    skipped: "不適用",
+    parent: "父任務",
+    assignee: "負責人",
     all_day: "全天",
     start: "開始",
     end: "結束",
@@ -1334,6 +1660,9 @@ const LABELS = {
     todo: "未着手",
     doing: "進行中",
     done: "完了",
+    skipped: "対象外",
+    parent: "親タスク",
+    assignee: "担当者",
     all_day: "終日",
     start: "開始",
     end: "終了",
@@ -1373,6 +1702,9 @@ const LABELS = {
     todo: "할 일",
     doing: "진행 중",
     done: "완료",
+    skipped: "해당 없음",
+    parent: "상위 작업",
+    assignee: "담당자",
     all_day: "종일",
     start: "시작",
     end: "종료",
@@ -1412,6 +1744,9 @@ const LABELS = {
     todo: "À faire",
     doing: "En cours",
     done: "Terminé",
+    skipped: "Sans objet",
+    parent: "Tâche parente",
+    assignee: "Responsable",
     all_day: "Toute la journée",
     start: "Début",
     end: "Fin",
@@ -1451,6 +1786,9 @@ const LABELS = {
     todo: "Offen",
     doing: "In Arbeit",
     done: "Erledigt",
+    skipped: "Entfällt",
+    parent: "Übergeordnete Aufgabe",
+    assignee: "Zuständig",
     all_day: "Ganztägig",
     start: "Beginn",
     end: "Ende",
@@ -1490,6 +1828,9 @@ const LABELS = {
     todo: "Pendiente",
     doing: "En curso",
     done: "Hecho",
+    skipped: "No aplica",
+    parent: "Tarea principal",
+    assignee: "Responsable",
     all_day: "Todo el día",
     start: "Inicio",
     end: "Fin",
@@ -1529,6 +1870,9 @@ const LABELS = {
     todo: "قيد الانتظار",
     doing: "قيد التنفيذ",
     done: "مكتملة",
+    skipped: "لا ينطبق",
+    parent: "المهمة الأصلية",
+    assignee: "المسؤول",
     all_day: "طوال اليوم",
     start: "البداية",
     end: "النهاية",
@@ -1568,6 +1912,9 @@ const LABELS = {
     todo: "К выполнению",
     doing: "В работе",
     done: "Готово",
+    skipped: "Неприменимо",
+    parent: "Родительская задача",
+    assignee: "Исполнитель",
     all_day: "Весь день",
     start: "Начало",
     end: "Конец",
@@ -1613,6 +1960,27 @@ function todoFields(locale = "zh") {
     { field_id: "ext", name: l("ext"), type: "json", nullable: true }
   ];
 }
+function todoParentField(tableId, locale = "zh") {
+  return { field_id: "parent", name: scheduleLabel(locale, "parent"), type: "object_ref", ref_purpose: "record", ref_table: tableId, nullable: true };
+}
+function todoAssigneeField(locale = "zh") {
+  return { field_id: "assignee", name: scheduleLabel(locale, "assignee"), type: "person", multiple: true, nullable: true };
+}
+function todoUpgradeOps(tableId, content, want, locale = "zh") {
+  var _a, _b;
+  const has = (id) => ((content == null ? void 0 : content.fields) ?? []).some((f) => f.field_id === id);
+  const ops = [];
+  if (want.subtasks) {
+    if (!has("parent"))
+      ops.push({ op: "table.add_field", source_id: tableId, field: todoParentField(tableId, locale) });
+    if (!((_a = content == null ? void 0 : content.payload) == null ? void 0 : _a.tree)) {
+      ops.push({ op: "entity.set_keys", entity_id: tableId, keys: [{ key: "tree", value: has("order") ? { ...TODO_TREE } : { parent_field: "parent" }, expect: { rev: ((_b = content == null ? void 0 : content.key_revs) == null ? void 0 : _b.tree) ?? 0 } }] });
+    }
+  }
+  if (want.assignee && !has("assignee"))
+    ops.push({ op: "table.add_field", source_id: tableId, field: todoAssigneeField(locale) });
+  return ops;
+}
 function calendarFields(locale = "zh") {
   const l = (k) => scheduleLabel(locale, k);
   return [
@@ -1653,6 +2021,15 @@ function standardTableKind(schemaId) {
 function standardTableOp(kind, args) {
   const locale = args.locale ?? "zh";
   const table = STANDARD_TABLES[kind];
+  const fields = table.fields(locale);
+  const payload = { title_field_id: "title" };
+  if (kind === "todo") {
+    fields.splice(fields.findIndex((f) => f.field_id === "ext"), 0, todoParentField(args.entity_id, locale), todoAssigneeField(locale));
+    payload.tree = { ...TODO_TREE };
+  }
+  payload.fields = fields;
+  if (args.base_date !== void 0 && args.base_date !== null)
+    payload.base_date = args.base_date;
   return {
     op: "entity.create",
     entity_id: args.entity_id,
@@ -1661,7 +2038,7 @@ function standardTableOp(kind, args) {
     order_key: args.order_key,
     schema_id: table.schema,
     name: args.name ?? scheduleLabel(locale, table.name),
-    payload: { title_field_id: "title", fields: table.fields(locale) }
+    payload
   };
 }
 const DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz";
@@ -1728,6 +2105,25 @@ function newRecordId(prefix = "r") {
   const rand = Math.floor(Math.random() * 36 ** 6).toString(36).padStart(6, "0");
   return `${prefix}${Date.now().toString(36)}${counter.toString(36).padStart(2, "0")}${rand}`;
 }
+function recordRef(tableId, recordId) {
+  return { entity_id: tableId, version: { mode: "live_head" }, selector: { kind: "table_record", record_id: recordId } };
+}
+function recordRefId(value, tableId) {
+  var _a;
+  if (typeof value === "string")
+    return value || null;
+  if (!value || typeof value !== "object")
+    return null;
+  const v = value;
+  if (v.workspace_id !== void 0 || tableId !== void 0 && v.entity_id !== tableId)
+    return null;
+  return ((_a = v.selector) == null ? void 0 : _a.kind) === "table_record" && typeof v.selector.record_id === "string" ? v.selector.record_id : null;
+}
+function peopleOf(value) {
+  if (typeof value === "string")
+    return value ? [value] : [];
+  return Array.isArray(value) ? value.filter((x) => typeof x === "string" && x !== "") : [];
+}
 function setValuesOps(sourceId, row, changes) {
   var _a;
   const set = [];
@@ -1769,27 +2165,64 @@ const extOf = (row) => {
   const e = row == null ? void 0 : row.values.ext;
   return e && typeof e === "object" && !Array.isArray(e) ? { ...e } : {};
 };
+const isClosedStatus = (status) => status === TODO_DONE || status === TODO_SKIPPED;
 function todoItem(row) {
   const v = row.values;
   const status = typeof v.status === "string" ? v.status : "todo";
+  const ext = extOf(row);
+  const assignee = peopleOf(v.assignee);
   return {
     record_id: row.record_id,
+    created_seq: row.created_seq,
     rev: row.rev,
     revs: row.revs,
     values: row.values,
+    body_ref: row.body_ref,
     title: typeof v.title === "string" ? v.title : "",
     status,
     due: typeof v.due === "string" ? v.due : null,
     order: isOrderKey(v.order) ? v.order : null,
     done: status === TODO_DONE,
+    closed: isClosedStatus(status),
     done_at: typeof v.done_at === "string" ? v.done_at : null,
-    ext: extOf(row)
+    parent: recordRefId(v.parent),
+    assignee: assignee.length ? assignee : peopleOf(ext.assignee),
+    ext
+  };
+}
+function todoDueDate(item, reader) {
+  return item.due === null ? null : resolveRelDate(item.due, reader);
+}
+function todoOverdue(item, today, reader) {
+  if (item.closed)
+    return false;
+  const due = todoDueDate(item, reader);
+  return due !== null && due < today;
+}
+const STATUS_ICONS = ["circle", "half", "check", "dash", "star", "flag", "clock", "pause", "question"];
+const OPTION_COLORS = ["accent", "green", "amber", "red", "blue", "purple", "gray"];
+const DEFAULT_LOOKS = {
+  todo: { icon: "circle", color: null, title: "plain" },
+  doing: { icon: "half", color: "accent", title: "plain" },
+  done: { icon: "check", color: null, title: "strike" },
+  skipped: { icon: "dash", color: null, title: "dim" }
+};
+function statusLook(status, option, style) {
+  const base = DEFAULT_LOOKS[status] ?? DEFAULT_LOOKS.todo;
+  const icon = option == null ? void 0 : option.icon;
+  const entity = icon && typeof icon === "object" ? icon.entity_id : void 0;
+  const title = style && typeof style === "object" ? style[status] : void 0;
+  return {
+    icon: typeof icon === "string" && icon ? icon : typeof entity === "string" ? { entity_id: entity } : base.icon,
+    color: typeof (option == null ? void 0 : option.color) === "string" && option.color ? option.color : base.color,
+    title: title === "plain" || title === "dim" || title === "strike" ? title : base.title
   };
 }
 function sortTodos(items) {
   return [...items].sort((a, b) => a.order === b.order ? a.record_id.localeCompare(b.record_id) : a.order === null ? 1 : b.order === null ? -1 : a.order < b.order ? -1 : 1);
 }
 function todoAddOps(sourceId, input, place = {}) {
+  var _a;
   const record_id = input.record_id ?? newRecordId("t");
   let order = input.order ?? null;
   if (!order) {
@@ -1807,7 +2240,9 @@ function todoAddOps(sourceId, input, place = {}) {
     order,
     due: input.due ?? void 0,
     ext: input.ext && Object.keys(input.ext).length ? input.ext : void 0,
-    done_at: status === TODO_DONE ? input.done_at ?? (/* @__PURE__ */ new Date()).toISOString() : void 0
+    done_at: status === TODO_DONE ? input.done_at ?? (/* @__PURE__ */ new Date()).toISOString() : void 0,
+    parent: input.parent ? recordRef(sourceId, input.parent) : void 0,
+    assignee: ((_a = input.assignee) == null ? void 0 : _a.length) ? input.assignee : void 0
   };
   return { record_id, order, ops: [insertRecordOp(sourceId, [{ record_id, values }])] };
 }
@@ -1815,6 +2250,9 @@ function todoCompleteOps(sourceId, row, done, opts = {}) {
   if (done)
     return setValuesOps(sourceId, row, { status: TODO_DONE, done_at: opts.now ?? (/* @__PURE__ */ new Date()).toISOString() });
   return setValuesOps(sourceId, row, { status: opts.reopenStatus ?? "todo", done_at: null });
+}
+function todoSkipOps(sourceId, row) {
+  return setValuesOps(sourceId, row, { status: TODO_SKIPPED, done_at: null });
 }
 function todoMoveOps(sourceId, row, to, opts = {}) {
   const changes = {};
@@ -1831,10 +2269,15 @@ function todoMoveOps(sourceId, row, to, opts = {}) {
   return Object.keys(changes).length ? setValuesOps(sourceId, row, changes) : [];
 }
 function todoUpdateOps(sourceId, row, changes) {
+  var _a;
   const out = {};
   for (const k of ["title", "status", "due", "order", "done_at"])
     if (changes[k] !== void 0)
       out[k] = changes[k];
+  if (changes.parent !== void 0)
+    out.parent = changes.parent ? recordRef(sourceId, changes.parent) : null;
+  if (changes.assignee !== void 0)
+    out.assignee = ((_a = changes.assignee) == null ? void 0 : _a.length) ? changes.assignee : null;
   if (changes.ext !== void 0)
     out.ext = changes.ext && Object.keys(changes.ext).length ? changes.ext : null;
   if (changes.ext_merge) {
@@ -1865,21 +2308,31 @@ function orderAt(items, index) {
   return orderKeyBetween(before, null);
 }
 const DEFAULT_EVENT_MS = 36e5;
-function rowTimes(row) {
+const NO_BASE = { base: null, viewerTz: "UTC" };
+const instantOf = (value, reader) => {
+  if (typeof value !== "string")
+    return null;
+  const ms = isRelative(value) ? resolveRelTimeMs(value, reader) : Date.parse(value);
+  return ms !== null && Number.isFinite(ms) ? ms : null;
+};
+const rel = (value) => isRelative(value) ? value : void 0;
+function rowTimes(row, reader = NO_BASE) {
   const v = row.values;
   if (v.all_day === true) {
-    if (typeof v.start_date !== "string" || !isDate(v.start_date))
+    const startDate = typeof v.start_date === "string" ? resolveRelDate(v.start_date, reader) : null;
+    if (startDate === null)
       return null;
-    const endDate = typeof v.end_date === "string" && isDate(v.end_date) && v.end_date >= v.start_date ? v.end_date : v.start_date;
-    return { allDay: true, startDate: v.start_date, endDate };
+    const end2 = typeof v.end_date === "string" ? resolveRelDate(v.end_date, reader) : null;
+    return { allDay: true, startDate, endDate: end2 !== null && end2 >= startDate ? end2 : startDate, relStart: rel(v.start_date), relEnd: rel(v.end_date) };
   }
-  if (typeof v.start !== "string")
+  const startMs = instantOf(v.start, reader);
+  if (startMs === null)
     return null;
-  const startMs = Date.parse(v.start);
-  if (!Number.isFinite(startMs))
-    return null;
-  const end = typeof v.end === "string" ? Date.parse(v.end) : NaN;
-  return { allDay: false, startMs, endMs: Number.isFinite(end) && end >= startMs ? end : startMs + DEFAULT_EVENT_MS };
+  const end = instantOf(v.end, reader);
+  return { allDay: false, startMs, endMs: end !== null && end >= startMs ? end : startMs + DEFAULT_EVENT_MS, relStart: rel(v.start), relEnd: rel(v.end) };
+}
+function eventIsRelative(row) {
+  return row.values.all_day === true ? isRelative(row.values.start_date) : isRelative(row.values.start);
 }
 function addDays(date, n) {
   return dateOf(dayOf(date) + n);
@@ -1887,7 +2340,7 @@ function addDays(date, n) {
 const daysBetween = (a, b) => dayOf(b) - dayOf(a);
 function occurrenceOf(row, times, extra) {
   const ext = extOf(row);
-  return {
+  const occ = {
     id: row.record_id,
     row,
     title: typeof row.values.title === "string" ? row.values.title : "",
@@ -1903,6 +2356,11 @@ function occurrenceOf(row, times, extra) {
     agentWritten: false,
     ...extra
   };
+  if (times.relStart !== void 0)
+    occ.relStart = times.relStart;
+  if (times.relEnd !== void 0)
+    occ.relEnd = times.relEnd;
+  return occ;
 }
 function overlaps(o, window, viewerTz) {
   if (!o.allDay)
@@ -1923,6 +2381,7 @@ function viewerTimeZone() {
 }
 function calendarOccurrences(rows, window, opts = {}) {
   const viewerTz = opts.viewerTz ?? viewerTimeZone();
+  const reader = { base: opts.base ?? null, viewerTz };
   const out = [];
   const overrides = /* @__PURE__ */ new Map();
   for (const row of rows) {
@@ -1932,7 +2391,7 @@ function calendarOccurrences(rows, window, opts = {}) {
   }
   const byId = new Map(rows.map((r) => [r.record_id, r]));
   for (const row of rows) {
-    const times = rowTimes(row);
+    const times = rowTimes(row, reader);
     if (!times)
       continue;
     const ext = extOf(row);
@@ -2000,7 +2459,51 @@ function calendarOccurrences(rows, window, opts = {}) {
   }
   return out.sort((a, b) => sortKey(a) - sortKey(b) || a.id.localeCompare(b.id));
 }
-const sortKey = (o) => o.allDay ? Date.parse(`${o.startDate}T00:00:00Z`) : o.startMs;
+const sortKey = (o) => o.allDay ? relDayOf(o.startDate) * 864e5 : o.startMs;
+function pendingEvents(rows, base) {
+  if (base == null ? void 0 : base.date)
+    return [];
+  const out = [];
+  for (const row of rows) {
+    if (!eventIsRelative(row))
+      continue;
+    const allDay = row.values.all_day === true;
+    const start = allDay ? row.values.start_date : row.values.start;
+    const end = allDay ? row.values.end_date : row.values.end;
+    out.push({ row, title: typeof row.values.title === "string" ? row.values.title : "", allDay, relStart: start, relEnd: isRelative(end) ? end : void 0, status: typeof row.values.status === "string" ? row.values.status : null });
+  }
+  const day = (e) => e.allDay ? parseRelDate(e.relStart).n : parseRelTime(e.relStart).n;
+  const clock2 = (e) => e.allDay ? -1 : parseRelTime(e.relStart).minute;
+  return out.sort((a, b) => day(a) - day(b) || clock2(a) - clock2(b) || a.row.record_id.localeCompare(b.row.record_id));
+}
+function eventMoveTimes(row, startMinutes, endMinutes = startMinutes) {
+  const v = row.values;
+  if (v.all_day === true) {
+    if (typeof v.start_date !== "string")
+      return null;
+    const move = (value, minutes) => {
+      const days = Math.round(minutes / 1440);
+      if (isRelative(value))
+        return shiftRelative(value, days);
+      return isDate(value) ? addDays(value, days) : null;
+    };
+    const startDate = move(v.start_date, startMinutes);
+    const endDate = move(typeof v.end_date === "string" ? v.end_date : v.start_date, endMinutes);
+    return startDate !== null && endDate !== null ? { allDay: true, startDate, endDate } : null;
+  }
+  if (typeof v.start !== "string")
+    return null;
+  if (isRelative(v.start)) {
+    const start = shiftRelative(v.start, 0, startMinutes);
+    const end = isRelative(v.end) ? shiftRelative(v.end, 0, endMinutes) : shiftRelative(v.start, 0, endMinutes + DEFAULT_EVENT_MS / 6e4);
+    return start !== null && end !== null ? { allDay: false, start, end } : null;
+  }
+  const startMs = Date.parse(v.start);
+  if (!Number.isFinite(startMs))
+    return null;
+  const endMs = typeof v.end === "string" && Number.isFinite(Date.parse(v.end)) ? Date.parse(v.end) : startMs + DEFAULT_EVENT_MS;
+  return { allDay: false, start: new Date(startMs + startMinutes * 6e4).toISOString(), end: new Date(endMs + endMinutes * 6e4).toISOString() };
+}
 function eventAddOps(sourceId, input) {
   const record_id = input.record_id ?? newRecordId("e");
   const values = { title: input.title, status: input.status ?? void 0, ext: input.ext && Object.keys(input.ext).length ? input.ext : void 0 };
@@ -2240,7 +2743,8 @@ function eventDeleteOps(sourceId, occ, scope, ctx) {
 }
 const eventSkipOps = (sourceId, occ, ctx) => eventDeleteOps(sourceId, occ, "one", ctx);
 function eventPostponeOps(sourceId, occ, minutes, ctx) {
-  const times = occ.allDay ? { allDay: true, startDate: addDays(occ.startDate, Math.max(1, Math.round(minutes / 1440))), endDate: addDays(occ.endDate, Math.max(1, Math.round(minutes / 1440))) } : { allDay: false, start: new Date(occ.startMs + minutes * 6e4).toISOString(), end: new Date(occ.endMs + minutes * 6e4).toISOString() };
+  const moved = !occ.master && eventIsRelative(occ.row) ? eventMoveTimes(occ.row, occ.allDay ? Math.max(1, Math.round(minutes / 1440)) * 1440 : minutes) : null;
+  const times = moved ?? (occ.allDay ? { allDay: true, startDate: addDays(occ.startDate, Math.max(1, Math.round(minutes / 1440))), endDate: addDays(occ.endDate, Math.max(1, Math.round(minutes / 1440))) } : { allDay: false, start: new Date(occ.startMs + minutes * 6e4).toISOString(), end: new Date(occ.endMs + minutes * 6e4).toISOString() });
   return eventEditOps(sourceId, occ, { times }, "one", ctx);
 }
 const ROWS_PAGE = 1e3;
@@ -2353,13 +2857,17 @@ class ScheduleClient {
     return row;
   }
   // ---- to-do
+  /** The to-dos, open ones by default (`includeDone`: also the closed ones — done, or marked not applicable). */
   async todos(opts = {}) {
     const items = sortTodos((await this.rows(SCHEDULE_TODO_ID)).map(todoItem));
-    return opts.includeDone ? items : items.filter((i) => !i.done);
+    return opts.includeDone ? items : items.filter((i) => !i.closed);
   }
   async addTodo(input, place = {}) {
     var _a, _b, _c, _d;
-    const items = sortTodos((await this.rows(SCHEDULE_TODO_ID)).map(todoItem));
+    const all = sortTodos((await this.rows(SCHEDULE_TODO_ID)).map(todoItem));
+    if (input.parent && !all.some((i) => i.record_id === input.parent))
+      throw new AiwsFailure({ code: "NOT_FOUND", retryable: false, detail: `parent to-do ${input.parent} not found` });
+    const items = all.filter((i) => i.parent === (input.parent ?? null));
     const at = (id) => items.find((i) => i.record_id === id);
     if (place.after && !at(place.after) || place.before && !at(place.before))
       throw new AiwsFailure({ code: "NOT_FOUND", retryable: false, detail: "placement anchor does not exist" });
@@ -2414,8 +2922,16 @@ class ScheduleClient {
     await this.commit([deleteRecordsOp(SCHEDULE_TODO_ID, rows)], `delete to-do ${recordIds.join(", ")}`);
   }
   // ---- calendar
+  /** The base date of a table as the caller has it (null: the table declares none). */
+  async base(sourceId) {
+    const handle = await this.ensure();
+    const read = await this.aiws.call("doc.read", { workspace_id: handle.workspace_id, entity_id: sourceId });
+    return relBaseOf(read.content);
+  }
   async events(window, opts = {}) {
-    return calendarOccurrences(await this.rows(SCHEDULE_CALENDAR_ID), window, opts);
+    const rows = await this.rows(SCHEDULE_CALENDAR_ID);
+    const base = rows.some(eventIsRelative) ? await this.base(SCHEDULE_CALENDAR_ID) : null;
+    return calendarOccurrences(rows, window, { ...opts, base });
   }
   async addEvent(input) {
     var _a;
@@ -2428,7 +2944,8 @@ class ScheduleClient {
   /** The occurrence an id names (`record_id` or `<master>@<original>`), from all rows. */
   async occurrence(id) {
     const rows = await this.rows(SCHEDULE_CALENDAR_ID);
-    return { occ: findOccurrence(rows, id), rows };
+    const base = rows.some(eventIsRelative) ? await this.base(SCHEDULE_CALENDAR_ID) : null;
+    return { occ: findOccurrence(rows, id, { base }), rows };
   }
   async editEvent(id, change, scope = "one") {
     const { occ, rows } = await this.occurrence(id);
@@ -2450,7 +2967,8 @@ function failureOf(result) {
   }
   return new AiwsFailure({ code: result.code ?? ((_c = result.error) == null ? void 0 : _c.code) ?? "REJECTED", sub_code: result.sub_code ?? (first == null ? void 0 : first.sub_code), retryable: false, detail: (first == null ? void 0 : first.detail) ?? result.detail ?? ((_d = result.error) == null ? void 0 : _d.detail) ?? "refused" });
 }
-function findOccurrence(rows, id) {
+function findOccurrence(rows, id, opts = {}) {
+  const reader = { base: opts.base ?? null, viewerTz: opts.viewerTz ?? viewerTimeZone() };
   const at = id.indexOf("@");
   const recordId = at < 0 ? id : id.slice(0, at);
   const original = at < 0 ? null : canonicalOriginal(id.slice(at + 1));
@@ -2458,9 +2976,9 @@ function findOccurrence(rows, id) {
   if (!row)
     throw new AiwsFailure({ code: "NOT_FOUND", retryable: false, detail: `event ${recordId} not found` });
   if (original === null) {
-    const times2 = rowTimes(row);
+    const times2 = rowTimes(row, reader);
     if (!times2)
-      throw new AiwsFailure({ code: "INVALID_OPERATION", retryable: false, detail: `event ${recordId} has no time` });
+      throw new AiwsFailure({ code: "INVALID_OPERATION", retryable: false, detail: eventIsRelative(row) ? `event ${recordId} is relative to a base date that is not set` : `event ${recordId} has no time` });
     const ext = extOf(row);
     const rid = ext.recurrence_id;
     const master = rid && typeof rid.master === "string" ? rows.find((r) => r.record_id === rid.master) : void 0;
@@ -4281,118 +4799,160 @@ async function createControlSource(nfsp, dir, files) {
   return ref;
 }
 export {
-  orderKeyBetween as $,
+  todoUpgradeOps as $,
   AIWORKSPACE_SERVICE_NAME as A,
-  expandSeries as B,
-  seriesStartOf as C,
-  originalOf as D,
-  occurrenceId as E,
-  parseOccurrenceId as F,
-  describeRRule as G,
-  recurrencePresets as H,
-  CALENDAR_SCHEMA_ID as I,
-  PLACE_CATEGORIES as J,
-  SCHEDULE_TODO_ID as K,
-  SCHEDULE_CALENDAR_ID as L,
-  SCHEDULE_SURFACE_ID as M,
-  TODO_DONE as N,
-  AIWS_PROTOCOL_VERSION as O,
+  localDay as B,
+  expandSeries as C,
+  seriesStartOf as D,
+  originalOf as E,
+  occurrenceId as F,
+  parseOccurrenceId as G,
+  describeRRule as H,
+  recurrencePresets as I,
+  CALENDAR_SCHEMA_ID as J,
+  PLACE_CATEGORIES as K,
+  SCHEDULE_TODO_ID as L,
+  SCHEDULE_CALENDAR_ID as M,
+  SCHEDULE_SURFACE_ID as N,
+  TODO_DONE as O,
   PLACE_SCHEMA_ID as P,
-  scheduleLabel as Q,
+  TODO_SKIPPED as Q,
   RRuleError as R,
   SCHEDULE_WORKSPACE_NAME as S,
   TODO_SCHEMA_ID as T,
-  todoFields as U,
-  calendarFields as V,
+  TODO_TREE as U,
+  AIWS_PROTOCOL_VERSION as V,
   WEEKDAYS as W,
-  placeFields as X,
-  standardTableKind as Y,
-  standardTableOp as Z,
-  isOrderKey as _,
+  scheduleLabel as X,
+  todoFields as Y,
+  todoParentField as Z,
+  todoAssigneeField as _,
   AiwsFailure as a,
-  templateDir as a$,
-  orderKeysBetween as a0,
-  newRecordId as a1,
-  setValuesOps as a2,
-  insertRecordOp as a3,
-  deleteRecordsOp as a4,
-  canonicalOriginal as a5,
-  todoItem as a6,
-  sortTodos as a7,
-  todoAddOps as a8,
-  todoCompleteOps as a9,
-  checkBindSteps as aA,
-  AIWS_COMPONENT_FILE as aB,
-  AIWS_COMPOSITION_FILE as aC,
-  AIWS_MANIFEST_FILE as aD,
-  AIWS_BUILD_STATE_FILE as aE,
-  AIWS_MANIFEST_VERSION as aF,
-  AIWS_HTML_API_VERSION as aG,
-  AIWS_DECLARATIVE_API_VERSION as aH,
-  AIWS_TEMPLATE_FORMAT as aI,
-  AIWS_MAX_SOURCE_FILES as aJ,
-  AiwsSourceError as aK,
-  joinPath as aL,
-  folderName as aM,
-  homeControlDir as aN,
-  homeExportDir as aO,
-  sourceStateKey as aP,
-  aiwsContentDigest as aQ,
-  sourcesKey as aR,
-  AIWS_MAX_INLINE_BYTES as aS,
-  packBuildFiles as aT,
-  buildFiles as aU,
-  isSourcePath as aV,
-  checkDeclarative as aW,
-  checkComposition as aX,
-  checkComponent as aY,
-  slotCells as aZ,
-  compatManifest as a_,
-  todoMoveOps as aa,
-  todoUpdateOps as ab,
-  orderAt as ac,
-  localDate as ad,
-  viewerTimeZone as ae,
-  calendarOccurrences as af,
-  eventAddOps as ag,
-  eventEditOps as ah,
-  eventDeleteOps as ai,
-  eventSkipOps as aj,
-  eventPostponeOps as ak,
-  ScheduleClient as al,
-  findOccurrence as am,
-  scheduleBoardOps as an,
-  BindFailure as ao,
-  STANDARD_SCHEMAS as ap,
-  bindingAccepts as aq,
-  noUiDialogs as ar,
-  checkBindResult as as,
-  defaultOnBind as at,
-  stepsOnBind as au,
-  defaultOnInit as av,
-  resolveBindings as aw,
-  createOps as ax,
-  bindingsPayload as ay,
-  boundIds as az,
+  toRelative as a$,
+  calendarFields as a0,
+  placeFields as a1,
+  standardTableKind as a2,
+  standardTableOp as a3,
+  isOrderKey as a4,
+  orderKeyBetween as a5,
+  orderKeysBetween as a6,
+  newRecordId as a7,
+  recordRef as a8,
+  recordRefId as a9,
+  eventEditOps as aA,
+  eventDeleteOps as aB,
+  eventSkipOps as aC,
+  eventPostponeOps as aD,
+  ScheduleClient as aE,
+  findOccurrence as aF,
+  scheduleBoardOps as aG,
+  REL_MAX as aH,
+  relDayOf as aI,
+  relDateOf as aJ,
+  parseRelDate as aK,
+  parseRelTime as aL,
+  formatRelDate as aM,
+  formatRelTime as aN,
+  isRelative as aO,
+  parseRelativeInput as aP,
+  relativeText as aQ,
+  relBaseOf as aR,
+  relZone as aS,
+  resolveRelDate as aT,
+  resolveRelTimeMs as aU,
+  resolveRelative as aV,
+  compareRelative as aW,
+  relativeSortKey as aX,
+  sortRelative as aY,
+  shiftRelative as aZ,
+  relativeDayNumber as a_,
+  peopleOf as aa,
+  setValuesOps as ab,
+  insertRecordOp as ac,
+  deleteRecordsOp as ad,
+  canonicalOriginal as ae,
+  isClosedStatus as af,
+  todoItem as ag,
+  todoDueDate as ah,
+  todoOverdue as ai,
+  STATUS_ICONS as aj,
+  OPTION_COLORS as ak,
+  statusLook as al,
+  sortTodos as am,
+  todoAddOps as an,
+  todoCompleteOps as ao,
+  todoSkipOps as ap,
+  todoMoveOps as aq,
+  todoUpdateOps as ar,
+  orderAt as as,
+  eventIsRelative as at,
+  localDate as au,
+  viewerTimeZone as av,
+  calendarOccurrences as aw,
+  pendingEvents as ax,
+  eventMoveTimes as ay,
+  eventAddOps as az,
   aiwsReferenceUrl as b,
-  aiwsTemplateDigest as b0,
-  verifyBundle as b1,
-  exportBundle as b2,
-  ensureFolder as b3,
-  findFolder as b4,
-  hasControlSource as b5,
-  writeHomeFile as b6,
-  collectSources as b7,
-  writeSourceFile as b8,
-  sourcesDigest as b9,
-  unbuiltChanges as ba,
-  readBuildState as bb,
-  writeBuildState as bc,
-  buildControl as bd,
-  pullControl as be,
-  watchControl as bf,
-  controlSkeleton as bg,
-  createControlSource as bh,
+  toConcrete as b0,
+  shiftDateValue as b1,
+  BindFailure as b2,
+  STANDARD_SCHEMAS as b3,
+  bindingAccepts as b4,
+  noUiDialogs as b5,
+  checkBindResult as b6,
+  defaultOnBind as b7,
+  stepsOnBind as b8,
+  defaultOnInit as b9,
+  checkDeclarative as bA,
+  checkComposition as bB,
+  checkComponent as bC,
+  slotCells as bD,
+  compatManifest as bE,
+  templateDir as bF,
+  aiwsTemplateDigest as bG,
+  verifyBundle as bH,
+  exportBundle as bI,
+  ensureFolder as bJ,
+  findFolder as bK,
+  hasControlSource as bL,
+  writeHomeFile as bM,
+  collectSources as bN,
+  writeSourceFile as bO,
+  sourcesDigest as bP,
+  unbuiltChanges as bQ,
+  readBuildState as bR,
+  writeBuildState as bS,
+  buildControl as bT,
+  pullControl as bU,
+  watchControl as bV,
+  controlSkeleton as bW,
+  createControlSource as bX,
+  resolveBindings as ba,
+  createOps as bb,
+  bindingsPayload as bc,
+  boundIds as bd,
+  checkBindSteps as be,
+  AIWS_COMPONENT_FILE as bf,
+  AIWS_COMPOSITION_FILE as bg,
+  AIWS_MANIFEST_FILE as bh,
+  AIWS_BUILD_STATE_FILE as bi,
+  AIWS_MANIFEST_VERSION as bj,
+  AIWS_HTML_API_VERSION as bk,
+  AIWS_DECLARATIVE_API_VERSION as bl,
+  AIWS_TEMPLATE_FORMAT as bm,
+  AIWS_MAX_SOURCE_FILES as bn,
+  AiwsSourceError as bo,
+  joinPath as bp,
+  folderName as bq,
+  homeControlDir as br,
+  homeExportDir as bs,
+  sourceStateKey as bt,
+  aiwsContentDigest as bu,
+  sourcesKey as bv,
+  AIWS_MAX_INLINE_BYTES as bw,
+  packBuildFiles as bx,
+  buildFiles as by,
+  isSourcePath as bz,
   parseAiwsReferenceUrl as c,
   dayOf as d,
   aiwsPageUrl as e,
@@ -4414,8 +4974,8 @@ export {
   dateOf as u,
   zonedParts as v,
   weekdayOf as w,
-  localDay as x,
+  wallToInstant as x,
   ymdOf as y,
   zonedToUtc as z
 };
-//# sourceMappingURL=aiws_ext-2f2cf0f6.mjs.map
+//# sourceMappingURL=aiws_ext-59406c4c.mjs.map

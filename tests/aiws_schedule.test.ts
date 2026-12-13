@@ -1,6 +1,7 @@
 import {
-  calendarOccurrences, eventAddOps, eventDeleteOps, eventEditOps, findOccurrence, orderAt, orderKeyBetween, orderKeysBetween, isOrderKey,
-  ScheduleClient, sortTodos, standardTableKind, standardTableOp, todoAddOps, todoCompleteOps, todoItem, todoMoveOps, todoUpdateOps, type Op, type RowLike,
+  calendarOccurrences, eventAddOps, eventDeleteOps, eventEditOps, eventIsRelative, eventMoveTimes, eventPostponeOps, findOccurrence, isClosedStatus, orderAt, orderKeyBetween, orderKeysBetween, isOrderKey,
+  pendingEvents, peopleOf, recordRef, recordRefId, ScheduleClient, sortTodos, standardTableKind, standardTableOp, statusLook, todoAddOps, todoCompleteOps, todoDueDate, todoItem, todoMoveOps, todoOverdue,
+  todoSkipOps, todoUpdateOps, todoUpgradeOps, type Op, type RowLike,
 } from '../src/aiws_schedule'
 
 const win = (from: string, to: string) => ({ fromMs: Date.parse(from), toMs: Date.parse(to) })
@@ -54,7 +55,85 @@ describe('to-do operations', () => {
     expect(op.schema_id).toBe('buckyos.todo@1')
     expect(op.payload).toMatchObject({ fields: expect.arrayContaining([expect.objectContaining({ field_id: 'status', default: 'todo' })]) })
     const fields = (op.payload as { fields: { field_id: string; type: string }[] }).fields
-    expect(fields.map((f) => `${f.field_id}:${f.type}`)).toEqual(['title:text', 'status:select', 'due:date', 'order:text', 'done_at:datetime', 'ext:json'])
+    expect(fields.map((f) => `${f.field_id}:${f.type}`)).toEqual(['title:text', 'status:select', 'due:date', 'order:text', 'done_at:datetime', 'parent:object_ref', 'assignee:person', 'ext:json'])
+    // a new to-do table has subtasks: `parent` points into the table itself and the table declares the tree
+    expect(fields.find((f) => f.field_id === 'parent')).toMatchObject({ ref_purpose: 'record', ref_table: 'todo', nullable: true })
+    expect(fields.find((f) => f.field_id === 'assignee')).toMatchObject({ multiple: true, nullable: true })
+    expect(op.payload).toMatchObject({ tree: { parent_field: 'parent', order_field: 'order' } })
+    expect((op.payload as Record<string, unknown>).base_date).toBeUndefined()
+    const trip = standardTableOp('todo', { entity_id: 'prep', parent_id: 'data', order_key: 'u', base_date: { ref: { entity_id: 'trip', selector: { kind: 'table_cell', record_id: 'r1', field_id: 'start' } }, name: '出发日' } })
+    expect(trip.payload).toMatchObject({ base_date: { name: '出发日' }, fields: expect.arrayContaining([expect.objectContaining({ field_id: 'parent', ref_table: 'prep' })]) })
+    expect((standardTableOp('calendar', { entity_id: 'cal', parent_id: 'data', order_key: 'u', base_date: { date: '2027-03-24' } }).payload as Record<string, unknown>).tree).toBeUndefined()
+  })
+  it('gives an older to-do table subtasks and assignees', () => {
+    const old = { fields: [{ field_id: 'title' }, { field_id: 'status' }, { field_id: 'order' }], payload: { title_field_id: 'title' }, key_revs: { title_field_id: 4 } }
+    expect(todoUpgradeOps('t', old, { subtasks: true, assignee: true }, 'en')).toEqual([
+      { op: 'table.add_field', source_id: 't', field: { field_id: 'parent', name: 'Parent', type: 'object_ref', ref_purpose: 'record', ref_table: 't', nullable: true } },
+      { op: 'entity.set_keys', entity_id: 't', keys: [{ key: 'tree', value: { parent_field: 'parent', order_field: 'order' }, expect: { rev: 0 } }] },
+      { op: 'table.add_field', source_id: 't', field: { field_id: 'assignee', name: 'Assignee', type: 'person', multiple: true, nullable: true } },
+    ])
+    // the field is there, the declaration is not; and nothing to do for a table that has both
+    const half = { fields: [{ field_id: 'parent' }, { field_id: 'assignee' }], payload: {}, key_revs: { tree: 7 } }
+    expect(todoUpgradeOps('t', half, { subtasks: true, assignee: true })).toEqual([{ op: 'entity.set_keys', entity_id: 't', keys: [{ key: 'tree', value: { parent_field: 'parent' }, expect: { rev: 7 } }] }])
+    expect(todoUpgradeOps('t', { fields: [{ field_id: 'parent' }, { field_id: 'assignee' }], payload: { tree: { parent_field: 'parent' } } }, { subtasks: true, assignee: true })).toEqual([])
+  })
+  it('reads and writes subtasks and assignees', () => {
+    const { record_id, ops } = todoAddOps('todo', { title: 'Book the ryokan', parent: 'p1', assignee: ['did:bns:maya', 'did:bns:tom'], due: 'D-30' }, { items: [] })
+    expect(ops[0].records).toEqual([{ record_id, values: { title: 'Book the ryokan', order: 'i', due: 'D-30', parent: recordRef('todo', 'p1'), assignee: ['did:bns:maya', 'did:bns:tom'] } }])
+    const row: RowLike = { record_id, rev: 2, revs: { parent: 2, assignee: 2 }, values: { title: 'Book the ryokan', status: 'todo', due: 'D-30', parent: recordRef('todo', 'p1'), assignee: ['did:bns:maya', 'did:bns:tom'] } }
+    const item = todoItem(row)
+    expect([item.parent, item.assignee, item.due, item.closed, item.done]).toEqual(['p1', ['did:bns:maya', 'did:bns:tom'], 'D-30', false, false])
+    // a bare record id (the SQL column) and one person (a single-person field) read the same
+    expect(todoItem({ record_id: 'x', values: { parent: 'p1', assignee: 'did:bns:sam' } })).toMatchObject({ parent: 'p1', assignee: ['did:bns:sam'] })
+    // before the field existed the assignee was in ext
+    expect(todoItem({ record_id: 'x', values: { ext: { assignee: 'did:bns:sam' } } }).assignee).toEqual(['did:bns:sam'])
+    expect(recordRefId(recordRef('other', 'p1'), 'todo')).toBeNull()
+    expect(peopleOf(null)).toEqual([])
+    // hand over, and move to the top level
+    const ops2 = todoUpdateOps('todo', row, { assignee: ['did:bns:sam'], parent: null })
+    expect(ops2).toEqual([
+      { op: 'table.set_values', source_id: 'todo', values: [{ record_id, field_id: 'assignee', expect: { rev: 2 }, value: ['did:bns:sam'] }] },
+      { op: 'table.unset_values', source_id: 'todo', values: [{ record_id, field_id: 'parent', expect: { rev: 2 } }] },
+    ])
+    expect(todoUpdateOps('todo', row, { parent: 'p2', assignee: [] })).toEqual([
+      { op: 'table.set_values', source_id: 'todo', values: [{ record_id, field_id: 'parent', expect: { rev: 2 }, value: recordRef('todo', 'p2') }] },
+      { op: 'table.unset_values', source_id: 'todo', values: [{ record_id, field_id: 'assignee', expect: { rev: 2 } }] },
+    ])
+  })
+  it('closes a to-do by done or by not applicable, and only those', () => {
+    expect(['todo', 'doing', 'done', 'skipped', 'booked', undefined].map(isClosedStatus)).toEqual([false, false, true, true, false, false])
+    const skipped = todoItem({ record_id: 's', values: { title: 'Visa', status: 'skipped' } })
+    expect([skipped.done, skipped.closed]).toEqual([false, true])
+    const done: RowLike = { record_id: 'd', rev: 1, revs: { status: 1, done_at: 1 }, values: { title: 'x', status: 'done', done_at: '2026-11-11T10:00:00.000Z' } }
+    expect(todoSkipOps('todo', done)).toEqual([
+      { op: 'table.set_values', source_id: 'todo', values: [{ record_id: 'd', field_id: 'status', expect: { rev: 1 }, value: 'skipped' }] },
+      { op: 'table.unset_values', source_id: 'todo', values: [{ record_id: 'd', field_id: 'done_at', expect: { rev: 1 } }] },
+    ])
+  })
+  it('computes a relative due date and what is overdue', () => {
+    const known = { base: { date: '2027-03-24' }, viewerTz: 'UTC' }
+    const unknown = { base: { date: null }, viewerTz: 'UTC' }
+    const item = todoItem({ record_id: 't', values: { title: 'Passport', status: 'todo', due: 'D-3' } })
+    expect(todoDueDate(item, known)).toBe('2027-03-21')
+    expect(todoDueDate(item, unknown)).toBeNull()
+    expect(todoDueDate({ due: '2027-01-02' }, unknown)).toBe('2027-01-02')
+    expect(todoDueDate({ due: null }, known)).toBeNull()
+    expect(todoOverdue(item, '2027-03-22', known)).toBe(true)
+    expect(todoOverdue(item, '2027-03-21', known)).toBe(false)
+    // no date, no overdue; and a closed one never is
+    expect(todoOverdue(item, '2027-03-22', unknown)).toBe(false)
+    expect(todoOverdue({ ...item, closed: true }, '2027-03-22', known)).toBe(false)
+  })
+  it('gives every status a look', () => {
+    expect(statusLook('todo')).toEqual({ icon: 'circle', color: null, title: 'plain' })
+    expect(statusLook('doing')).toEqual({ icon: 'half', color: 'accent', title: 'plain' })
+    expect(statusLook('done')).toEqual({ icon: 'check', color: null, title: 'strike' })
+    expect(statusLook('skipped')).toEqual({ icon: 'dash', color: null, title: 'dim' })
+    expect(statusLook('claimed')).toEqual({ icon: 'circle', color: null, title: 'plain' })
+    // a template: “已预订” is a green check without the strike
+    expect(statusLook('done', { color: 'green', icon: 'check' }, { done: 'plain' })).toEqual({ icon: 'check', color: 'green', title: 'plain' })
+    expect(statusLook('claimed', { color: '#3366ff', icon: { entity_id: 'img-1' } }, { claimed: 'dim', done: 'nope' })).toEqual({ icon: { entity_id: 'img-1' }, color: '#3366ff', title: 'dim' })
+    expect(statusLook('done', {}, { done: 'nope' }).title).toBe('strike')
   })
   it('creates a standard place table (the map control)', () => {
     const op = standardTableOp('place', { entity_id: 'places', parent_id: 'data', order_key: 'u', locale: 'ja' })
@@ -168,6 +247,68 @@ describe('calendar occurrences and edits', () => {
     const agent: RowLike = { record_id: 'ag', values: { title: 'Payroll', all_day: true, start_date: '2026-11-30', ext: { rule_text: '每月最后一个法定工作日', occurrences: ['2026-11-30', '2026-12-31'], covered_until: '2026-12-31' } } }
     const shown = calendarOccurrences([agent], win('2026-11-01T00:00:00Z', '2027-01-01T00:00:00Z'), { viewerTz: 'UTC' })
     expect(shown.map((o) => [o.startDate, o.agentWritten])).toEqual([['2026-11-30', true], ['2026-12-31', true]])
+  })
+})
+
+describe('events relative to a base date', () => {
+  const base = { date: '2027-03-24', tz: 'Asia/Tokyo', name: '出发日' }
+  const flight: RowLike = { record_id: 'fl', rev: 1, revs: { start: 1, end: 1 }, values: { title: 'Flight', start: 'D0T22:30+09:00', end: 'D1T06:10+08:00' } }
+  const checkin: RowLike = { record_id: 'ci', rev: 1, revs: {}, values: { title: 'Check in', start: 'D0T15:00' } }
+  const stay: RowLike = { record_id: 'st', rev: 1, revs: { start_date: 1, end_date: 1 }, values: { title: 'Kyoto', all_day: true, start_date: 'D0', end_date: 'D3' } }
+  const visa: RowLike = { record_id: 'vi', rev: 1, revs: {}, values: { title: 'Visa', all_day: true, start_date: 'D-30' } }
+  const fixed: RowLike = { record_id: 'fx', rev: 1, revs: {}, values: { title: 'Dentist', start: '2027-03-24T01:00:00.000Z', end: '2027-03-24T02:00:00.000Z' } }
+  const rows = [flight, checkin, stay, visa, fixed]
+  const march = win('2027-03-01T00:00:00Z', '2027-04-01T00:00:00Z')
+
+  it('places them where they compute to', () => {
+    const occ = calendarOccurrences(rows, march, { viewerTz: 'America/Los_Angeles', base })
+    const by = Object.fromEntries(occ.map((o) => [o.id, o]))
+    // each end of the flight carries its own offset: 13:30Z → 22:10Z, whoever looks
+    expect([new Date(by.fl.startMs!).toISOString(), new Date(by.fl.endMs!).toISOString()]).toEqual(['2027-03-24T13:30:00.000Z', '2027-03-24T22:10:00.000Z'])
+    expect([by.fl.relStart, by.fl.relEnd]).toEqual(['D0T22:30+09:00', 'D1T06:10+08:00'])
+    // no offset: the base date's zone (15:00 in Tokyo), an hour by default
+    expect([new Date(by.ci.startMs!).toISOString(), by.ci.endMs! - by.ci.startMs!]).toEqual(['2027-03-24T06:00:00.000Z', 3600_000])
+    expect([by.st.startDate, by.st.endDate, by.st.relStart, by.st.relEnd]).toEqual(['2027-03-24', '2027-03-27', 'D0', 'D3'])
+    expect(by.vi).toBeUndefined() // D-30 is in February
+    expect(by.fx.relStart).toBeUndefined()
+    expect(calendarOccurrences(rows, win('2027-02-01T00:00:00Z', '2027-03-01T00:00:00Z'), { viewerTz: 'UTC', base }).map((o) => [o.id, o.startDate])).toEqual([['vi', '2027-02-22']])
+    expect(pendingEvents(rows, base)).toEqual([])
+  })
+  it('keeps them out of every window while the base date is unknown, and lists them by day and clock', () => {
+    for (const unknown of [null, undefined, { date: null, tz: 'Asia/Tokyo' }]) {
+      expect(calendarOccurrences(rows, march, { viewerTz: 'UTC', base: unknown }).map((o) => o.id)).toEqual(['fx'])
+      expect(pendingEvents(rows, unknown).map((e) => [e.row.record_id, e.relStart, e.relEnd, e.allDay])).toEqual([
+        ['vi', 'D-30', undefined, true], ['st', 'D0', 'D3', true], ['ci', 'D0T15:00', undefined, false], ['fl', 'D0T22:30+09:00', 'D1T06:10+08:00', false],
+      ])
+    }
+    expect(eventIsRelative(flight)).toBe(true)
+    expect(eventIsRelative(stay)).toBe(true)
+    expect(eventIsRelative(fixed)).toBe(false)
+  })
+  it('a move keeps a relative event relative', () => {
+    expect(eventMoveTimes(flight, 24 * 60)).toEqual({ allDay: false, start: 'D1T22:30+09:00', end: 'D2T06:10+08:00' })
+    expect(eventMoveTimes(checkin, 90)).toEqual({ allDay: false, start: 'D0T16:30', end: 'D0T17:30' })
+    // a resize moves the end only
+    expect(eventMoveTimes(flight, 0, 30)).toEqual({ allDay: false, start: 'D0T22:30+09:00', end: 'D1T06:40+08:00' })
+    expect(eventMoveTimes(stay, -2 * 1440)).toEqual({ allDay: true, startDate: 'D-2', endDate: 'D1' })
+    expect(eventMoveTimes(visa, 1440)).toEqual({ allDay: true, startDate: 'D-29', endDate: 'D-29' })
+    expect(eventMoveTimes(fixed, 60)).toEqual({ allDay: false, start: '2027-03-24T02:00:00.000Z', end: '2027-03-24T03:00:00.000Z' })
+    expect(eventMoveTimes({ record_id: 'x', values: { all_day: true, start_date: 'D999' } }, 1440)).toBeNull()
+    expect(eventMoveTimes({ record_id: 'x', values: { title: 'no time' } }, 60)).toBeNull()
+
+    const occ = findOccurrence(rows, 'fl', { base, viewerTz: 'UTC' })
+    const { ops } = eventEditOps('cal', occ, { times: eventMoveTimes(flight, 24 * 60)! }, 'one', { rows })
+    expect(ops).toEqual([{ op: 'table.set_values', source_id: 'cal', values: [
+      { record_id: 'fl', field_id: 'start', expect: { rev: 1 }, value: 'D1T22:30+09:00' }, { record_id: 'fl', field_id: 'end', expect: { rev: 1 }, value: 'D2T06:10+08:00' }] }])
+    // postponing (the notification's snooze) does too
+    const later = eventPostponeOps('cal', occ, 30, { rows }).ops
+    expect((later[0].values as { value: string }[]).map((v) => v.value)).toEqual(['D0T23:00+09:00', 'D1T06:40+08:00'])
+    const stayOcc = findOccurrence(rows, 'st', { base })
+    expect((eventPostponeOps('cal', stayOcc, 24 * 60, { rows }).ops[0].values as { field_id: string; value: string }[]).filter((v) => v.field_id !== 'all_day').map((v) => v.value)).toEqual(['D1', 'D4'])
+  })
+  it('says why an event cannot be found while its base date is unknown', () => {
+    expect(() => findOccurrence(rows, 'fl')).toThrow(/base date/)
+    expect(() => findOccurrence([{ record_id: 'n', values: { title: 'n' } }], 'n')).toThrow(/no time/)
   })
 })
 

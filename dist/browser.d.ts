@@ -107,6 +107,8 @@ export * from './executor_client';
 export * from './aiworkspace_client';
 export * from './aiws_rrule';
 export * from './aiws_schedule';
+export * from './aiws_reldate';
+export * from './aiws_tree';
 export * from './aiws_write';
 export * from './aiws_bind';
 export { DIDObjectClient, DIDObjectError } from './did_object_client';

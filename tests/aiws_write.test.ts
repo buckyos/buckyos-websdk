@@ -1,6 +1,6 @@
 import { AiwsFailure, AiWorkspaceClient } from '../src/aiworkspace_client'
 import {
-  blockCreate, canvasCreate, cellValue, commitOps, fieldAdd, folderCreate, markdownToBlocks, move, placeViewport, optionAdd, rename, setProps, tableDelete, textReplaceAll,
+  blockCreate, canvasCreate, cellValue, commitOps, fieldAdd, tableBaseDate, tableTree, folderCreate, markdownToBlocks, move, placeViewport, optionAdd, rename, setProps, tableDelete, textReplaceAll,
   tableInsert, tableSet, textAppend, textDeleteBlocks, textReplaceBlock, type AiwsTableRead,
 } from '../src/aiws_write'
 import { AIWS_PROTOCOL_VERSION } from '../src/aiws_schedule'
@@ -45,6 +45,16 @@ describe('table helpers', () => {
     expect(codeOf(() => cellValue({ field_id: 'o', name: 'o', type: 'object_ref' }, '/data/x'))).toBe('INVALID_SCHEMA')
     expect(cellValue({ field_id: 'p', name: 'p', type: 'currency' }, '9.90 EUR')).toEqual({ amount: '9.90', currency: 'EUR' })
     expect(cellValue({ field_id: 'j', name: 'j', type: 'json' }, '{"a":1}')).toEqual({ a: 1 })
+    // relative dates are taken loosely and stored canonically; a concrete value passes as it is
+    const due = { field_id: 'due', name: 'due', type: 'date' }, at = { field_id: 'at', name: 'at', type: 'datetime' }
+    expect([cellValue(due, '-3'), cellValue(due, -3), cellValue(due, '-3 day'), cellValue(due, 'D+2'), cellValue(due, ' 2027-03-21 ')]).toEqual(['D-3', 'D-3', 'D-3', 'D2', '2027-03-21'])
+    expect([cellValue(at, 'D0 9:15'), cellValue(at, '2027-03-24T09:15:00Z')]).toEqual(['D0T09:15', '2027-03-24T09:15:00Z'])
+    // a record reference takes the record's id, a person one principal or several
+    expect(cellValue({ field_id: 'parent', name: 'parent', type: 'object_ref', ref_purpose: 'record', ref_table: 't1' }, 'r7'))
+      .toEqual({ entity_id: 't1', version: { mode: 'live_head' }, selector: { kind: 'table_record', record_id: 'r7' } })
+    expect(cellValue({ field_id: 'who', name: 'who', type: 'person', multiple: true }, 'did:bns:maya; did:bns:tom')).toEqual(['did:bns:maya', 'did:bns:tom'])
+    expect(cellValue({ field_id: 'who', name: 'who', type: 'person' }, 'did:bns:maya')).toBe('did:bns:maya')
+    expect(codeOf(() => cellValue({ field_id: 'who', name: 'who', type: 'person' }, ['a', 'b']))).toBe('INVALID_SCHEMA')
     expect(cellValue({ field_id: 'n', name: 'n', type: 'number' }, { $formula: 'x' })).toEqual({ $formula: 'x' })
   })
 
@@ -83,6 +93,23 @@ describe('table helpers', () => {
     expect(opt).toEqual({ op: 'table.add_option', source_id: 'sales', field_id: 'f_state', option: { option_id: 'lost', label: '已取消' }, expect: { rev: 7 } })
     expect(codeOf(() => optionAdd(sales, '状态', '进行中'))).toBe('INVALID_OPERATION')
     expect(codeOf(() => optionAdd(sales, 'Qty', 'x'))).toBe('INVALID_OPERATION')
+    // how a status looks goes with the option
+    expect(optionAdd(sales, '状态', '已比价', { option_id: 'compared', color: 'blue', icon: 'star' }).option).toEqual({ option_id: 'compared', label: '已比价', color: 'blue', icon: 'star' })
+    // a record reference to the table itself (a tree's parent field), people
+    expect((fieldAdd(sales, { name: 'Parent', type: 'object_ref', ref_purpose: 'record', ref_table: 'sales', nullable: true }).field as Record<string, unknown>)).toMatchObject({ type: 'object_ref', ref_purpose: 'record', ref_table: 'sales' })
+    expect((fieldAdd(sales, { name: 'Who', type: 'person', multiple: true }).field as Record<string, unknown>)).toMatchObject({ type: 'person', multiple: true })
+  })
+  it('declare a tree and a base date at the key revs read', () => {
+    const table = { entity_id: 'todo', content: { key_revs: { tree: 4 } } }
+    expect(tableTree(table, { parent_field: 'parent', order_field: 'order' })).toEqual({ op: 'entity.set_keys', entity_id: 'todo', keys: [{ key: 'tree', value: { parent_field: 'parent', order_field: 'order' }, expect: { rev: 4 } }] })
+    expect(tableTree(table, null)).toEqual({ op: 'entity.unset_keys', entity_id: 'todo', keys: [{ key: 'tree', expect: { rev: 4 } }] })
+    expect(tableBaseDate(table, { date: '2027-03-24', name: '出发日', tz: 'Asia/Tokyo' })).toEqual({ op: 'entity.set_keys', entity_id: 'todo', keys: [{ key: 'base_date', value: { date: '2027-03-24', name: '出发日', tz: 'Asia/Tokyo' }, expect: { rev: 0 } }] })
+    expect((tableBaseDate(table, { date: null }).keys as { value: unknown }[])[0].value).toEqual({ date: null })
+    const ref = { entity_id: 'trip', selector: { kind: 'table_cell', record_id: 'r1', field_id: 'start' } }
+    expect((tableBaseDate(table, { ref }).keys as { value: unknown }[])[0].value).toEqual({ ref })
+    expect(codeOf(() => tableBaseDate(table, {}))).toBe('INVALID_OPERATION')
+    expect(codeOf(() => tableBaseDate(table, { date: '2027-03-24', ref }))).toBe('INVALID_OPERATION')
+    expect(tableBaseDate(table, null).op).toBe('entity.unset_keys')
   })
 })
 

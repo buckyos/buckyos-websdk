@@ -8,9 +8,10 @@
 
 import { AiwsFailure, commitOverLimit, commitWithParts, type AiwsCall } from './aiworkspace_client'
 import {
-  AIWS_PROTOCOL_VERSION, deleteRecordsOp, insertRecordOp, newRecordId, orderKeyBetween, setValuesOps,
+  AIWS_PROTOCOL_VERSION, deleteRecordsOp, insertRecordOp, newRecordId, orderKeyBetween, recordRef, setValuesOps,
   type CommitResult, type Json, type Op, type RowLike,
 } from './aiws_schedule'
+import { parseRelativeInput } from './aiws_reldate'
 
 // ---- what the helpers read
 
@@ -19,10 +20,15 @@ export interface AiwsFieldRead {
   field_id: string
   name: string
   type: string
-  options?: { option_id: string; label: string }[]
+  options?: { option_id: string; label: string; color?: string; icon?: Json }[]
   currency?: string
   order_key?: string
   def_rev?: number
+  /** An `object_ref` field: `record` with `ref_table` is a record reference (a cell takes a record id). */
+  ref_purpose?: string
+  ref_table?: string
+  /** A `person` field that holds several people. */
+  multiple?: boolean
 }
 
 /** A table as `doc.read` answers it (`entity_id`, `content.fields`), or `{ entity_id, fields }`. */
@@ -103,8 +109,11 @@ function optionOf(field: AiwsFieldRead, value: string): string {
 /** A cell value from its display form (what the body and the SQL display columns show) or its stored form: a select
  * takes its label (or option id), a multi-select an array of them (or `a; b`, or the JSON array text), a number a
  * numeric string, a boolean `true` / `false` / 1 / 0, a decimal a number, a currency `{ amount, currency }`, an amount,
- * or `USD 12.50`, an object reference `{ entity_id }` or an entity id (a path must be resolved first), a json field an
- * object or its JSON text. A `{ "$formula" }` object passes as it is; `null` stays `null` (unset). */
+ * or `USD 12.50`, an object reference `{ entity_id }` or an entity id (a path must be resolved first), a record
+ * reference (`ref_table`) the record's id, a person a principal id (several: an array or `a; b`), a json field an
+ * object or its JSON text. A date or a datetime of a table with a base date also takes a relative value, loosely
+ * written (`-3`, `-3d`, `D+2`, `D0 9:15`: stored as `D-3`, `D2`, `D0T09:15`). A `{ "$formula" }` object passes as it
+ * is; `null` stays `null` (unset). */
 export function cellValue(field: AiwsFieldRead, value: unknown): Json {
   if (value === null || value === undefined) return null
   if (isRecord(value) && '$formula' in value) return value as Json
@@ -130,8 +139,9 @@ export function cellValue(field: AiwsFieldRead, value: unknown): Json {
       throw bad('true or false')
     case 'date':
     case 'datetime':
-      if (typeof value === 'string') return value.trim()
-      throw bad(field.type === 'date' ? 'YYYY-MM-DD' : 'an RFC 3339 datetime')
+      if (typeof value === 'string') return parseRelativeInput(field.type, value) ?? value.trim()
+      if (typeof value === 'number' && Number.isInteger(value)) { const rel = parseRelativeInput(field.type, String(value)); if (rel) return rel }
+      throw bad(field.type === 'date' ? 'YYYY-MM-DD or a day relative to the base date (D-3)' : 'an RFC 3339 datetime or a time relative to the base date (D0T09:15)')
     case 'select':
       if (typeof value === 'string') return optionOf(field, value)
       throw bad('an option label')
@@ -144,8 +154,21 @@ export function cellValue(field: AiwsFieldRead, value: unknown): Json {
         return optionOf(field, x)
       }))]
     }
+    case 'person': {
+      let items: unknown = value
+      if (typeof value === 'string') items = value.trim().startsWith('[') ? JSON.parse(value) : value.split(/[;；]/).map((s) => s.trim()).filter(Boolean)
+      if (!Array.isArray(items) || items.some((x) => typeof x !== 'string' || !x.trim())) throw bad(field.multiple ? 'principal ids' : 'a principal id')
+      const people = [...new Set((items as string[]).map((x) => x.trim()))]
+      if (field.multiple) return people
+      if (people.length !== 1) throw bad('one principal id')
+      return people[0]
+    }
     case 'object_ref': {
       if (isRecord(value)) return value as Json
+      if (field.ref_purpose === 'record' && field.ref_table) {
+        if (typeof value === 'string' && value.trim() && !value.includes('/')) return recordRef(field.ref_table, value.trim()) as Json
+        throw bad('a record id of the table it refers to')
+      }
       const id = typeof value === 'string' && value.startsWith('~') ? value.slice(1) : value
       if (typeof id === 'string' && id && !id.includes('/')) return { entity_id: id }
       throw bad('a reference { entity_id } or an entity id (resolve a path with doc.resolve first)')
@@ -231,7 +254,7 @@ export interface AiwsFieldInput {
   name: string
   type: string
   field_id?: string
-  options?: (string | { label: string; option_id?: string })[]
+  options?: (string | { label: string; option_id?: string; color?: string; icon?: Json })[]
   required?: boolean
   nullable?: boolean
   unique?: boolean
@@ -239,7 +262,11 @@ export interface AiwsFieldInput {
   scale?: number
   currency?: string
   max_items?: number
-  ref_purpose?: "image" | "canvas"
+  ref_purpose?: "image" | "canvas" | "record"
+  /** With `ref_purpose: "record"`: the table whose records the field refers to (itself for a tree's parent field). */
+  ref_table?: string
+  /** A `person` field that holds several people. */
+  multiple?: boolean
   target_types?: string[]
   /** What a new record holds when its insert does not give this field (display form, like a cell: a select takes its
    * label); not on submitter, unique or object_ref fields. */
@@ -267,7 +294,7 @@ export function fieldAdd(table: AiwsTableRead, def: AiwsFieldInput, opts: { back
       let option_id = typeof o === 'string' ? undefined : o.option_id
       while (!option_id || used.has(option_id)) option_id = newId(label, 'o')
       used.add(option_id)
-      return { option_id, label }
+      return { option_id, label, ...(typeof o === 'string' ? {} : { ...(o.color ? { color: o.color } : {}), ...(o.icon !== undefined ? { icon: o.icon } : {}) }) }
     })
   }
   const last = fields.map((f) => f.order_key).filter((k): k is string => typeof k === 'string' && k.length > 0).sort().pop()
@@ -279,7 +306,7 @@ export function fieldAdd(table: AiwsTableRead, def: AiwsFieldInput, opts: { back
 
 /** `table.add_option`: a new option `label` of a select / multi-select field (by name), expected at the field's
  * `def_rev` as read. */
-export function optionAdd(table: AiwsTableRead, field: string, label: string, opts: { option_id?: string; index?: number } = {}): Op {
+export function optionAdd(table: AiwsTableRead, field: string, label: string, opts: { option_id?: string; index?: number; color?: string; icon?: Json } = {}): Op {
   const f = fieldNamed(table, field)
   if (f.type !== 'select' && f.type !== 'multi_select') throw failure(`field "${f.name}" is ${f.type}, not a select`, 'INVALID_OPERATION')
   if (f.options?.some((o) => o.label === label)) throw failure(`field "${f.name}" already has the option "${label}"`, 'INVALID_OPERATION')
@@ -287,7 +314,32 @@ export function optionAdd(table: AiwsTableRead, field: string, label: string, op
   const used = new Set((f.options ?? []).map((o) => o.option_id))
   let option_id = opts.option_id
   while (!option_id || used.has(option_id)) option_id = newId(label, 'o')
-  return { op: 'table.add_option', source_id: table.entity_id, field_id: f.field_id, option: { option_id, label }, ...(opts.index !== undefined ? { index: opts.index } : {}), expect: { rev: f.def_rev } }
+  return { op: 'table.add_option', source_id: table.entity_id, field_id: f.field_id, option: { option_id, label, ...(opts.color ? { color: opts.color } : {}), ...(opts.icon !== undefined ? { icon: opts.icon } : {}) }, ...(opts.index !== undefined ? { index: opts.index } : {}), expect: { rev: f.def_rev } }
+}
+
+/** Declares a table as a tree (树形表格): its `tree` key `{ parent_field, order_field? }` — `parent_field` a record
+ * reference to the table itself, `order_field` a text field of order keys — or removes the declaration (`null`). Needs
+ * the table's `structure`; expected at the key's rev as read. */
+export function tableTree(table: AiwsEntityRead, decl: { parent_field: string; order_field?: string } | null): Op {
+  return tableKey(table, 'tree', decl ? { parent_field: decl.parent_field, ...(decl.order_field ? { order_field: decl.order_field } : {}) } : null)
+}
+
+/** A table's base date (`base_date`): `{ date }` written on the table (`date: null`: not decided yet), or `{ ref }` to
+ * a date kept elsewhere (a `table_cell` of another table's record, an `entity_prop` of a Block's `config`); `name`
+ * says what the day is called ("departure"), `tz` (IANA) is the zone of relative times without an offset. With one,
+ * the table's dates and datetimes take relative values (`D-3`, `D0T09:15`). `null` removes it (refused while the table
+ * holds relative values). Needs the table's `structure`. */
+export function tableBaseDate(table: AiwsEntityRead, base: { date?: string | null; ref?: Json; name?: string; tz?: string } | null): Op {
+  if (base && base.ref === undefined && base.date === undefined) throw failure('a base date is { date } (null: not decided yet) or { ref }', 'INVALID_OPERATION')
+  if (base && base.ref !== undefined && base.date !== undefined) throw failure('a base date is { date } or { ref }, not both', 'INVALID_OPERATION')
+  return tableKey(table, 'base_date', base ? { ...(base.ref !== undefined ? { ref: base.ref } : { date: base.date ?? null }), ...(base.name ? { name: base.name } : {}), ...(base.tz ? { tz: base.tz } : {}) } : null)
+}
+
+function tableKey(table: AiwsEntityRead, key: string, value: Json | null): Op {
+  const expect = { rev: table.content?.key_revs?.[key] ?? 0 }
+  return value === null
+    ? { op: 'entity.unset_keys', entity_id: table.entity_id, keys: [{ key, expect }] }
+    : { op: 'entity.set_keys', entity_id: table.entity_id, keys: [{ key, value, expect }] }
 }
 
 // ---- rich text

@@ -205,13 +205,21 @@ function offsetMs(ms: number, tz: string): number {
   return Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s) - Math.floor(ms / 1000) * 1000
 }
 
-/** The instant of a wall clock in `tz` (a time skipped by a clock change moves forward by the change). */
+/** The instant of a wall clock in `tz`, the service's rule (aiworkspace `store/src/zones.rs`, `server/src/
+ * recurrence.rs`): a time the clocks show twice is the first of the two, a time they skip moves forward by the change.
+ * The zone's offsets a day before and a day after bracket any change near the wall clock; one that holds at the instant
+ * it gives is the answer. */
+export function wallToInstant(localMs: number, tz: string): number {
+  const before = offsetMs(localMs - 86_400_000, tz), after = offsetMs(localMs + 86_400_000, tz)
+  const holds = (o: number) => offsetMs(localMs - o, tz) === o
+  const a = holds(before), b = holds(after)
+  if (a && b) return Math.min(localMs - before, localMs - after)
+  return b && !a ? localMs - after : localMs - before
+}
+
+/** The instant of a wall clock in `tz` (a time skipped by a clock change moves forward by the change; of two, the first). */
 export function zonedToUtc(day: number, minuteOfDay: number, secondOfMinute: number, tz: string): number {
-  const local = day * 86_400_000 + minuteOfDay * 60_000 + secondOfMinute * 1000
-  const first = local - offsetMs(local, tz)
-  const second = local - offsetMs(first, tz)
-  // A gap has no fixed point; choosing the later instant advances the skipped wall time.
-  return second !== first && local - offsetMs(second, tz) !== second ? Math.max(first, second) : second
+  return wallToInstant(day * 86_400_000 + minuteOfDay * 60_000 + secondOfMinute * 1000, tz)
 }
 
 /** The local date (day number) of an instant in `tz`. */

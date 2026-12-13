@@ -2,7 +2,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import * as nodePath from "node:path";
 import { resolve as resolve$5, dirname as dirname$3 } from "node:path";
-import { BuckyOSSDK, RuntimeType, buckyos, namelib, VerifyHubClient, createAppInstanceId, parseSessionTokenClaims, pikg, controlSkeleton, aiwsContentDigest, AIWS_MANIFEST_VERSION, AIWS_MANIFEST_FILE, taskMgrTaskEventPath, ndm_proxy, ndn, objectUrl as objectUrl$1, ExecutorCommandStream, AIWS_PROTOCOL_VERSION, resolveBindings, noUiDialogs, createOps, orderKeyBetween, bindingsPayload, BindFailure, aiwsTarget, watchControl, buildControl, pullControl, exportBundle, AiwsFailure, tableDelete, optionAdd, fieldAdd, tableSet, tableInsert, textAppend, textDeleteBlocks, textReplaceAll, textReplaceBlock, move, rename, setProps, folderCreate, canvasCreate, blockCreate, NfspClient, AiwsSourceError, packBuildFiles, commitOps, schemaMatches, SceneValidator, formatSceneProblems, aiwsPageUrl, templateDir, isSourcePath } from "buckyos/node";
+import { BuckyOSSDK, RuntimeType, buckyos, namelib, VerifyHubClient, createAppInstanceId, parseSessionTokenClaims, pikg, controlSkeleton, aiwsContentDigest, AIWS_MANIFEST_VERSION, AIWS_MANIFEST_FILE, taskMgrTaskEventPath, ndm_proxy, ndn, objectUrl as objectUrl$1, ExecutorCommandStream, AIWS_PROTOCOL_VERSION, resolveBindings, noUiDialogs, createOps, orderKeyBetween, bindingsPayload, BindFailure, aiwsTarget, commitOps, watchControl, buildControl, pullControl, exportBundle, AiwsFailure, tableDelete, tableBaseDate, fieldNamed, tableTree, optionAdd, fieldAdd, tableSet, tableInsert, textAppend, textDeleteBlocks, textReplaceAll, textReplaceBlock, move, rename, setProps, folderCreate, canvasCreate, blockCreate, NfspClient, AiwsSourceError, packBuildFiles, schemaMatches, SceneValidator, formatSceneProblems, aiwsPageUrl, templateDir, isSourcePath } from "buckyos/node";
 import * as provisionSdk from "buckyos/provision";
 import { providerErrorFromRpc, AiccLlmClient, LLMComputeException } from "buckyos/xllm";
 import { createHash } from "node:crypto";
@@ -14916,6 +14916,77 @@ function tableAliases(text2) {
   }
   return out;
 }
+const dirCommand = {
+  verb: "dir",
+  summary: "Query files across readable directories, or set one member’s photo associations and time corrections",
+  positionals: [
+    { name: "action", description: "query or link", required: true },
+    { name: "directories", description: "Directory id or path (comma separated for query)", required: true },
+    { name: "member", description: "Member path for link", required: false }
+  ],
+  options: [
+    WORKSPACE_OPTION,
+    { name: "filter", property: "filter", description: "Table filter AST as JSON", type: "string" },
+    { name: "sort", property: "sort", description: "JSON sort field or list of sort keys", type: "string" },
+    { name: "params", property: "params", description: "Filter parameters as JSON", type: "string" },
+    { name: "group-by", property: "group_by", description: "Grouping field", type: "string" },
+    { name: "top-per-group", property: "top_per_group", description: "Maximum files per group", type: "integer" },
+    { name: "limit", property: "limit", description: "Overall result limit", type: "integer" },
+    { name: "places", property: "places", description: "Places table", type: "string" },
+    { name: "items", property: "items", description: "Itinerary table", type: "string" },
+    { name: "footprints", property: "footprints", description: "Footprints table", type: "string" },
+    { name: "base-date", property: "base_date", description: "Day zero, YYYY-MM-DD", type: "string" },
+    { name: "link", property: "link", description: "Replacement associations as JSON, or null to clear", type: "string" }
+  ],
+  inputSchema: workspaceInput({
+    action: { type: "string", enum: ["query", "link"] },
+    directories: { type: "string" },
+    member: { type: "string" },
+    filter: { type: "string" },
+    sort: { type: "string" },
+    params: { type: "string" },
+    group_by: { type: "string" },
+    top_per_group: { type: "integer", minimum: 1 },
+    limit: { type: "integer", minimum: 1 },
+    places: { type: "string" },
+    items: { type: "string" },
+    footprints: { type: "string" },
+    base_date: { type: "string" },
+    link: { type: "string" }
+  }, ["action", "directories"]),
+  outputSchema: OBJECT_OUTPUT,
+  resultSchemaVersion: 1,
+  access: { mode: "operation", operationIdField: "action", possibleLevels: ["read", "write"] },
+  asyncMode: "sync",
+  requiresSession: true,
+  examples: [
+    "buckyos aiws dir query photos --group-by place --top-per-group 8 --workspace ws_abc",
+    `buckyos aiws dir link photos a.jpg --link '{"shift_s":3600}' --workspace ws_abc`
+  ],
+  handler: async (ctx, input) => {
+    const workspace_id = requiredInputString(input, "workspace_id");
+    const target = requiredInputString(input, "directories");
+    if (input.action === "link") {
+      const name = requiredInputString(input, "member");
+      const link = jsonArg(requiredInputString(input, "link"), "--link");
+      const entity_id = await entityIdOf(ctx, workspace_id, target);
+      const listed = await aiws(ctx, "dir.list", { workspace_id, entity_id, names: [name] });
+      const member = expectObject$4(expectObject$4(listed.members, "dir.list.members")[name], name);
+      return commit(ctx, workspace_id, [{ op: "dir.link", entity_id, name, link, expect: { rev: member.rev } }], "Edit photo associations");
+    }
+    if (input.action !== "query" || input.member || input.link)
+      throw new UsageError("AIWS_USAGE", "expected query <directories> or link <directory> <member> --link <json>");
+    const entity_ids = await Promise.all(ids(target).map((id) => entityIdOf(ctx, workspace_id, id)));
+    const options = given(input, { group_by: "group_by", top_per_group: "top_per_group", limit: "limit", base_date: "base_date" });
+    for (const key of ["params", "sort", "filter"])
+      if (input[key] !== void 0)
+        options[key] = jsonArg(requiredInputString(input, key), "--" + key);
+    for (const key of ["places", "items", "footprints"])
+      if (input[key] !== void 0)
+        options[key] = await entityIdOf(ctx, workspace_id, requiredInputString(input, key));
+    return aiws(ctx, "dir.query", { workspace_id, entity_ids, ...options });
+  }
+};
 const sqlCommand = {
   verb: "sql",
   summary: 'One SQL SELECT over the tables of a workspace: a table is named by its path in double quotes (FROM "/data/销售"), "~<entity_id>", or an alias of --table',
@@ -14990,10 +15061,10 @@ async function markdownInput(input) {
 }
 const tableCommand = {
   verb: "table",
-  summary: "Write a table: `add <table> --values` (records), `set <table> <record_id> --values` (cells), `rm <table> <record_id>[,…]`, `field-add <table> --name --type`, `option-add <table> <field> <label>`",
-  description: '--values is JSON keyed by field name with display values (a select takes its label, a multi-select labels, a reference an entity id; null clears a cell on set); add takes an object or an array of them, "_id" naming a record id. Each change is expected at the version just read: a concurrent change of the same cell is a REVISION_CONFLICT (read again). field-add --type: text, number, decimal, boolean, date, datetime, select, multi_select, object_ref, currency, json; --options gives a select its labels; --default is what new records get when they do not give the field (a display value, like --values: a select takes its label; not on object_ref).',
+  summary: "Write a table: `add <table> --values` (records), `set <table> <record_id> --values` (cells), `rm <table> <record_id>[,…]`, `field-add <table> --name --type`, `option-add <table> <field> <label>`, `tree <table> --parent <field>` (a tree of its records), `base-date <table> --date` (the day relative dates count from)",
+  description: `--values is JSON keyed by field name with display values (a select takes its label, a multi-select labels, a reference an entity id, a record reference a record id, a person a principal id or several as an array; null clears a cell on set); add takes an object or an array of them, "_id" naming a record id. A date or datetime of a table with a base date also takes a day counted from it, written loosely: -3, -3d, D+2, "D0 9:15" are stored as D-3, D2, D0T09:15 (D0 is the base date itself). Each change is expected at the version just read: a concurrent change of the same cell is a REVISION_CONFLICT (read again). field-add --type: text, number, decimal, boolean, date, datetime, select, multi_select, object_ref, person, currency, json; --options gives a select its labels; --default is what new records get when they do not give the field (a display value, like --values: a select takes its label; not on object_ref); --record-of <table> makes an object_ref a record reference to that table's records ("." is this table: a parent field); --multiple lets a person field hold several people. tree declares the table a tree: --parent names the record reference to the table itself, --order a text field of order keys among siblings; --off removes the declaration. A tree table reads in tree order (cat indents its title column by level). base-date sets the day relative dates count from: --date YYYY-MM-DD (--date none: declared, not decided yet: relative values stay as written), or --ref-table / --ref-record / --ref-field to use a date cell kept in another table; --name says what the day is called, --tz (IANA) is the zone of relative times without an offset; --off removes it (refused while the table holds relative values). tree and base-date need the table's structure capability.`,
   positionals: [
-    { name: "action", description: "add | set | rm | field-add | option-add", required: true },
+    { name: "action", description: "add | set | rm | field-add | option-add | tree | base-date", required: true },
     { name: "table", description: `The table: ${PATH_HELP}`, required: true },
     { name: "target", description: "set: record id; rm: record ids, comma-separated; option-add: field name", required: false },
     { name: "label", description: "option-add: the new option label", required: false }
@@ -15002,12 +15073,22 @@ const tableCommand = {
     WORKSPACE_OPTION,
     { name: "values", property: "values", description: "add / set: JSON keyed by field name", type: "string" },
     { name: "name", property: "name", description: "field-add: the field name", type: "string" },
-    { name: "type", property: "type", description: "field-add: the field type", type: "string", enum: ["text", "number", "decimal", "boolean", "date", "datetime", "select", "multi_select", "object_ref", "currency", "json"] },
+    { name: "type", property: "type", description: "field-add: the field type", type: "string", enum: ["text", "number", "decimal", "boolean", "date", "datetime", "select", "multi_select", "object_ref", "person", "currency", "json"] },
     { name: "options", property: "options", description: "field-add: option labels of a select, a JSON array or comma-separated", type: "string" },
-    { name: "default", property: "default", description: "field-add: the value new records get when they do not give the field (display form)", type: "string" }
+    { name: "default", property: "default", description: "field-add: the value new records get when they do not give the field (display form)", type: "string" },
+    { name: "record-of", property: "record_of", description: 'field-add --type object_ref: a record reference to the records of this table ("." is the table itself)', type: "string" },
+    { name: "multiple", property: "multiple", description: "field-add --type person: the field holds several people", type: "boolean" },
+    { name: "parent", property: "parent", description: "tree: the field that names a record's parent (a record reference to the table itself)", type: "string" },
+    { name: "order", property: "order", description: "tree: the text field of order keys among siblings", type: "string" },
+    { name: "date", property: "date", description: "base-date: YYYY-MM-DD, or none (declared, not decided yet)", type: "string" },
+    { name: "ref-table", property: "ref_table", description: "base-date: the table that keeps the date", type: "string" },
+    { name: "ref-record", property: "ref_record", description: "base-date: the record of --ref-table", type: "string" },
+    { name: "ref-field", property: "ref_field", description: "base-date: the date field of --ref-table (name or id)", type: "string" },
+    { name: "tz", property: "tz", description: "base-date: the IANA zone of relative times without an offset", type: "string" },
+    { name: "off", property: "off", description: "tree / base-date: remove the declaration", type: "boolean" }
   ],
   inputSchema: workspaceInput({
-    action: { type: "string", enum: ["add", "set", "rm", "field-add", "option-add"] },
+    action: { type: "string", enum: ["add", "set", "rm", "field-add", "option-add", "tree", "base-date"] },
     table: { type: "string", minLength: 1 },
     target: { type: "string" },
     label: { type: "string" },
@@ -15015,7 +15096,17 @@ const tableCommand = {
     name: { type: "string" },
     type: { type: "string" },
     options: { type: "string" },
-    default: { type: "string" }
+    default: { type: "string" },
+    record_of: { type: "string" },
+    multiple: { type: "boolean" },
+    parent: { type: "string" },
+    order: { type: "string" },
+    date: { type: "string" },
+    ref_table: { type: "string" },
+    ref_record: { type: "string" },
+    ref_field: { type: "string" },
+    tz: { type: "string" },
+    off: { type: "boolean" }
   }, ["action", "table"]),
   outputSchema: OBJECT_OUTPUT,
   resultSchemaVersion: 1,
@@ -15028,7 +15119,11 @@ const tableCommand = {
     "buckyos aiws table rm /data/销售 r123,r124 --workspace ws_abc",
     "buckyos aiws table field-add /data/销售 --name 负责人 --type text --workspace ws_abc",
     "buckyos aiws table field-add /data/销售 --name 阶段 --type select --options 线索,成交 --default 线索 --workspace ws_abc",
-    "buckyos aiws table option-add /data/销售 状态 已取消 --workspace ws_abc"
+    "buckyos aiws table option-add /data/销售 状态 已取消 --workspace ws_abc",
+    "buckyos aiws table field-add /data/筹备 --name 上级 --type object_ref --record-of . --workspace ws_abc",
+    "buckyos aiws table tree /data/筹备 --parent 上级 --order order --workspace ws_abc",
+    "buckyos aiws table base-date /data/筹备 --date 2027-03-24 --name 出发日 --tz Asia/Tokyo --workspace ws_abc",
+    `buckyos aiws table set /data/筹备 r123 --values '{"截止":"-3"}' --workspace ws_abc`
   ],
   handler: (ctx, input) => writing(async () => {
     const ws = requiredInputString(input, "workspace_id");
@@ -15069,7 +15164,16 @@ const tableCommand = {
         const options = inputString(input, "options");
         const labels = options === void 0 ? void 0 : options.startsWith("[") ? jsonArg(options, "--options") : ids(options);
         const fallback = inputString(input, "default");
-        const op = fieldAdd(table, { name: requiredInputString(input, "name"), type: requiredInputString(input, "type"), ...labels ? { options: labels } : {}, ...fallback !== void 0 ? { default: fallback } : {} });
+        const recordOf = inputString(input, "record_of");
+        const refTable = recordOf === void 0 ? void 0 : recordOf === "." ? table.entity_id : String((await aiws(ctx, "doc.read", { workspace_id: ws, ...aiwsTarget(recordOf), as: "meta" })).entity_id);
+        const op = fieldAdd(table, {
+          name: requiredInputString(input, "name"),
+          type: requiredInputString(input, "type"),
+          ...labels ? { options: labels } : {},
+          ...fallback !== void 0 ? { default: fallback } : {},
+          ...refTable ? { ref_purpose: "record", ref_table: refTable, nullable: true } : {},
+          ...input.multiple === true ? { multiple: true } : {}
+        });
         const field = op.field;
         return { ...await commit(ctx, ws, [op], `add field ${requiredInputString(input, "name")}`), table: table.entity_id, field_id: field.field_id, ...field.options ? { options: field.options } : {} };
       }
@@ -15077,8 +15181,36 @@ const tableCommand = {
         const op = optionAdd(table, requiredInputString(input, "target"), requiredInputString(input, "label"));
         return { ...await commit(ctx, ws, [op], `add option ${requiredInputString(input, "label")}`), table: table.entity_id, field_id: op.field_id, option: op.option };
       }
+      case "tree": {
+        if (input.off === true)
+          return { ...await commit(ctx, ws, [tableTree(table, null)], "remove the tree declaration"), table: table.entity_id };
+        const parent = fieldNamed(table, requiredInputString(input, "parent"));
+        const orderName = inputString(input, "order");
+        const tree = { parent_field: parent.field_id, ...orderName ? { order_field: fieldNamed(table, orderName).field_id } : {} };
+        return { ...await commit(ctx, ws, [tableTree(table, tree)], "declare the table a tree"), table: table.entity_id, tree };
+      }
+      case "base-date": {
+        if (input.off === true)
+          return { ...await commit(ctx, ws, [tableBaseDate(table, null)], "remove the base date"), table: table.entity_id };
+        const date = inputString(input, "date");
+        const refPath = inputString(input, "ref_table");
+        if (date === void 0 === (refPath === void 0))
+          throw new UsageError("AIWS_USAGE", "base-date: --date YYYY-MM-DD (or none), or --ref-table with --ref-record and --ref-field; --off removes it");
+        let base;
+        if (refPath !== void 0) {
+          const other = await aiws(ctx, "doc.read", { workspace_id: ws, ...aiwsTarget(refPath) });
+          base = { ref: { entity_id: other.entity_id, selector: { kind: "table_cell", record_id: requiredInputString(input, "ref_record"), field_id: fieldNamed(other, requiredInputString(input, "ref_field")).field_id } } };
+        } else {
+          if (date !== "none" && !/^\d{4}-\d{2}-\d{2}$/.test(date))
+            throw new UsageError("AIWS_USAGE", "--date is YYYY-MM-DD, or none");
+          base = { date: date === "none" ? null : date };
+        }
+        const name = inputString(input, "name"), tz = inputString(input, "tz");
+        const op = tableBaseDate(table, { ...base, ...name ? { name } : {}, ...tz ? { tz } : {} });
+        return { ...await commit(ctx, ws, [op], "set the base date"), table: table.entity_id, base_date: op.keys[0].value };
+      }
       default:
-        throw new UsageError("AIWS_USAGE", `table: add, set, rm, field-add or option-add, not ${action}`);
+        throw new UsageError("AIWS_USAGE", `table: add, set, rm, field-add, option-add, tree or base-date, not ${action}`);
     }
   })
 };
@@ -16911,7 +17043,7 @@ function createAiwsModule() {
   return {
     name: "aiws",
     summary: "AI Workspace: find a workspace by name or make it (ws-ensure), find and read a workspace by path (ls, find, grep, stat, cat, resolve, read) and the notes left on its canvases (notes), its permissions (acl, acl-edit), query its tables in SQL (sql), write tables, rich text and common properties (table, text, mv, rename, set-prop), make and delete folders, canvases and Blocks (new, add, rm), resolve conflicting workspace names (select-name), Block-controls (catalogue, import, export), extension controls (build, pull, export, library, import, upgrade), Workspace templates (list, create — a new Workspace or canvases in one you have —, export), and execute wish runs as their executor (claim, heartbeat, report) or roll one back",
-    commands: [infoCommand, wsEnsureCommand, selectNameCommand, lsCommand, findCommand, grepCommand, notesCommand, statCommand, aclCommand, aclEditCommand, catCommand, resolveCommand, readCommand, sqlCommand, tableCommand, textCommand, newCommand, addCommand, rmCommand, mvCommand, renameCommand, setPropCommand, placeCommand, controlsCommand, importCommand, exportCommand, buildCommand, pullCommand, extExportCommand, libraryCommand, extImportCommand, extUpgradeCommand, templateCommand, runGetCommand, runClaimCommand, runHeartbeatCommand, runFilesCommand, runToolCommand, runExecCommand, runProgramCommand, runReportCommand, runRollbackCommand, runStartCommand]
+    commands: [infoCommand, wsEnsureCommand, selectNameCommand, lsCommand, findCommand, grepCommand, notesCommand, statCommand, aclCommand, aclEditCommand, catCommand, resolveCommand, readCommand, dirCommand, sqlCommand, tableCommand, textCommand, newCommand, addCommand, rmCommand, mvCommand, renameCommand, setPropCommand, placeCommand, controlsCommand, importCommand, exportCommand, buildCommand, pullCommand, extExportCommand, libraryCommand, extImportCommand, extUpgradeCommand, templateCommand, runGetCommand, runClaimCommand, runHeartbeatCommand, runFilesCommand, runToolCommand, runExecCommand, runProgramCommand, runReportCommand, runRollbackCommand, runStartCommand]
   };
 }
 const VERSION = TOOL_VERSION;

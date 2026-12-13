@@ -668,11 +668,18 @@ export declare class AiWorkspaceClient {
     waitChanges(workspace_id: string, after_seq: number, opts?: {
         epoch?: string;
         timeout_ms?: number;
+        after_rating?: number;
     }): Promise<{
         epoch: string;
         head_seq: number;
         timed_out: boolean;
         server_ms: number;
+        rating_seq?: number | undefined;
+        events?: {
+            type: string;
+            entity_id: string;
+            names: string[];
+        }[] | undefined;
     }>;
     /** A whole-Workspace package (`.bcanvas`): `download` names it in the owner's exports bucket. */
     exportDoc(workspace_id: string, mode: 'share' | 'personal_backup', self_contained: boolean, include_notes?: boolean): Promise<Record<string, unknown>>;
@@ -704,6 +711,60 @@ export declare class AiWorkspaceClient {
                 height: number;
             } | undefined;
         } | undefined;
+    }>;
+    assetBeginUpload(workspace_id: string, file: {
+        entity_id: string;
+        name: string;
+        size: number;
+        media_type?: string;
+        object_id?: string;
+        content?: string;
+        replace?: boolean;
+    }): Promise<{
+        already: string;
+        object_id?: string | undefined;
+    } | {
+        ticket: string;
+        endpoint: string;
+        mode: 'ndm' | 'nfs';
+        expires_at: string;
+        max_bytes: number;
+    }>;
+    assetFinishUpload(workspace_id: string, ticket: string, link?: Record<string, unknown>): Promise<{
+        name: string;
+        object_id?: string | undefined;
+        already?: string | undefined;
+    }>;
+    dirList(workspace_id: string, entity_id: string, options?: {
+        names?: string[];
+        places?: string;
+        items?: string;
+        base_date?: unknown;
+    }): Promise<{
+        members: Record<string, Record<string, unknown>>;
+        can: {
+            append: boolean;
+            update: boolean;
+        };
+        raters: number;
+    }>;
+    dirQuery(workspace_id: string, entity_ids: string[], options?: {
+        filter?: unknown;
+        sort?: unknown;
+        group_by?: string;
+        top_per_group?: number;
+        limit?: number;
+        params?: Record<string, unknown>;
+        places?: string;
+        items?: string;
+        footprints?: string;
+        base_date?: unknown;
+    }): Promise<{
+        items: (Record<string, unknown> & {
+            entity_id: string;
+            name: string;
+            object_id?: string;
+        })[];
     }>;
     controlsList(): Promise<Record<string, unknown>>;
     controlsDescribe(kind: string): Promise<Record<string, unknown>>;

@@ -8,6 +8,7 @@
 
 import { AiwsFailure } from './aiworkspace_client'
 import { dayOf, dateOf, expandSeries, formatRRule, isDate, occurrenceId, parseRRule, seriesStartOf, type Occurrence, type RRule } from './aiws_rrule'
+import { isRelative, parseRelDate, parseRelTime, relBaseOf, relDayOf, resolveRelDate, resolveRelTimeMs, shiftRelative, type RelBase, type RelReader } from './aiws_reldate'
 
 export const TODO_SCHEMA_ID = 'buckyos.todo@1'
 export const CALENDAR_SCHEMA_ID = 'buckyos.calendar@1'
@@ -19,6 +20,10 @@ export const SCHEDULE_TODO_ID = 'todo'
 export const SCHEDULE_CALENDAR_ID = 'calendar'
 export const SCHEDULE_SURFACE_ID = 'schedule-board'
 export const TODO_DONE = 'done'
+/** “不适用”: a to-do that will not be done. Closed like `done` — no reminders, never overdue — but not done. */
+export const TODO_SKIPPED = 'skipped'
+/** A to-do table's tree declaration (subtasks): the standard `parent` field, siblings by `order`. */
+export const TODO_TREE = { parent_field: 'parent', order_field: 'order' } as const
 export const AIWS_PROTOCOL_VERSION = '1.3'
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
@@ -34,13 +39,18 @@ export interface FieldDef {
   required?: boolean
   default?: Json
   nullable?: boolean
-  options?: { option_id: string; label: string }[]
+  options?: { option_id: string; label: string; color?: string; icon?: Json }[]
+  /** `object_ref` fields: `record` for a reference to a record of `ref_table`. */
+  ref_purpose?: string
+  ref_table?: string
+  /** `person` fields: several people. */
+  multiple?: boolean
 }
 
 const LABELS: Record<ScheduleLocale, Record<string, string>> = {
   zh: {
     title: '标题', status: '状态', due: '截止', order: '顺序', done_at: '完成时间', ext: '扩展',
-    todo: '待办', doing: '进行中', done: '已完成',
+    todo: '待办', doing: '进行中', done: '已完成', skipped: '不适用', parent: '父任务', assignee: '负责人',
     all_day: '全天', start: '开始', end: '结束', start_date: '开始日期', end_date: '结束日期',
     confirmed: '已确认', tentative: '暂定', cancelled: '已取消',
     todo_table: '待办', calendar_table: '日程', workspace: '我的日程', board: '日程',
@@ -49,7 +59,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
   },
   en: {
     title: 'Title', status: 'Status', due: 'Due', order: 'Order', done_at: 'Completed', ext: 'Extension',
-    todo: 'To do', doing: 'In progress', done: 'Done',
+    todo: 'To do', doing: 'In progress', done: 'Done', skipped: 'Not applicable', parent: 'Parent', assignee: 'Assignee',
     all_day: 'All day', start: 'Start', end: 'End', start_date: 'Start date', end_date: 'End date',
     confirmed: 'Confirmed', tentative: 'Tentative', cancelled: 'Cancelled',
     todo_table: 'To-do', calendar_table: 'Calendar', workspace: 'My schedule', board: 'Schedule',
@@ -58,7 +68,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
   },
   'zh-TW': {
     title: '標題', status: '狀態', due: '截止', order: '順序', done_at: '完成時間', ext: '擴充',
-    todo: '待辦', doing: '進行中', done: '已完成',
+    todo: '待辦', doing: '進行中', done: '已完成', skipped: '不適用', parent: '父任務', assignee: '負責人',
     all_day: '全天', start: '開始', end: '結束', start_date: '開始日期', end_date: '結束日期',
     confirmed: '已確認', tentative: '暫定', cancelled: '已取消',
     todo_table: '待辦事項', calendar_table: '行程', workspace: '我的行程', board: '行程',
@@ -67,7 +77,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
   },
   ja: {
     title: 'タイトル', status: 'ステータス', due: '期限', order: '順序', done_at: '完了日時', ext: '拡張',
-    todo: '未着手', doing: '進行中', done: '完了',
+    todo: '未着手', doing: '進行中', done: '完了', skipped: '対象外', parent: '親タスク', assignee: '担当者',
     all_day: '終日', start: '開始', end: '終了', start_date: '開始日', end_date: '終了日',
     confirmed: '確定', tentative: '仮', cancelled: 'キャンセル',
     todo_table: 'ToDo', calendar_table: '予定', workspace: 'マイスケジュール', board: 'スケジュール',
@@ -76,7 +86,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
   },
   ko: {
     title: '제목', status: '상태', due: '마감', order: '순서', done_at: '완료 시각', ext: '확장',
-    todo: '할 일', doing: '진행 중', done: '완료',
+    todo: '할 일', doing: '진행 중', done: '완료', skipped: '해당 없음', parent: '상위 작업', assignee: '담당자',
     all_day: '종일', start: '시작', end: '종료', start_date: '시작일', end_date: '종료일',
     confirmed: '확정', tentative: '미정', cancelled: '취소됨',
     todo_table: '할 일', calendar_table: '일정', workspace: '내 일정', board: '일정',
@@ -85,7 +95,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
   },
   fr: {
     title: 'Titre', status: 'Statut', due: 'Échéance', order: 'Ordre', done_at: 'Terminé le', ext: 'Extension',
-    todo: 'À faire', doing: 'En cours', done: 'Terminé',
+    todo: 'À faire', doing: 'En cours', done: 'Terminé', skipped: 'Sans objet', parent: 'Tâche parente', assignee: 'Responsable',
     all_day: 'Toute la journée', start: 'Début', end: 'Fin', start_date: 'Date de début', end_date: 'Date de fin',
     confirmed: 'Confirmé', tentative: 'Provisoire', cancelled: 'Annulé',
     todo_table: 'Tâches', calendar_table: 'Calendrier', workspace: 'Mon agenda', board: 'Agenda',
@@ -94,7 +104,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
   },
   de: {
     title: 'Titel', status: 'Status', due: 'Fällig', order: 'Reihenfolge', done_at: 'Erledigt am', ext: 'Erweiterung',
-    todo: 'Offen', doing: 'In Arbeit', done: 'Erledigt',
+    todo: 'Offen', doing: 'In Arbeit', done: 'Erledigt', skipped: 'Entfällt', parent: 'Übergeordnete Aufgabe', assignee: 'Zuständig',
     all_day: 'Ganztägig', start: 'Beginn', end: 'Ende', start_date: 'Startdatum', end_date: 'Enddatum',
     confirmed: 'Bestätigt', tentative: 'Vorläufig', cancelled: 'Abgesagt',
     todo_table: 'Aufgaben', calendar_table: 'Kalender', workspace: 'Mein Terminplan', board: 'Terminplan',
@@ -103,7 +113,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
   },
   es: {
     title: 'Título', status: 'Estado', due: 'Vencimiento', order: 'Orden', done_at: 'Completado el', ext: 'Extensión',
-    todo: 'Pendiente', doing: 'En curso', done: 'Hecho',
+    todo: 'Pendiente', doing: 'En curso', done: 'Hecho', skipped: 'No aplica', parent: 'Tarea principal', assignee: 'Responsable',
     all_day: 'Todo el día', start: 'Inicio', end: 'Fin', start_date: 'Fecha de inicio', end_date: 'Fecha de fin',
     confirmed: 'Confirmado', tentative: 'Provisional', cancelled: 'Cancelado',
     todo_table: 'Tareas', calendar_table: 'Calendario', workspace: 'Mi agenda', board: 'Agenda',
@@ -112,7 +122,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
   },
   ar: {
     title: 'العنوان', status: 'الحالة', due: 'تاريخ الاستحقاق', order: 'الترتيب', done_at: 'وقت الإكمال', ext: 'بيانات إضافية',
-    todo: 'قيد الانتظار', doing: 'قيد التنفيذ', done: 'مكتملة',
+    todo: 'قيد الانتظار', doing: 'قيد التنفيذ', done: 'مكتملة', skipped: 'لا ينطبق', parent: 'المهمة الأصلية', assignee: 'المسؤول',
     all_day: 'طوال اليوم', start: 'البداية', end: 'النهاية', start_date: 'تاريخ البدء', end_date: 'تاريخ الانتهاء',
     confirmed: 'مؤكد', tentative: 'مبدئي', cancelled: 'ملغى',
     todo_table: 'المهام', calendar_table: 'التقويم', workspace: 'جدولي', board: 'الجدول',
@@ -121,7 +131,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
   },
   ru: {
     title: 'Название', status: 'Статус', due: 'Срок', order: 'Порядок', done_at: 'Выполнено', ext: 'Расширение',
-    todo: 'К выполнению', doing: 'В работе', done: 'Готово',
+    todo: 'К выполнению', doing: 'В работе', done: 'Готово', skipped: 'Неприменимо', parent: 'Родительская задача', assignee: 'Исполнитель',
     all_day: 'Весь день', start: 'Начало', end: 'Конец', start_date: 'Дата начала', end_date: 'Дата окончания',
     confirmed: 'Подтверждено', tentative: 'Предварительно', cancelled: 'Отменено',
     todo_table: 'Задачи', calendar_table: 'Календарь', workspace: 'Моё расписание', board: 'Расписание',
@@ -145,6 +155,33 @@ export function todoFields(locale: ScheduleLocale = 'zh'): FieldDef[] {
     { field_id: 'done_at', name: l('done_at'), type: 'datetime', nullable: true },
     { field_id: 'ext', name: l('ext'), type: 'json', nullable: true },
   ]
+}
+
+/** The optional standard field `parent` of a to-do table: a reference to a record of the table itself (subtasks). The
+ * table then declares `tree: TODO_TREE`. */
+export function todoParentField(tableId: string, locale: ScheduleLocale = 'zh'): FieldDef {
+  return { field_id: 'parent', name: scheduleLabel(locale, 'parent'), type: 'object_ref', ref_purpose: 'record', ref_table: tableId, nullable: true }
+}
+
+/** The optional standard field `assignee` of a to-do table: the people a to-do is given to. */
+export function todoAssigneeField(locale: ScheduleLocale = 'zh'): FieldDef {
+  return { field_id: 'assignee', name: scheduleLabel(locale, 'assignee'), type: 'person', multiple: true, nullable: true }
+}
+
+/** The ops that give an older to-do table what a new one has: the `parent` field with the tree declaration (subtasks)
+ * and / or the `assignee` field — whichever the table (`content` of its `doc.read`) lacks. They need the table's
+ * `structure`. */
+export function todoUpgradeOps(tableId: string, content: { fields?: { field_id: string }[]; payload?: Record<string, unknown> | null; key_revs?: Record<string, number> } | null | undefined, want: { subtasks?: boolean; assignee?: boolean }, locale: ScheduleLocale = 'zh'): Op[] {
+  const has = (id: string) => (content?.fields ?? []).some((f) => f.field_id === id)
+  const ops: Op[] = []
+  if (want.subtasks) {
+    if (!has('parent')) ops.push({ op: 'table.add_field', source_id: tableId, field: todoParentField(tableId, locale) as unknown as Json })
+    if (!content?.payload?.tree) {
+      ops.push({ op: 'entity.set_keys', entity_id: tableId, keys: [{ key: 'tree', value: has('order') ? { ...TODO_TREE } : { parent_field: 'parent' }, expect: { rev: content?.key_revs?.tree ?? 0 } }] })
+    }
+  }
+  if (want.assignee && !has('assignee')) ops.push({ op: 'table.add_field', source_id: tableId, field: todoAssigneeField(locale) as unknown as Json })
+  return ops
 }
 
 /** The standard fields of a calendar table (`buckyos.calendar@1`). */
@@ -194,15 +231,24 @@ export function standardTableKind(schemaId: string | null | undefined): Standard
   return (Object.keys(STANDARD_TABLES) as StandardTableKind[]).find((k) => STANDARD_TABLES[k].schema === schemaId) ?? null
 }
 
-/** `entity.create` of a standard table. */
-export function standardTableOp(kind: StandardTableKind, args: { entity_id: string; parent_id: string; order_key: string; name?: string; locale?: ScheduleLocale }): Op {
+/** `entity.create` of a standard table. A new to-do table comes with subtasks (the `parent` field and the tree
+ * declaration) and the `assignee` field; `base_date` gives the table a base date its dates may be relative to. */
+export function standardTableOp(kind: StandardTableKind, args: { entity_id: string; parent_id: string; order_key: string; name?: string; locale?: ScheduleLocale; base_date?: Json }): Op {
   const locale = args.locale ?? 'zh'
   const table = STANDARD_TABLES[kind]
+  const fields = table.fields(locale)
+  const payload: Record<string, Json> = { title_field_id: 'title' }
+  if (kind === 'todo') {
+    fields.splice(fields.findIndex((f) => f.field_id === 'ext'), 0, todoParentField(args.entity_id, locale), todoAssigneeField(locale))
+    payload.tree = { ...TODO_TREE }
+  }
+  payload.fields = fields as unknown as Json
+  if (args.base_date !== undefined && args.base_date !== null) payload.base_date = args.base_date
   return {
     op: 'entity.create', entity_id: args.entity_id, type_id: 'buckyos.table-source', parent_id: args.parent_id, order_key: args.order_key,
     schema_id: table.schema,
     name: args.name ?? scheduleLabel(locale, table.name),
-    payload: { title_field_id: 'title', fields: table.fields(locale) as unknown as Json },
+    payload,
   }
 }
 
@@ -285,6 +331,27 @@ export function newRecordId(prefix = 'r'): string {
   return `${prefix}${Date.now().toString(36)}${counter.toString(36).padStart(2, '0')}${rand}`
 }
 
+/** The value a record-reference field stores for `recordId` of table `tableId` (a to-do's `parent`). */
+export function recordRef(tableId: string, recordId: string): Json {
+  return { entity_id: tableId, version: { mode: 'live_head' }, selector: { kind: 'table_record', record_id: recordId } }
+}
+
+/** The record a record-reference value names (into `tableId` when given), or null. SQL columns and older readers give
+ * the bare record id: that is taken as it is. */
+export function recordRefId(value: unknown, tableId?: string): string | null {
+  if (typeof value === 'string') return value || null
+  if (!value || typeof value !== 'object') return null
+  const v = value as { entity_id?: unknown; workspace_id?: unknown; selector?: { kind?: unknown; record_id?: unknown } }
+  if (v.workspace_id !== undefined || (tableId !== undefined && v.entity_id !== tableId)) return null
+  return v.selector?.kind === 'table_record' && typeof v.selector.record_id === 'string' ? v.selector.record_id : null
+}
+
+/** The people of a `person` value: one principal id, or a list of them. */
+export function peopleOf(value: unknown): string[] {
+  if (typeof value === 'string') return value ? [value] : []
+  return Array.isArray(value) ? value.filter((x): x is string => typeof x === 'string' && x !== '') : []
+}
+
 /** `table.set_values` / `table.unset_values` of `changes` (null or undefined unsets), each cell expected at the rev the
  * row was read with — the core requires it: concurrent writers of other cells merge, the same cell conflicts. */
 export function setValuesOps(sourceId: string, row: RowLike, changes: Record<string, Json | undefined>): Op[] {
@@ -335,9 +402,14 @@ const extOf = (row: RowLike | undefined): Record<string, Json> => {
 export interface TodoValues {
   title?: string
   status?: string
+  /** A date, or `D<n>` in a table with a base date. */
   due?: string | null
   order?: string | null
   done_at?: string | null
+  /** The parent to-do's record id (a table with subtasks). */
+  parent?: string | null
+  /** Who it is given to: principal ids. */
+  assignee?: string[] | null
   ext?: Record<string, Json> | null
 }
 
@@ -345,21 +417,87 @@ export interface TodoValues {
 export interface TodoItem extends RowLike {
   title: string
   status: string
+  /** As stored: a date, or `D<n>` (see `todoDueDate`). */
   due: string | null
   order: string | null
+  /** Its status is `done`. */
   done: boolean
+  /** It is over — `done` or `skipped` (“不适用”): no reminders, never overdue. */
+  closed: boolean
   done_at: string | null
+  /** The parent to-do's record id. */
+  parent: string | null
+  /** Who it is given to (principal ids): the `assignee` field, else `ext.assignee`. */
+  assignee: string[]
   ext: Record<string, Json>
 }
+
+/** Is a to-do of this status over? `done` and `skipped`; every other status — the ones people add — is open. */
+export const isClosedStatus = (status: unknown): boolean => status === TODO_DONE || status === TODO_SKIPPED
 
 export function todoItem(row: RowLike): TodoItem {
   const v = row.values
   const status = typeof v.status === 'string' ? v.status : 'todo'
+  const ext = extOf(row)
+  const assignee = peopleOf(v.assignee)
   return {
-    record_id: row.record_id, rev: row.rev, revs: row.revs, values: row.values,
+    record_id: row.record_id, created_seq: row.created_seq, rev: row.rev, revs: row.revs, values: row.values, body_ref: row.body_ref,
     title: typeof v.title === 'string' ? v.title : '', status,
     due: typeof v.due === 'string' ? v.due : null, order: isOrderKey(v.order) ? v.order : null,
-    done: status === TODO_DONE, done_at: typeof v.done_at === 'string' ? v.done_at : null, ext: extOf(row),
+    done: status === TODO_DONE, closed: isClosedStatus(status), done_at: typeof v.done_at === 'string' ? v.done_at : null,
+    parent: recordRefId(v.parent), assignee: assignee.length ? assignee : peopleOf(ext.assignee), ext,
+  }
+}
+
+/** A to-do's due date as a reader has it: the date, or null when it has none or it is relative and the base date
+ * unknown. */
+export function todoDueDate(item: { due: string | null }, reader: RelReader): string | null {
+  return item.due === null ? null : resolveRelDate(item.due, reader)
+}
+
+/** Is an open to-do past its due date (`today`: the viewer's date)? One whose date cannot be computed is not. */
+export function todoOverdue(item: { due: string | null; closed: boolean }, today: string, reader: RelReader): boolean {
+  if (item.closed) return false
+  const due = todoDueDate(item, reader)
+  return due !== null && due < today
+}
+
+// ---- how a status looks (待办与日历 TODO T2)
+
+/** The built-in icons of a status (an option's `icon`), drawn where the check box is. */
+export const STATUS_ICONS = ['circle', 'half', 'check', 'dash', 'star', 'flag', 'clock', 'pause', 'question'] as const
+/** The theme colours of an option's `color` (besides `#rrggbb`): they follow light and dark. */
+export const OPTION_COLORS = ['accent', 'green', 'amber', 'red', 'blue', 'purple', 'gray'] as const
+/** How the title of a to-do in a status is written. */
+export type TitleStyle = 'plain' | 'dim' | 'strike'
+
+export interface StatusLook {
+  /** A built-in icon name, or an image of the Workspace. */
+  icon: string | { entity_id: string }
+  /** `#rrggbb`, a theme colour, or null: the text colour. */
+  color: string | null
+  title: TitleStyle
+}
+
+const DEFAULT_LOOKS: Record<string, StatusLook> = {
+  todo: { icon: 'circle', color: null, title: 'plain' },
+  doing: { icon: 'half', color: 'accent', title: 'plain' },
+  done: { icon: 'check', color: null, title: 'strike' },
+  skipped: { icon: 'dash', color: null, title: 'dim' },
+}
+
+/** How a status looks: the option's `icon` and `color` (shared by every reader of the table) and the to-do control's
+ * `config.status_style` for the title, over the defaults — an empty circle for `todo` and for statuses people add, a
+ * half circle for `doing`, a check and a struck title for `done`, a dash and a dimmed title for `skipped`. */
+export function statusLook(status: string, option?: { color?: unknown; icon?: unknown } | null, style?: unknown): StatusLook {
+  const base = DEFAULT_LOOKS[status] ?? DEFAULT_LOOKS.todo
+  const icon = option?.icon
+  const entity = icon && typeof icon === 'object' ? (icon as { entity_id?: unknown }).entity_id : undefined
+  const title = style && typeof style === 'object' ? (style as Record<string, unknown>)[status] : undefined
+  return {
+    icon: typeof icon === 'string' && icon ? icon : typeof entity === 'string' ? { entity_id: entity } : base.icon,
+    color: typeof option?.color === 'string' && option.color ? option.color : base.color,
+    title: title === 'plain' || title === 'dim' || title === 'strike' ? title : base.title,
   }
 }
 
@@ -368,7 +506,8 @@ export function sortTodos<T extends { order: string | null; record_id: string }>
   return [...items].sort((a, b) => (a.order === b.order ? a.record_id.localeCompare(b.record_id) : a.order === null ? 1 : b.order === null ? -1 : a.order < b.order ? -1 : 1))
 }
 
-/** Add a to-do: `order` between its neighbours (`after` / `before` keys, default: at the end of `items`). */
+/** Add a to-do: `order` between its neighbours (`after` / `before` keys, default: at the end of `items` — of a subtask,
+ * its siblings). */
 export function todoAddOps(sourceId: string, input: TodoValues & { title: string; record_id?: string }, place: { after?: string | null; before?: string | null; items?: { order: string | null }[] } = {}): { record_id: string; ops: Op[]; order: string } {
   const record_id = input.record_id ?? newRecordId('t')
   let order = input.order ?? null
@@ -384,6 +523,8 @@ export function todoAddOps(sourceId: string, input: TodoValues & { title: string
     title: input.title, status, order,
     due: input.due ?? undefined, ext: input.ext && Object.keys(input.ext).length ? input.ext : undefined,
     done_at: status === TODO_DONE ? (input.done_at ?? new Date().toISOString()) : undefined,
+    parent: input.parent ? recordRef(sourceId, input.parent) : undefined,
+    assignee: input.assignee?.length ? input.assignee : undefined,
   }
   return { record_id, order, ops: [insertRecordOp(sourceId, [{ record_id, values }])] }
 }
@@ -392,6 +533,11 @@ export function todoAddOps(sourceId: string, input: TodoValues & { title: string
 export function todoCompleteOps(sourceId: string, row: RowLike, done: boolean, opts: { now?: string; reopenStatus?: string } = {}): Op[] {
   if (done) return setValuesOps(sourceId, row, { status: TODO_DONE, done_at: opts.now ?? new Date().toISOString() })
   return setValuesOps(sourceId, row, { status: opts.reopenStatus ?? 'todo', done_at: null })
+}
+
+/** “标为不适用”: the to-do will not be done (status `skipped`; the table has that option). */
+export function todoSkipOps(sourceId: string, row: RowLike): Op[] {
+  return setValuesOps(sourceId, row, { status: TODO_SKIPPED, done_at: null })
 }
 
 /** Move a to-do: to another status (column) and / or a new place (`order`). Completing by moving to `done` stamps
@@ -412,6 +558,8 @@ export function todoMoveOps(sourceId: string, row: RowLike, to: { status?: strin
 export function todoUpdateOps(sourceId: string, row: RowLike, changes: TodoValues & { ext_merge?: Record<string, Json | null> }): Op[] {
   const out: Record<string, Json | undefined> = {}
   for (const k of ['title', 'status', 'due', 'order', 'done_at'] as const) if (changes[k] !== undefined) out[k] = changes[k] as Json
+  if (changes.parent !== undefined) out.parent = changes.parent ? recordRef(sourceId, changes.parent) : null
+  if (changes.assignee !== undefined) out.assignee = changes.assignee?.length ? changes.assignee : null
   if (changes.ext !== undefined) out.ext = changes.ext && Object.keys(changes.ext).length ? changes.ext : null
   if (changes.ext_merge) {
     const ext = extOf(row)
@@ -474,22 +622,43 @@ export interface EventOccurrence {
   override: boolean
   /** Shown from `ext.occurrences` an Agent wrote (a rule the subset cannot express). */
   agentWritten: boolean
+  /** The event is written relative to its table's base date: its start as stored (`D0T09:15`, `D-3`). What is shown
+   * is computed from it; a move keeps it relative (`eventMoveTimes`). */
+  relStart?: string
+  relEnd?: string
 }
 
 const DEFAULT_EVENT_MS = 3600_000
 
-function rowTimes(row: RowLike): { allDay: boolean; startMs?: number; endMs?: number; startDate?: string; endDate?: string } | null {
+interface RowTimes { allDay: boolean; startMs?: number; endMs?: number; startDate?: string; endDate?: string; relStart?: string; relEnd?: string }
+
+const NO_BASE: RelReader = { base: null, viewerTz: 'UTC' }
+const instantOf = (value: Json | undefined, reader: RelReader): number | null => {
+  if (typeof value !== 'string') return null
+  const ms = isRelative(value) ? resolveRelTimeMs(value, reader) : Date.parse(value)
+  return ms !== null && Number.isFinite(ms) ? ms : null
+}
+const rel = (value: Json | undefined): string | undefined => (isRelative(value) ? value : undefined)
+
+/** When a record happens, as `reader` computes it (a relative value needs the table's base date); null when it has no
+ * time, or it is relative and the base date unknown. */
+function rowTimes(row: RowLike, reader: RelReader = NO_BASE): RowTimes | null {
   const v = row.values
   if (v.all_day === true) {
-    if (typeof v.start_date !== 'string' || !isDate(v.start_date)) return null
-    const endDate = typeof v.end_date === 'string' && isDate(v.end_date) && v.end_date >= v.start_date ? v.end_date : v.start_date
-    return { allDay: true, startDate: v.start_date, endDate }
+    const startDate = typeof v.start_date === 'string' ? resolveRelDate(v.start_date, reader) : null
+    if (startDate === null) return null
+    const end = typeof v.end_date === 'string' ? resolveRelDate(v.end_date, reader) : null
+    return { allDay: true, startDate, endDate: end !== null && end >= startDate ? end : startDate, relStart: rel(v.start_date), relEnd: rel(v.end_date) }
   }
-  if (typeof v.start !== 'string') return null
-  const startMs = Date.parse(v.start)
-  if (!Number.isFinite(startMs)) return null
-  const end = typeof v.end === 'string' ? Date.parse(v.end) : NaN
-  return { allDay: false, startMs, endMs: Number.isFinite(end) && end >= startMs ? end : startMs + DEFAULT_EVENT_MS }
+  const startMs = instantOf(v.start, reader)
+  if (startMs === null) return null
+  const end = instantOf(v.end, reader)
+  return { allDay: false, startMs, endMs: end !== null && end >= startMs ? end : startMs + DEFAULT_EVENT_MS, relStart: rel(v.start), relEnd: rel(v.end) }
+}
+
+/** Is an event written relative to its table's base date? */
+export function eventIsRelative(row: RowLike): boolean {
+  return row.values.all_day === true ? isRelative(row.values.start_date) : isRelative(row.values.start)
 }
 
 function addDays(date: string, n: number): string {
@@ -497,14 +666,17 @@ function addDays(date: string, n: number): string {
 }
 const daysBetween = (a: string, b: string) => dayOf(b) - dayOf(a)
 
-function occurrenceOf(row: RowLike, times: NonNullable<ReturnType<typeof rowTimes>>, extra: Partial<EventOccurrence>): EventOccurrence {
+function occurrenceOf(row: RowLike, times: RowTimes, extra: Partial<EventOccurrence>): EventOccurrence {
   const ext = extOf(row)
-  return {
+  const occ: EventOccurrence = {
     id: row.record_id, row, title: typeof row.values.title === 'string' ? row.values.title : '', allDay: times.allDay,
     startMs: times.startMs, endMs: times.endMs, startDate: times.startDate, endDate: times.endDate,
     status: typeof row.values.status === 'string' ? row.values.status : null, ext,
     recurring: false, override: false, agentWritten: false, ...extra,
   }
+  if (times.relStart !== undefined) occ.relStart = times.relStart
+  if (times.relEnd !== undefined) occ.relEnd = times.relEnd
+  return occ
 }
 
 /** Does an occurrence overlap the window (all-day dates are compared on the viewer's calendar)? */
@@ -526,9 +698,12 @@ export function viewerTimeZone(): string {
 
 /** Every occurrence of the calendar's records overlapping `[fromMs, toMs)`: single events, expanded series (EXDATE
  * removed, overridden occurrences replaced by their override records), and the occurrences an Agent wrote for rules
- * outside the subset. Sorted by start. A series whose rule cannot be read shows its first occurrence only. */
-export function calendarOccurrences(rows: RowLike[], window: { fromMs: number; toMs: number }, opts: { viewerTz?: string; limit?: number; onTruncated?: () => void } = {}): EventOccurrence[] {
+ * outside the subset. Sorted by start. A series whose rule cannot be read shows its first occurrence only.
+ * `base`: the table's base date as this reader has it (`relBaseOf` of the table's read) — events written relative to it
+ * are placed where they compute to; while it is unknown they are in no window (`pendingEvents` lists them). */
+export function calendarOccurrences(rows: RowLike[], window: { fromMs: number; toMs: number }, opts: { viewerTz?: string; limit?: number; onTruncated?: () => void; base?: RelBase | null } = {}): EventOccurrence[] {
   const viewerTz = opts.viewerTz ?? viewerTimeZone()
+  const reader: RelReader = { base: opts.base ?? null, viewerTz }
   const out: EventOccurrence[] = []
   const overrides = new Map<string, RowLike>()
   for (const row of rows) {
@@ -537,7 +712,7 @@ export function calendarOccurrences(rows: RowLike[], window: { fromMs: number; t
   }
   const byId = new Map(rows.map((r) => [r.record_id, r]))
   for (const row of rows) {
-    const times = rowTimes(row)
+    const times = rowTimes(row, reader)
     if (!times) continue
     const ext = extOf(row)
     const rid = ext.recurrence_id as Record<string, Json> | undefined
@@ -588,7 +763,66 @@ export function calendarOccurrences(rows: RowLike[], window: { fromMs: number; t
   return out.sort((a, b) => sortKey(a) - sortKey(b) || a.id.localeCompare(b.id))
 }
 
-const sortKey = (o: EventOccurrence) => (o.allDay ? Date.parse(`${o.startDate}T00:00:00Z`) : o.startMs!)
+const sortKey = (o: EventOccurrence) => (o.allDay ? relDayOf(o.startDate!)! * 86_400_000 : o.startMs!)
+
+/** An event waiting for its table's base date: written relative to it, and the base date is not set (or this reader
+ * cannot read it). */
+export interface PendingEvent {
+  row: RowLike
+  title: string
+  allDay: boolean
+  /** As stored: `D0T09:15`, `D-3`. */
+  relStart: string
+  relEnd?: string
+  status: string | null
+}
+
+/** The events of a calendar table that cannot be placed while its base date is unknown, by day and clock (“出发日未
+ * 定”). Empty when the reader has the base date. */
+export function pendingEvents(rows: RowLike[], base: RelBase | null | undefined): PendingEvent[] {
+  if (base?.date) return []
+  const out: PendingEvent[] = []
+  for (const row of rows) {
+    if (!eventIsRelative(row)) continue
+    const allDay = row.values.all_day === true
+    const start = (allDay ? row.values.start_date : row.values.start) as string
+    const end = allDay ? row.values.end_date : row.values.end
+    out.push({ row, title: typeof row.values.title === 'string' ? row.values.title : '', allDay, relStart: start, relEnd: isRelative(end) ? end : undefined, status: typeof row.values.status === 'string' ? row.values.status : null })
+  }
+  // days first; within a day the all-day ones, then by the clock as it is written
+  const day = (e: PendingEvent) => (e.allDay ? parseRelDate(e.relStart)!.n : parseRelTime(e.relStart)!.n)
+  const clock = (e: PendingEvent) => (e.allDay ? -1 : parseRelTime(e.relStart)!.minute)
+  return out.sort((a, b) => day(a) - day(b) || clock(a) - clock(b) || a.row.record_id.localeCompare(b.row.record_id))
+}
+
+/** The times of an event moved by `startMinutes` (its end by `endMinutes`: a resize moves one of the two), keeping it
+ * what it is: an event written relative to the base date stays relative (D-3 a day later is D-2; a clock moves on the
+ * day it is written for), a concrete one stays concrete. All-day events move by whole days. Null when the event has no
+ * time, or a relative value would leave −999…999. */
+export function eventMoveTimes(row: RowLike, startMinutes: number, endMinutes = startMinutes): EventTimes | null {
+  const v = row.values
+  if (v.all_day === true) {
+    if (typeof v.start_date !== 'string') return null
+    const move = (value: string, minutes: number): string | null => {
+      const days = Math.round(minutes / 1440)
+      if (isRelative(value)) return shiftRelative(value, days)
+      return isDate(value) ? addDays(value, days) : null
+    }
+    const startDate = move(v.start_date, startMinutes)
+    const endDate = move(typeof v.end_date === 'string' ? v.end_date : v.start_date, endMinutes)
+    return startDate !== null && endDate !== null ? { allDay: true, startDate, endDate } : null
+  }
+  if (typeof v.start !== 'string') return null
+  if (isRelative(v.start)) {
+    const start = shiftRelative(v.start, 0, startMinutes)
+    const end = isRelative(v.end) ? shiftRelative(v.end, 0, endMinutes) : shiftRelative(v.start, 0, endMinutes + DEFAULT_EVENT_MS / 60_000)
+    return start !== null && end !== null ? { allDay: false, start, end } : null
+  }
+  const startMs = Date.parse(v.start)
+  if (!Number.isFinite(startMs)) return null
+  const endMs = typeof v.end === 'string' && Number.isFinite(Date.parse(v.end)) ? Date.parse(v.end) : startMs + DEFAULT_EVENT_MS
+  return { allDay: false, start: new Date(startMs + startMinutes * 60_000).toISOString(), end: new Date(endMs + endMinutes * 60_000).toISOString() }
+}
 
 /** A new event: timed (`start` / `end` ISO) or all-day (`start_date` / `end_date`). */
 export function eventAddOps(sourceId: string, input: EventValues & { title: string; record_id?: string }): { record_id: string; ops: Op[] } {
@@ -605,7 +839,8 @@ export function eventAddOps(sourceId: string, input: EventValues & { title: stri
   return { record_id, ops: [insertRecordOp(sourceId, [{ record_id, values }])] }
 }
 
-/** When an event happens: timed or all-day. */
+/** When an event happens: timed or all-day. In a table with a base date the values may be relative (`D0T09:15`,
+ * `D-3`): both of a pair relative, or both concrete. */
 export type EventTimes = { allDay: false; start: string; end: string } | { allDay: true; startDate: string; endDate: string }
 
 function timesChanges(times: EventTimes): Record<string, Json | undefined> {
@@ -827,9 +1062,11 @@ export const eventSkipOps = (sourceId: string, occ: Pick<EventOccurrence, 'row' 
 
 /** Postpone one occurrence by `minutes` (D4: the notification's “snooze”): an override of that occurrence. */
 export function eventPostponeOps(sourceId: string, occ: Pick<EventOccurrence, 'row' | 'master' | 'original' | 'allDay' | 'startMs' | 'endMs' | 'startDate' | 'endDate'>, minutes: number, ctx: CalendarContext): { ops: Op[]; record_id: string } {
-  const times: EventTimes = occ.allDay
+  // an event written relative to the base date stays relative
+  const moved = !occ.master && eventIsRelative(occ.row) ? eventMoveTimes(occ.row, occ.allDay ? Math.max(1, Math.round(minutes / 1440)) * 1440 : minutes) : null
+  const times: EventTimes = moved ?? (occ.allDay
     ? { allDay: true, startDate: addDays(occ.startDate!, Math.max(1, Math.round(minutes / 1440))), endDate: addDays(occ.endDate!, Math.max(1, Math.round(minutes / 1440))) }
-    : { allDay: false, start: new Date(occ.startMs! + minutes * 60_000).toISOString(), end: new Date(occ.endMs! + minutes * 60_000).toISOString() }
+    : { allDay: false, start: new Date(occ.startMs! + minutes * 60_000).toISOString(), end: new Date(occ.endMs! + minutes * 60_000).toISOString() })
   return eventEditOps(sourceId, occ, { times }, 'one', ctx)
 }
 
@@ -956,13 +1193,17 @@ export class ScheduleClient {
 
   // ---- to-do
 
+  /** The to-dos, open ones by default (`includeDone`: also the closed ones — done, or marked not applicable). */
   async todos(opts: { includeDone?: boolean } = {}): Promise<TodoItem[]> {
     const items = sortTodos((await this.rows(SCHEDULE_TODO_ID)).map(todoItem))
-    return opts.includeDone ? items : items.filter((i) => !i.done)
+    return opts.includeDone ? items : items.filter((i) => !i.closed)
   }
 
   async addTodo(input: TodoValues & { title: string; record_id?: string }, place: { after?: string; before?: string } = {}): Promise<TodoItem> {
-    const items = sortTodos((await this.rows(SCHEDULE_TODO_ID)).map(todoItem))
+    const all = sortTodos((await this.rows(SCHEDULE_TODO_ID)).map(todoItem))
+    if (input.parent && !all.some((i) => i.record_id === input.parent)) throw new AiwsFailure({ code: 'NOT_FOUND', retryable: false, detail: `parent to-do ${input.parent} not found` })
+    // order keys are among siblings: a subtask is placed among the subtasks of its parent
+    const items = all.filter((i) => i.parent === (input.parent ?? null))
     const at = (id?: string) => items.find((i) => i.record_id === id)
     if ((place.after && !at(place.after)) || (place.before && !at(place.before))) throw new AiwsFailure({ code: 'NOT_FOUND', retryable: false, detail: 'placement anchor does not exist' })
     let pos: { after?: string | null; before?: string | null; items?: TodoItem[] } = { items }
@@ -1017,8 +1258,17 @@ export class ScheduleClient {
 
   // ---- calendar
 
+  /** The base date of a table as the caller has it (null: the table declares none). */
+  async base(sourceId: string): Promise<RelBase | null> {
+    const handle = await this.ensure()
+    const read = await this.aiws.call<{ content?: unknown }>('doc.read', { workspace_id: handle.workspace_id, entity_id: sourceId })
+    return relBaseOf(read.content)
+  }
+
   async events(window: { fromMs: number; toMs: number }, opts: { viewerTz?: string } = {}): Promise<EventOccurrence[]> {
-    return calendarOccurrences(await this.rows(SCHEDULE_CALENDAR_ID), window, opts)
+    const rows = await this.rows(SCHEDULE_CALENDAR_ID)
+    const base = rows.some(eventIsRelative) ? await this.base(SCHEDULE_CALENDAR_ID) : null
+    return calendarOccurrences(rows, window, { ...opts, base })
   }
 
   async addEvent(input: EventValues & { title: string; record_id?: string }): Promise<string> {
@@ -1031,7 +1281,8 @@ export class ScheduleClient {
   /** The occurrence an id names (`record_id` or `<master>@<original>`), from all rows. */
   async occurrence(id: string): Promise<{ occ: EventOccurrence; rows: RowLike[] }> {
     const rows = await this.rows(SCHEDULE_CALENDAR_ID)
-    return { occ: findOccurrence(rows, id), rows }
+    const base = rows.some(eventIsRelative) ? await this.base(SCHEDULE_CALENDAR_ID) : null
+    return { occ: findOccurrence(rows, id, { base }), rows }
   }
 
   async editEvent(id: string, change: EventChange, scope: RecurrenceScope = 'one'): Promise<string> {
@@ -1069,16 +1320,17 @@ function failureOf(result: CommitResult): AiwsFailure {
 }
 
 /** The occurrence an id names among a calendar's rows: a record id, or `<master>@<original>` (an occurrence of a
- * series, overridden or not). */
-export function findOccurrence(rows: RowLike[], id: string): EventOccurrence {
+ * series, overridden or not). `opts.base`: the table's base date, for events written relative to it. */
+export function findOccurrence(rows: RowLike[], id: string, opts: { base?: RelBase | null; viewerTz?: string } = {}): EventOccurrence {
+  const reader: RelReader = { base: opts.base ?? null, viewerTz: opts.viewerTz ?? viewerTimeZone() }
   const at = id.indexOf('@')
   const recordId = at < 0 ? id : id.slice(0, at)
   const original = at < 0 ? null : canonicalOriginal(id.slice(at + 1))
   const row = rows.find((r) => r.record_id === recordId)
   if (!row) throw new AiwsFailure({ code: 'NOT_FOUND', retryable: false, detail: `event ${recordId} not found` })
   if (original === null) {
-    const times = rowTimes(row)
-    if (!times) throw new AiwsFailure({ code: 'INVALID_OPERATION', retryable: false, detail: `event ${recordId} has no time` })
+    const times = rowTimes(row, reader)
+    if (!times) throw new AiwsFailure({ code: 'INVALID_OPERATION', retryable: false, detail: eventIsRelative(row) ? `event ${recordId} is relative to a base date that is not set` : `event ${recordId} has no time` })
     const ext = extOf(row)
     const rid = ext.recurrence_id as Record<string, Json> | undefined
     const master = rid && typeof rid.master === 'string' ? rows.find((r) => r.record_id === rid.master) : undefined

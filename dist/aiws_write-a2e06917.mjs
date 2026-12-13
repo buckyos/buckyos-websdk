@@ -39,7 +39,7 @@ import { R as RPCError, I as kRPCClient, y as AiccClient } from "./aicc_client-c
 import { s as DID$1, N as NODE_IDENTITY_SCHEMA_V2, e as isBuckyOSLocalNodeIdentityConfig, l as parseBuckyOSOwnerDocument, t as canonicalize, u as signJwtEdDSA, F as FileObject, v as NdnError, w as buildNamedObjectByJson, O as ObjId, x as OBJ_TYPE_FILE, y as OBJ_TYPE_DIR, z as bytesToHex$3, A as sha256Utf8, B as ACTION_TYPE_DOWNLOAD, C as ACTION_TYPE_INSTALLED, E as ACTION_TYPE_LIKED, G as ACTION_TYPE_PURCHASED, H as ACTION_TYPE_SHARED, I as ACTION_TYPE_UNLIKED, J as ACTION_TYPE_VIEWED, K as BaseContentObject, L as CYFS_CONTENT_TYPE_NAMED_OBJECT_JSON, M as CYFS_CONTENT_TYPE_NAMED_OBJECT_JWT, P as ChunkId, Q as ChunkType, R as DEFAULT_HASH_METHOD, S as DirObject, T as HashMethod, U as InclusionProof, V as KnownStandardObject, W as MSG_OBJECT_RESERVED_KEYS, X as MSG_REACTION_KEY_MAX_BYTES, Y as MSG_SESSION_ID_MAX_CHARS, Z as NamedObjectBase, _ as OBJ_TYPE_ACTION, $ as OBJ_TYPE_CHUNK_LIST, a0 as OBJ_TYPE_INCLUSION_PROOF, a1 as OBJ_TYPE_LIST, a2 as OBJ_TYPE_MSG, a3 as OBJ_TYPE_OBJMAP, a4 as OBJ_TYPE_PACK, a5 as OBJ_TYPE_PATH, a6 as OBJ_TYPE_PKG, a7 as OBJ_TYPE_RECEIPT, a8 as OBJ_TYPE_RELATION, a9 as PathObject, aa as RELATION_TYPE_PART_OF, ab as RELATION_TYPE_SAME, ac as RelationObject, ad as SimpleChunkList, ae as SimpleMapItem, af as SimpleObjectMap, ag as actionObjectFromJson, ah as base32Decode, ai as base32Encode, aj as buildNamedObjectByJwt, ak as buildObjId, al as calcPkgMetaObjId, am as canonicalizeJson, an as decodeMsgObjectJwt, ao as extractObjIdByPath, ap as hexToBytes$1, aq as isCyfsNamedObjectContentType, ar as isValidMsgSessionId, as as loadNamedObj, at as loadNamedObjAndVerify, au as loadNamedObjectFromObjStr, av as msgJwtKidDid, aw as msgObjectFromJsonChecked, ax as namedObjectEncodingFromContentType, ay as normalizePackageMetaForObjId, az as randomMsgNonce, aA as receiptObjFromJson, aB as sha256Bytes, aC as toCanonicalJsonString, aD as validateMsgObject, aE as varintDecode, aF as varintEncode, aG as verifyMsgObjectJwt, aH as verifyNamedObject, aI as verifyNamedObjectFromJwt, aJ as verifyNamedObjectFromStr, aK as getPublicKeyXFromPrivatePem, aL as base64UrlDecodeToBytes, aM as verifyJwtEdDSA, aN as base64UrlDecodeToString } from "./ndn_types-198c9793.mjs";
 import { sniffMagic, mediaTypeFromExtension, extensionOf, stripMediaTypeParams, heifImageSize, isoBoxes, ContentRegistryClient } from "./content.mjs";
 import { c as createHasher, o as oidNist, S as SHA256_IV, H as HashMD, C as Chi$1, a as clean, r as rotr$1, M as Maj$1, b as bytesToHex$4 } from "./_md-9f003b9a.mjs";
-import { m as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, b1 as verifyBundle, a1 as newRecordId, a3 as insertRecordOp, a2 as setValuesOps, a4 as deleteRecordsOp, $ as orderKeyBetween, k as commitOverLimit, O as AIWS_PROTOCOL_VERSION, a as AiwsFailure, l as commitWithParts } from "./aiws_ext-2f2cf0f6.mjs";
+import { m as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, bH as verifyBundle, a9 as recordRefId, a5 as orderKeyBetween, a8 as recordRef, ab as setValuesOps, a4 as isOrderKey, aP as parseRelativeInput, a7 as newRecordId, ac as insertRecordOp, ad as deleteRecordsOp, k as commitOverLimit, V as AIWS_PROTOCOL_VERSION, a as AiwsFailure, l as commitWithParts } from "./aiws_ext-59406c4c.mjs";
 import "./invoke.mjs";
 import { g as getBrowserIdentityRaw, c as clearBrowserUserInfo, s as saveBrowserIdentity, a as saveBrowserUserInfo, b as getBrowserUserInfo, d as clearBrowserIdentity, h as hashPassword, e as saveLocalAccountInfo, f as cleanLocalAccountInfo } from "./account-83b7c4cf.mjs";
 import { U as UserPreferencesStore, r as readUserPreferences, a as getRuntimeEnvironment, g as getBuckyApi } from "./user_preferences-1d49850a.mjs";
@@ -35983,6 +35983,256 @@ class ExecutorCommandStream {
     return this.request("cancel", { store_id: locator.store_id, op_id: locator.op_id });
   }
 }
+const TREE_MAX_LEVELS = 32;
+function treeDeclOf(payload) {
+  const t = payload == null ? void 0 : payload.tree;
+  if (!t || typeof t !== "object" || typeof t.parent_field !== "string")
+    return null;
+  return typeof t.order_field === "string" ? { parent_field: t.parent_field, order_field: t.order_field } : { parent_field: t.parent_field };
+}
+function arrangeTree(ids, parents, matched, before) {
+  const n2 = ids.length;
+  const index2 = /* @__PURE__ */ new Map();
+  ids.forEach((id2, i) => index2.set(id2, i));
+  const parent = parents.map((p) => p !== null && index2.has(p) ? index2.get(p) : null);
+  const state = new Uint8Array(n2);
+  for (let start = 0; start < n2; start++) {
+    if (state[start] !== 0)
+      continue;
+    const walk = [];
+    let cur = start;
+    while (cur !== null && state[cur] === 0) {
+      state[cur] = 1;
+      walk.push(cur);
+      cur = parent[cur];
+    }
+    if (cur !== null && state[cur] === 1) {
+      let cut2 = cur;
+      for (let i = walk.indexOf(cur); i < walk.length; i++)
+        if (ids[walk[i]] < ids[cut2])
+          cut2 = walk[i];
+      parent[cut2] = null;
+    }
+    for (const w of walk)
+      state[w] = 2;
+  }
+  const children = Array.from({ length: n2 }, () => []);
+  const roots = [];
+  for (let i = 0; i < n2; i++) {
+    const p = parent[i];
+    if (p === null)
+      roots.push(i);
+    else
+      children[p].push(i);
+  }
+  const depth = new Int32Array(n2);
+  const queue2 = [...roots];
+  for (let at = 0; at < queue2.length; at++) {
+    const i = queue2[at];
+    const kids = children[i];
+    children[i] = [];
+    for (const c of kids) {
+      if (depth[i] + 1 >= TREE_MAX_LEVELS) {
+        parent[c] = null;
+        roots.push(c);
+      } else {
+        depth[c] = depth[i] + 1;
+        children[i].push(c);
+      }
+      queue2.push(c);
+    }
+  }
+  const shown = matched.map(Boolean);
+  for (let i = 0; i < n2; i++) {
+    if (!matched[i])
+      continue;
+    for (let up = parent[i]; up !== null && !shown[up]; up = parent[up])
+      shown[up] = true;
+  }
+  roots.sort(before);
+  for (const c of children)
+    c.sort(before);
+  const out = [];
+  const stack = [...roots].reverse();
+  while (stack.length) {
+    const i = stack.pop();
+    if (!shown[i])
+      continue;
+    out.push({ index: i, depth: depth[i], hasChildren: children[i].some((c) => shown[c]), context: !matched[i], parent: parent[i] });
+    for (let k = children[i].length - 1; k >= 0; k--)
+      stack.push(children[i][k]);
+  }
+  return out;
+}
+function treeOf(rows, tree, opts = {}) {
+  const ids = rows.map((r) => r.record_id);
+  const parents = rows.map((r) => recordRefId(r.values[tree.parent_field], opts.tableId));
+  const matched = rows.map((r) => opts.matched ? opts.matched(r) : true);
+  const key = (i) => {
+    var _a2;
+    const v = tree.order_field ? rows[i].values[tree.order_field] : (_a2 = opts.rowOrder) == null ? void 0 : _a2[ids[i]];
+    return typeof v === "string" && v !== "" ? v : null;
+  };
+  const before = (a, b2) => {
+    const c = opts.compare ? opts.compare(rows[a], rows[b2]) : 0;
+    if (c)
+      return c;
+    const ka = key(a), kb = key(b2);
+    if (ka !== kb)
+      return ka === null ? 1 : kb === null ? -1 : ka < kb ? -1 : 1;
+    return a - b2;
+  };
+  return arrangeTree(ids, parents, matched, before).map((p) => ({ row: rows[p.index], depth: p.depth, hasChildren: p.hasChildren, context: p.context, parent: p.parent === null ? null : rows[p.parent] }));
+}
+function treePath(nodes, recordId) {
+  var _a2, _b2;
+  const by = new Map(nodes.map((n2) => [n2.row.record_id, n2]));
+  const out = [];
+  for (let p = ((_a2 = by.get(recordId)) == null ? void 0 : _a2.parent) ?? null; p; p = ((_b2 = by.get(p.record_id)) == null ? void 0 : _b2.parent) ?? null)
+    out.unshift(p);
+  return out;
+}
+function subtreeOf(nodes, recordId) {
+  const at = nodes.findIndex((n2) => n2.row.record_id === recordId);
+  if (at < 0)
+    return [];
+  let end = at + 1;
+  while (end < nodes.length && nodes[end].depth > nodes[at].depth)
+    end++;
+  return nodes.slice(at, end);
+}
+function topmostOf(nodes, recordIds) {
+  const picked = new Set(recordIds);
+  const by = new Map(nodes.map((n2) => [n2.row.record_id, n2]));
+  return nodes.filter((n2) => {
+    var _a2;
+    if (!picked.has(n2.row.record_id))
+      return false;
+    for (let p = n2.parent; p; p = ((_a2 = by.get(p.record_id)) == null ? void 0 : _a2.parent) ?? null)
+      if (picked.has(p.record_id))
+        return false;
+    return true;
+  });
+}
+function subtreeLevels(nodes, recordId) {
+  const sub = subtreeOf(nodes, recordId);
+  return sub.length ? Math.max(...sub.map((n2) => n2.depth)) - sub[0].depth + 1 : 0;
+}
+function siblingsOf(nodes, parent) {
+  return nodes.filter((n2) => {
+    var _a2;
+    return (((_a2 = n2.parent) == null ? void 0 : _a2.record_id) ?? null) === parent;
+  });
+}
+function canPlaceUnder(nodes, recordId, parent) {
+  if (parent === null)
+    return true;
+  if (parent === recordId || subtreeOf(nodes, recordId).some((n2) => n2.row.record_id === parent))
+    return false;
+  const target = nodes.find((n2) => n2.row.record_id === parent);
+  return !!target && target.depth + 1 + subtreeLevels(nodes, recordId) <= TREE_MAX_LEVELS;
+}
+function indentPlace(nodes, recordId) {
+  var _a2;
+  const node = nodes.find((n2) => n2.row.record_id === recordId);
+  if (!node)
+    return null;
+  const siblings = siblingsOf(nodes, ((_a2 = node.parent) == null ? void 0 : _a2.record_id) ?? null);
+  const at = siblings.findIndex((n2) => n2.row.record_id === recordId);
+  if (at <= 0)
+    return null;
+  const parent = siblings[at - 1].row.record_id;
+  return canPlaceUnder(nodes, recordId, parent) ? { parent } : null;
+}
+function outdentPlace(nodes, recordId) {
+  var _a2;
+  const node = nodes.find((n2) => n2.row.record_id === recordId);
+  if (!(node == null ? void 0 : node.parent))
+    return null;
+  const parent = nodes.find((n2) => n2.row.record_id === node.parent.record_id);
+  return { parent: ((_a2 = parent == null ? void 0 : parent.parent) == null ? void 0 : _a2.record_id) ?? null, after: node.parent.record_id };
+}
+function orderKeyAt(nodes, tree, place, moving = []) {
+  if (!tree.order_field)
+    return null;
+  const skip = new Set(moving);
+  const keyOf = (n2) => {
+    const k = n2.row.values[tree.order_field];
+    return isOrderKey(k) ? k : null;
+  };
+  const siblings = siblingsOf(nodes, place.parent).filter((n2) => !skip.has(n2.row.record_id));
+  const keys = siblings.map(keyOf);
+  let at = siblings.length;
+  if (place.after === null)
+    at = 0;
+  else if (place.after !== void 0) {
+    const i = siblings.findIndex((n2) => n2.row.record_id === place.after);
+    at = i < 0 ? siblings.length : i + 1;
+  }
+  let lo = null;
+  for (let i = at - 1; i >= 0 && lo === null; i--)
+    lo = keys[i];
+  let hi = null;
+  for (let i = at; i < keys.length && hi === null; i++)
+    hi = keys[i];
+  if (lo !== null && hi !== null && lo >= hi)
+    hi = null;
+  return orderKeyBetween(lo, hi);
+}
+function treeMoveOps(sourceId, nodes, tree, rows, place) {
+  const moving = rows.map((r) => r.record_id);
+  const ops = [];
+  let after = place.after;
+  let lo;
+  for (const row of rows) {
+    const changes = {};
+    const was = recordRefId(row.values[tree.parent_field], sourceId);
+    if (was !== place.parent)
+      changes[tree.parent_field] = place.parent === null ? null : recordRef(sourceId, place.parent);
+    if (tree.order_field) {
+      const key = lo === void 0 ? orderKeyAt(nodes, tree, { parent: place.parent, after }, moving) : nextKey(nodes, tree, place, moving, lo);
+      if (key !== null && key !== row.values[tree.order_field])
+        changes[tree.order_field] = key;
+      lo = key;
+    }
+    ops.push(...setValuesOps(sourceId, row, changes));
+    after = row.record_id;
+  }
+  return ops;
+}
+function nextKey(nodes, tree, place, moving, lo) {
+  const skip = new Set(moving);
+  const siblings = siblingsOf(nodes, place.parent).filter((n2) => !skip.has(n2.row.record_id));
+  let at = siblings.length;
+  if (place.after === null)
+    at = 0;
+  else if (place.after !== void 0) {
+    const i = siblings.findIndex((n2) => n2.row.record_id === place.after);
+    at = i < 0 ? siblings.length : i + 1;
+  }
+  let hi = null;
+  for (let i = at; i < siblings.length && hi === null; i++) {
+    const k = siblings[i].row.values[tree.order_field];
+    hi = isOrderKey(k) ? k : null;
+  }
+  if (lo !== null && hi !== null && lo >= hi)
+    hi = null;
+  return orderKeyBetween(lo, hi);
+}
+function liftChildrenOps(sourceId, nodes, tree, recordId) {
+  var _a2;
+  const node = nodes.find((n2) => n2.row.record_id === recordId);
+  if (!node)
+    return [];
+  const children = siblingsOf(nodes, recordId).map((n2) => n2.row);
+  return treeMoveOps(sourceId, nodes, tree, children, { parent: ((_a2 = node.parent) == null ? void 0 : _a2.record_id) ?? null, after: recordId });
+}
+function outlineText(nodes, title) {
+  if (!nodes.length)
+    return "";
+  const base = Math.min(...nodes.map((n2) => n2.depth));
+  return nodes.map((n2) => `${"  ".repeat(n2.depth - base)}- ${title(n2.row).replace(/\s*\n\s*/g, " ")}`).join("\n");
+}
 const isRecord = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 function failure(detail, code = "INVALID_SCHEMA") {
   return new AiwsFailure({ code, retryable: false, detail });
@@ -36045,8 +36295,13 @@ function cellValue(field, value) {
     case "date":
     case "datetime":
       if (typeof value === "string")
-        return value.trim();
-      throw bad(field.type === "date" ? "YYYY-MM-DD" : "an RFC 3339 datetime");
+        return parseRelativeInput(field.type, value) ?? value.trim();
+      if (typeof value === "number" && Number.isInteger(value)) {
+        const rel = parseRelativeInput(field.type, String(value));
+        if (rel)
+          return rel;
+      }
+      throw bad(field.type === "date" ? "YYYY-MM-DD or a day relative to the base date (D-3)" : "an RFC 3339 datetime or a time relative to the base date (D0T09:15)");
     case "select":
       if (typeof value === "string")
         return optionOf(field, value);
@@ -36063,9 +36318,27 @@ function cellValue(field, value) {
         return optionOf(field, x);
       }))];
     }
+    case "person": {
+      let items = value;
+      if (typeof value === "string")
+        items = value.trim().startsWith("[") ? JSON.parse(value) : value.split(/[;；]/).map((s) => s.trim()).filter(Boolean);
+      if (!Array.isArray(items) || items.some((x) => typeof x !== "string" || !x.trim()))
+        throw bad(field.multiple ? "principal ids" : "a principal id");
+      const people = [...new Set(items.map((x) => x.trim()))];
+      if (field.multiple)
+        return people;
+      if (people.length !== 1)
+        throw bad("one principal id");
+      return people[0];
+    }
     case "object_ref": {
       if (isRecord(value))
         return value;
+      if (field.ref_purpose === "record" && field.ref_table) {
+        if (typeof value === "string" && value.trim() && !value.includes("/"))
+          return recordRef(field.ref_table, value.trim());
+        throw bad("a record id of the table it refers to");
+      }
       const id2 = typeof value === "string" && value.startsWith("~") ? value.slice(1) : value;
       if (typeof id2 === "string" && id2 && !id2.includes("/"))
         return { entity_id: id2 };
@@ -36168,7 +36441,7 @@ function fieldAdd(table, def, opts = {}) {
       while (!option_id || used.has(option_id))
         option_id = newId(label, "o");
       used.add(option_id);
-      return { option_id, label };
+      return { option_id, label, ...typeof o === "string" ? {} : { ...o.color ? { color: o.color } : {}, ...o.icon !== void 0 ? { icon: o.icon } : {} } };
     });
   }
   const last = fields.map((f2) => f2.order_key).filter((k) => typeof k === "string" && k.length > 0).sort().pop();
@@ -36192,7 +36465,22 @@ function optionAdd(table, field, label, opts = {}) {
   let option_id = opts.option_id;
   while (!option_id || used.has(option_id))
     option_id = newId(label, "o");
-  return { op: "table.add_option", source_id: table.entity_id, field_id: f2.field_id, option: { option_id, label }, ...opts.index !== void 0 ? { index: opts.index } : {}, expect: { rev: f2.def_rev } };
+  return { op: "table.add_option", source_id: table.entity_id, field_id: f2.field_id, option: { option_id, label, ...opts.color ? { color: opts.color } : {}, ...opts.icon !== void 0 ? { icon: opts.icon } : {} }, ...opts.index !== void 0 ? { index: opts.index } : {}, expect: { rev: f2.def_rev } };
+}
+function tableTree(table, decl) {
+  return tableKey(table, "tree", decl ? { parent_field: decl.parent_field, ...decl.order_field ? { order_field: decl.order_field } : {} } : null);
+}
+function tableBaseDate(table, base) {
+  if (base && base.ref === void 0 && base.date === void 0)
+    throw failure("a base date is { date } (null: not decided yet) or { ref }", "INVALID_OPERATION");
+  if (base && base.ref !== void 0 && base.date !== void 0)
+    throw failure("a base date is { date } or { ref }, not both", "INVALID_OPERATION");
+  return tableKey(table, "base_date", base ? { ...base.ref !== void 0 ? { ref: base.ref } : { date: base.date ?? null }, ...base.name ? { name: base.name } : {}, ...base.tz ? { tz: base.tz } : {} } : null);
+}
+function tableKey(table, key, value) {
+  var _a2, _b2;
+  const expect = { rev: ((_b2 = (_a2 = table.content) == null ? void 0 : _a2.key_revs) == null ? void 0 : _b2[key]) ?? 0 };
+  return value === null ? { op: "entity.unset_keys", entity_id: table.entity_id, keys: [{ key, expect }] } : { op: "entity.set_keys", entity_id: table.entity_id, keys: [{ key, value, expect }] };
 }
 function blockState(doc, blockId, reads) {
   var _a2, _b2;
@@ -36936,35 +37224,52 @@ export {
   onRecordingState as c7,
   COMPUTER_SEMANTIC_FORMAT as c8,
   COMPUTER_ROLES as c9,
-  importFiles as cA,
-  ensureUploaded as cB,
-  releaseImportSession as cC,
+  fieldAdd as cA,
+  optionAdd as cB,
+  tableTree as cC,
+  tableBaseDate as cD,
+  textAppend as cE,
+  textReplaceBlock as cF,
+  textReplaceAll as cG,
+  textDeleteBlocks as cH,
+  rename as cI,
+  move as cJ,
+  placeViewport as cK,
+  setProps as cL,
+  folderCreate as cM,
+  canvasCreate as cN,
+  blockCreate as cO,
+  commitOps as cP,
+  markdownToBlocks as cQ,
+  importFiles as cR,
+  ensureUploaded as cS,
+  releaseImportSession as cT,
   COMPUTER_ELEMENT_STATES as ca,
   COMPUTER_ELEMENT_ACTIONS as cb,
   ExecutorClient as cc,
   ExecutorStreamError as cd,
   encodeExecutorControl as ce,
   ExecutorCommandStream as cf,
-  fieldNamed as cg,
-  cellValue as ch,
-  tableInsert as ci,
-  tableSet as cj,
-  tableDelete as ck,
-  fieldAdd as cl,
-  optionAdd as cm,
-  textAppend as cn,
-  textReplaceBlock as co,
-  textReplaceAll as cp,
-  textDeleteBlocks as cq,
-  rename as cr,
-  move as cs,
-  placeViewport as ct,
-  setProps as cu,
-  folderCreate as cv,
-  canvasCreate as cw,
-  blockCreate as cx,
-  commitOps as cy,
-  markdownToBlocks as cz,
+  TREE_MAX_LEVELS as cg,
+  treeDeclOf as ch,
+  arrangeTree as ci,
+  treeOf as cj,
+  treePath as ck,
+  subtreeOf as cl,
+  topmostOf as cm,
+  subtreeLevels as cn,
+  canPlaceUnder as co,
+  indentPlace as cp,
+  outdentPlace as cq,
+  orderKeyAt as cr,
+  treeMoveOps as cs,
+  liftChildrenOps as ct,
+  outlineText as cu,
+  fieldNamed as cv,
+  cellValue as cw,
+  tableInsert as cx,
+  tableSet as cy,
+  tableDelete as cz,
   ndm_proxy as d,
   createZoneClients as e,
   bucket_client as f,
@@ -36989,4 +37294,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-2c319e38.mjs.map
+//# sourceMappingURL=aiws_write-a2e06917.mjs.map

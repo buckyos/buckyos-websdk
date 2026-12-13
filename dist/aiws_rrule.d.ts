@@ -50,7 +50,12 @@ export declare function zonedParts(ms: number, tz: string): {
     mi: number;
     s: number;
 };
-/** The instant of a wall clock in `tz` (a time skipped by a clock change moves forward by the change). */
+/** The instant of a wall clock in `tz`, the service's rule (aiworkspace `store/src/zones.rs`, `server/src/
+ * recurrence.rs`): a time the clocks show twice is the first of the two, a time they skip moves forward by the change.
+ * The zone's offsets a day before and a day after bracket any change near the wall clock; one that holds at the instant
+ * it gives is the answer. */
+export declare function wallToInstant(localMs: number, tz: string): number;
+/** The instant of a wall clock in `tz` (a time skipped by a clock change moves forward by the change; of two, the first). */
 export declare function zonedToUtc(day: number, minuteOfDay: number, secondOfMinute: number, tz: string): number;
 /** The local date (day number) of an instant in `tz`. */
 export declare function localDay(ms: number, tz: string): number;

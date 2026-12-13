@@ -7,10 +7,17 @@ export interface AiwsFieldRead {
     options?: {
         option_id: string;
         label: string;
+        color?: string;
+        icon?: Json;
     }[];
     currency?: string;
     order_key?: string;
     def_rev?: number;
+    /** An `object_ref` field: `record` with `ref_table` is a record reference (a cell takes a record id). */
+    ref_purpose?: string;
+    ref_table?: string;
+    /** A `person` field that holds several people. */
+    multiple?: boolean;
 }
 /** A table as `doc.read` answers it (`entity_id`, `content.fields`), or `{ entity_id, fields }`. */
 export interface AiwsTableRead {
@@ -88,8 +95,11 @@ export declare function fieldNamed(table: AiwsTableRead, key: string): AiwsField
 /** A cell value from its display form (what the body and the SQL display columns show) or its stored form: a select
  * takes its label (or option id), a multi-select an array of them (or `a; b`, or the JSON array text), a number a
  * numeric string, a boolean `true` / `false` / 1 / 0, a decimal a number, a currency `{ amount, currency }`, an amount,
- * or `USD 12.50`, an object reference `{ entity_id }` or an entity id (a path must be resolved first), a json field an
- * object or its JSON text. A `{ "$formula" }` object passes as it is; `null` stays `null` (unset). */
+ * or `USD 12.50`, an object reference `{ entity_id }` or an entity id (a path must be resolved first), a record
+ * reference (`ref_table`) the record's id, a person a principal id (several: an array or `a; b`), a json field an
+ * object or its JSON text. A date or a datetime of a table with a base date also takes a relative value, loosely
+ * written (`-3`, `-3d`, `D+2`, `D0 9:15`: stored as `D-3`, `D2`, `D0T09:15`). A `{ "$formula" }` object passes as it
+ * is; `null` stays `null` (unset). */
 export declare function cellValue(field: AiwsFieldRead, value: unknown): Json;
 /** `table.insert_records` of rows keyed by field name (or field id), values in display form (`cellValue`). A row's
  * `_id` (when no field is named so) is its record id; one is generated otherwise. */
@@ -109,6 +119,8 @@ export interface AiwsFieldInput {
     options?: (string | {
         label: string;
         option_id?: string;
+        color?: string;
+        icon?: Json;
     })[];
     required?: boolean;
     nullable?: boolean;
@@ -117,7 +129,11 @@ export interface AiwsFieldInput {
     scale?: number;
     currency?: string;
     max_items?: number;
-    ref_purpose?: "image" | "canvas";
+    ref_purpose?: "image" | "canvas" | "record";
+    /** With `ref_purpose: "record"`: the table whose records the field refers to (itself for a tree's parent field). */
+    ref_table?: string;
+    /** A `person` field that holds several people. */
+    multiple?: boolean;
     target_types?: string[];
     /** What a new record holds when its insert does not give this field (display form, like a cell: a select takes its
      * label); not on submitter, unique or object_ref fields. */
@@ -134,7 +150,27 @@ export declare function fieldAdd(table: AiwsTableRead, def: AiwsFieldInput, opts
 export declare function optionAdd(table: AiwsTableRead, field: string, label: string, opts?: {
     option_id?: string;
     index?: number;
+    color?: string;
+    icon?: Json;
 }): Op;
+/** Declares a table as a tree (树形表格): its `tree` key `{ parent_field, order_field? }` — `parent_field` a record
+ * reference to the table itself, `order_field` a text field of order keys — or removes the declaration (`null`). Needs
+ * the table's `structure`; expected at the key's rev as read. */
+export declare function tableTree(table: AiwsEntityRead, decl: {
+    parent_field: string;
+    order_field?: string;
+} | null): Op;
+/** A table's base date (`base_date`): `{ date }` written on the table (`date: null`: not decided yet), or `{ ref }` to
+ * a date kept elsewhere (a `table_cell` of another table's record, an `entity_prop` of a Block's `config`); `name`
+ * says what the day is called ("departure"), `tz` (IANA) is the zone of relative times without an offset. With one,
+ * the table's dates and datetimes take relative values (`D-3`, `D0T09:15`). `null` removes it (refused while the table
+ * holds relative values). Needs the table's `structure`. */
+export declare function tableBaseDate(table: AiwsEntityRead, base: {
+    date?: string | null;
+    ref?: Json;
+    name?: string;
+    tz?: string;
+} | null): Op;
 /** `richtext.insert_blocks` of `markdown` (`markdownToBlocks`) at the end of the document. */
 export declare function textAppend(doc: AiwsRichTextRead | string, markdown: string, opts?: {
     prefix?: string;

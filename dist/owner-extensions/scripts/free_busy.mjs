@@ -202,11 +202,16 @@ function offsetMs(ms, tz) {
   const p = zonedParts(ms, tz);
   return Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s) - Math.floor(ms / 1e3) * 1e3;
 }
+function wallToInstant(localMs, tz) {
+  const before = offsetMs(localMs - 864e5, tz), after = offsetMs(localMs + 864e5, tz);
+  const holds = (o) => offsetMs(localMs - o, tz) === o;
+  const a = holds(before), b = holds(after);
+  if (a && b)
+    return Math.min(localMs - before, localMs - after);
+  return b && !a ? localMs - after : localMs - before;
+}
 function zonedToUtc(day, minuteOfDay, secondOfMinute, tz) {
-  const local = day * 864e5 + minuteOfDay * 6e4 + secondOfMinute * 1e3;
-  const first = local - offsetMs(local, tz);
-  const second = local - offsetMs(first, tz);
-  return second !== first && local - offsetMs(second, tz) !== second ? Math.max(first, second) : second;
+  return wallToInstant(day * 864e5 + minuteOfDay * 6e4 + secondOfMinute * 1e3, tz);
 }
 function localDay(ms, tz) {
   const p = zonedParts(ms, tz);
@@ -437,6 +442,132 @@ function seriesStartOf(values, tz, fallbackTz = "UTC") {
 function occurrenceId(recordId, original) {
   return `${recordId}@${original}`;
 }
+const DAY_MS = 864e5;
+const DAY_MIN = -719162;
+const DAY_MAX = 2932896;
+function daysFromCivil(y, m, d) {
+  y -= m <= 2 ? 1 : 0;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+function civilFromDays(z) {
+  z += 719468;
+  const era = Math.floor(z / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const m = mp + (mp < 10 ? 3 : -9);
+  return [yoe + era * 400 + (m <= 2 ? 1 : 0), m, d];
+}
+const pad = (n, w = 2) => String(n).padStart(w, "0");
+function relDayOf(date) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!m)
+    return null;
+  const y = +m[1], mo = +m[2], d = +m[3];
+  if (y < 1 || mo < 1 || mo > 12 || d < 1)
+    return null;
+  const day = daysFromCivil(y, mo, d);
+  const [yy, mm, dd] = civilFromDays(day);
+  return yy === y && mm === mo && dd === d ? day : null;
+}
+function relDateOf(day) {
+  const [y, m, d] = civilFromDays(day);
+  return `${pad(y, 4)}-${pad(m)}-${pad(d)}`;
+}
+function parseN(s) {
+  if (!/^-?(0|[1-9]\d{0,2})$/.test(s) || s === "-0")
+    return null;
+  return Number(s);
+}
+function clock(s) {
+  const m = /^(\d{2}):(\d{2})$/.exec(s);
+  if (!m)
+    return null;
+  const h = +m[1], mi = +m[2];
+  return h <= 23 && mi <= 59 ? h * 60 + mi : null;
+}
+function parseRelDate(s) {
+  if (typeof s !== "string" || s[0] !== "D")
+    return null;
+  const n = parseN(s.slice(1));
+  return n === null ? null : { n };
+}
+function parseRelTime(s) {
+  if (typeof s !== "string" || s[0] !== "D")
+    return null;
+  const t = s.indexOf("T");
+  if (t < 0)
+    return null;
+  const n = parseN(s.slice(1, t));
+  const rest = s.slice(t + 1);
+  if (n === null || rest.length < 5)
+    return null;
+  const minute = clock(rest.slice(0, 5));
+  if (minute === null)
+    return null;
+  const zone = rest.slice(5);
+  let offset = null;
+  if (zone === "Z")
+    offset = 0;
+  else if (zone !== "") {
+    const sign2 = zone[0] === "+" ? 1 : zone[0] === "-" ? -1 : 0;
+    const c = clock(zone.slice(1));
+    if (!sign2 || c === null)
+      return null;
+    offset = sign2 * c + 0;
+  }
+  return { n, minute, offset };
+}
+function isRelative(v) {
+  return typeof v === "string" && v[0] === "D" && (parseRelDate(v) !== null || parseRelTime(v) !== null);
+}
+function runtimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+const baseDay = (reader) => reader.base?.date ? relDayOf(reader.base.date) : null;
+function relZone(reader) {
+  const tz = reader.base?.tz;
+  if (tz && isTimeZone(tz))
+    return tz;
+  const own = reader.viewerTz ?? runtimeZone();
+  return isTimeZone(own) ? own : "UTC";
+}
+function resolveRelDate(value, reader) {
+  const r = parseRelDate(value);
+  if (!r)
+    return relDayOf(value) === null ? null : value;
+  const base = baseDay(reader);
+  if (base === null)
+    return null;
+  const day = base + r.n;
+  return day < DAY_MIN || day > DAY_MAX ? null : relDateOf(day);
+}
+function resolveRelTimeMs(value, reader) {
+  const t = parseRelTime(value);
+  if (!t) {
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) && /^\d{4}-\d{2}-\d{2}T/.test(value) ? ms : null;
+  }
+  const base = baseDay(reader);
+  if (base === null)
+    return null;
+  const day = base + t.n;
+  if (day < DAY_MIN + 2 || day > DAY_MAX - 2)
+    return null;
+  if (t.offset !== null)
+    return day * DAY_MS + (t.minute - t.offset) * 6e4;
+  return wallToInstant(day * DAY_MS + t.minute * 6e4, relZone(reader));
+}
 function canonicalOriginal(x) {
   if (isDate(x))
     return x;
@@ -449,21 +580,28 @@ const extOf = (row) => {
   return e && typeof e === "object" && !Array.isArray(e) ? { ...e } : {};
 };
 const DEFAULT_EVENT_MS = 36e5;
-function rowTimes(row) {
+const NO_BASE = { base: null, viewerTz: "UTC" };
+const instantOf = (value, reader) => {
+  if (typeof value !== "string")
+    return null;
+  const ms = isRelative(value) ? resolveRelTimeMs(value, reader) : Date.parse(value);
+  return ms !== null && Number.isFinite(ms) ? ms : null;
+};
+const rel = (value) => isRelative(value) ? value : void 0;
+function rowTimes(row, reader = NO_BASE) {
   const v = row.values;
   if (v.all_day === true) {
-    if (typeof v.start_date !== "string" || !isDate(v.start_date))
+    const startDate = typeof v.start_date === "string" ? resolveRelDate(v.start_date, reader) : null;
+    if (startDate === null)
       return null;
-    const endDate = typeof v.end_date === "string" && isDate(v.end_date) && v.end_date >= v.start_date ? v.end_date : v.start_date;
-    return { allDay: true, startDate: v.start_date, endDate };
+    const end2 = typeof v.end_date === "string" ? resolveRelDate(v.end_date, reader) : null;
+    return { allDay: true, startDate, endDate: end2 !== null && end2 >= startDate ? end2 : startDate, relStart: rel(v.start_date), relEnd: rel(v.end_date) };
   }
-  if (typeof v.start !== "string")
+  const startMs = instantOf(v.start, reader);
+  if (startMs === null)
     return null;
-  const startMs = Date.parse(v.start);
-  if (!Number.isFinite(startMs))
-    return null;
-  const end = typeof v.end === "string" ? Date.parse(v.end) : NaN;
-  return { allDay: false, startMs, endMs: Number.isFinite(end) && end >= startMs ? end : startMs + DEFAULT_EVENT_MS };
+  const end = instantOf(v.end, reader);
+  return { allDay: false, startMs, endMs: end !== null && end >= startMs ? end : startMs + DEFAULT_EVENT_MS, relStart: rel(v.start), relEnd: rel(v.end) };
 }
 function addDays(date, n) {
   return dateOf(dayOf(date) + n);
@@ -471,7 +609,7 @@ function addDays(date, n) {
 const daysBetween = (a, b) => dayOf(b) - dayOf(a);
 function occurrenceOf(row, times, extra) {
   const ext = extOf(row);
-  return {
+  const occ = {
     id: row.record_id,
     row,
     title: typeof row.values.title === "string" ? row.values.title : "",
@@ -487,6 +625,11 @@ function occurrenceOf(row, times, extra) {
     agentWritten: false,
     ...extra
   };
+  if (times.relStart !== void 0)
+    occ.relStart = times.relStart;
+  if (times.relEnd !== void 0)
+    occ.relEnd = times.relEnd;
+  return occ;
 }
 function overlaps(o, window, viewerTz) {
   if (!o.allDay)
@@ -507,6 +650,7 @@ function viewerTimeZone() {
 }
 function calendarOccurrences(rows, window, opts = {}) {
   const viewerTz = opts.viewerTz ?? viewerTimeZone();
+  const reader = { base: opts.base ?? null, viewerTz };
   const out = [];
   const overrides = /* @__PURE__ */ new Map();
   for (const row of rows) {
@@ -516,7 +660,7 @@ function calendarOccurrences(rows, window, opts = {}) {
   }
   const byId = new Map(rows.map((r) => [r.record_id, r]));
   for (const row of rows) {
-    const times = rowTimes(row);
+    const times = rowTimes(row, reader);
     if (!times)
       continue;
     const ext = extOf(row);
@@ -584,7 +728,7 @@ function calendarOccurrences(rows, window, opts = {}) {
   }
   return out.sort((a, b) => sortKey(a) - sortKey(b) || a.id.localeCompare(b.id));
 }
-const sortKey = (o) => o.allDay ? Date.parse(`${o.startDate}T00:00:00Z`) : o.startMs;
+const sortKey = (o) => o.allDay ? relDayOf(o.startDate) * 864e5 : o.startMs;
 function invalid(message) {
   throw new AiwsFailure({ code: "INVALID_ARGUMENT", detail: message, retryable: false });
 }

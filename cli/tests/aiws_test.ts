@@ -228,6 +228,21 @@ Deno.test('table verbs read the table and the records, then commit by field id, 
   await run('table', { workspace_id: 'ws_a', action: 'field-add', table: 'sales', name: 'Phase', type: 'select', options: 'Lead,Won', default: 'Won' }, clients)
   const phase = (calls.at(-1)?.params.operations as { field: { default: string; options: { option_id: string; label: string }[] } }[])[0].field
   assertEquals(phase.default, phase.options.find((o) => o.label === 'Won')?.option_id)
+  // a parent field is a record reference to the table itself; the tree and the base date are keys of the table
+  await run('table', { workspace_id: 'ws_a', action: 'field-add', table: 'sales', name: '上级', type: 'object_ref', record_of: '.' }, clients)
+  const parent = (calls.at(-1)?.params.operations as { field: Record<string, unknown> }[])[0].field
+  assertEquals([parent.type, parent.ref_purpose, parent.ref_table, parent.nullable], ['object_ref', 'record', 'sales', true])
+  const tree = await run('table', { workspace_id: 'ws_a', action: 'tree', table: 'sales', parent: '客户', order: 'f_s' }, clients)
+  assertEquals([tree.tree, calls.at(-1)?.params.operations], [{ parent_field: 'f_c', order_field: 'f_s' }, [{ op: 'entity.set_keys', entity_id: 'sales', keys: [{ key: 'tree', value: { parent_field: 'f_c', order_field: 'f_s' }, expect: { rev: 0 } }] }]])
+  await run('table', { workspace_id: 'ws_a', action: 'tree', table: 'sales', off: true }, clients)
+  assertEquals(calls.at(-1)?.params.operations, [{ op: 'entity.unset_keys', entity_id: 'sales', keys: [{ key: 'tree', expect: { rev: 0 } }] }])
+  const based = await run('table', { workspace_id: 'ws_a', action: 'base-date', table: 'sales', date: '2027-03-24', name: '出发日', tz: 'Asia/Tokyo' }, clients)
+  assertEquals(based.base_date, { date: '2027-03-24', name: '出发日', tz: 'Asia/Tokyo' })
+  assertEquals((await run('table', { workspace_id: 'ws_a', action: 'base-date', table: 'sales', date: 'none' }, clients)).base_date, { date: null })
+  assertEquals((await run('table', { workspace_id: 'ws_a', action: 'base-date', table: 'sales', ref_table: 'sales', ref_record: 'r1', ref_field: '客户' }, clients)).base_date,
+    { ref: { entity_id: 'sales', selector: { kind: 'table_cell', record_id: 'r1', field_id: 'f_c' } } })
+  await assertRejects(() => run('table', { workspace_id: 'ws_a', action: 'base-date', table: 'sales' }, clients), 'AIWS_USAGE')
+  await assertRejects(() => run('table', { workspace_id: 'ws_a', action: 'base-date', table: 'sales', date: 'tomorrow' }, clients), 'AIWS_USAGE')
   // a refusal of a helper (an unknown field) is the CLI's error, with its code
   await assertRejects(() => run('table', { workspace_id: 'ws_a', action: 'add', table: 'sales', values: '{"Nope":1}' }, clients), 'INVALID_SCHEMA')
   // a conflict carries the conflicting cells
