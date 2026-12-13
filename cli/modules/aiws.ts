@@ -840,6 +840,8 @@ type Envelope = Record<string, unknown> & {
   layout?: { mode?: string } | null
   content_folder_id?: string | null
   source_id?: string | null
+  bindings?: Record<string, string | string[]>
+  target_id?: string | null
   placement?: { x?: unknown; y?: unknown; w?: unknown; h?: unknown; viewport?: unknown } | null
 }
 
@@ -1103,7 +1105,7 @@ async function commitTimes(ctx: CommandContext, ws: string, epoch: string, seqs:
 const notesCommand: CommandDefinition = {
   verb: 'notes',
   summary: 'The comments and sticky notes on the canvases under a path (a canvas, a canvas folder, /surfaces) or on another entity: body, author, the Block each is on, and when it was written',
-  description: 'kind: comment (anchored: `block` is the Block it is on, `target` the reference, `quote` the text it marks, `anchor` resolved | degraded | target_deleted | unsupported — a deleted Block leaves target_deleted) or sticky_note (a note of its own on the canvas: `block` is the Block showing it). created_at / updated_at are unix ms of the Commits that made it and last changed it (null past the Workspace\'s history, 30 days); --since <ms> keeps those changed after it. Oldest first, canvas by canvas.',
+  description: 'kind: comment (anchored: `block` is the Block it is on, `target` the reference, `quote` the text it marks, `anchor` resolved | degraded | target_deleted | unsupported — a deleted Block leaves target_deleted) or sticky_note (a note of its own on the canvas: `block` is the Block showing it). created_at / updated_at are unix ms of the Commits that made it and last changed it (null past the Workspace\'s history, 30 days); --since <ms> keeps those changed after it. Each includes reply_to, replies, resolution (by, at), and poll with counts and current votes when present. Oldest first, canvas by canvas.',
   positionals: [{ name: 'path', description: PATH_HELP, required: true }],
   options: [WORKSPACE_OPTION, { name: 'since', property: 'since', description: 'Only notes made or changed after this time (unix ms)', type: 'integer' }],
   inputSchema: workspaceInput({ path: { type: 'string', minLength: 1 }, since: { type: 'integer', minimum: 0 } }, ['path']),
@@ -1124,37 +1126,84 @@ const notesCommand: CommandDefinition = {
     if (scopes.length === 0) scopes.push(root)
     const seen = new Set<string>()
     const found: { note: Record<string, unknown>; created: number; updated: number }[] = []
+    const withReplies = new Set([...tree.byId.values()].filter((e) => e.type_id === 'buckyos.annotation').map((e) => e.target_id))
     for (const scope of scopes) {
       const blocks = [scope, ...tree.descendants(scope.entity_id)]
       const folder = scope.kind === 'surface' ? scope.content_folder_id ?? undefined : undefined
-      const targets = [...new Set([...blocks.flatMap((e) => [e.entity_id, e.source_id ?? '']), ...(folder ? tree.descendants(folder).map((e) => e.entity_id) : [])].filter(Boolean))]
-      const shownBy = (id: string) => blocks.find((e) => e !== scope && (e.entity_id === id || e.source_id === id))?.entity_id ?? null
+      const sources = (e: Envelope) => [e.entity_id, e.source_id ?? '', ...Object.values(e.bindings ?? {}).flat()]
+      const targets = [...new Set([...blocks.flatMap(sources), ...(folder ? tree.descendants(folder).map((e) => e.entity_id) : [])].filter(Boolean))]
+      const shownBy = (id: string) => blocks.find((e) => e !== scope && sources(e).includes(id))?.entity_id ?? null
+      const annotations: Record<string, unknown>[] = []
       for (let i = 0; i < targets.length; i += 1000) {
         const listed = await aiws(ctx, 'doc.list_annotations', { workspace_id: ws, target_ids: targets.slice(i, i + 1000), ...(i === 0 ? { parent_id: folder ?? scope.entity_id } : {}) })
-        for (const a of (Array.isArray(listed.annotations) ? listed.annotations : []) as Record<string, unknown>[]) {
-          const id = String(a.entity_id)
-          if (seen.has(id)) continue
-          seen.add(id)
-          const content = (a.content ?? {}) as { payload?: Record<string, unknown>; anchor?: { state?: string } }
-          const p = content.payload ?? {}
-          const target = p.target as { entity_id?: string } | undefined
-          const quote = (p.context as { quote?: { exact?: string } } | undefined)?.quote?.exact
-          found.push({
-            note: {
-              entity_id: id, kind: target ? 'comment' : 'sticky_note', canvas: scope.kind === 'surface' ? scope.entity_id : null,
-              block: shownBy(target?.entity_id ?? id), body: p.body ?? '', author: p.author ?? a.created_by ?? null,
-              ...(p.author_name ? { author_name: p.author_name } : {}), ...(target ? { target } : {}), ...(quote ? { quote } : {}),
-              ...(target && content.anchor?.state ? { anchor: content.anchor.state } : {}),
-            },
-            created: Number(a.life_rev ?? 0), updated: Math.max(Number(a.life_rev ?? 0), Number(a.content_rev ?? 0)),
-          })
-        }
+        if (Array.isArray(listed.annotations)) annotations.push(...listed.annotations)
       }
+      const present = new Set(annotations.map((a) => a.entity_id))
+      const missing = targets.filter((id) => !seen.has(id) && !present.has(id) && tree.byId.get(id)?.type_id === 'buckyos.annotation' && (id === scope.entity_id || shownBy(id)))
+      for (let i = 0; i < missing.length; i += 100) {
+        const batch = await aiws(ctx, 'doc.read', { workspace_id: ws, targets: missing.slice(i, i + 100).map((entity_id) => ({ entity_id })) })
+        if (Array.isArray(batch.results)) annotations.push(...batch.results.filter((r) => r.type_id === 'buckyos.annotation' && !r.error))
+      }
+      const requested = new Set(targets)
+      const threads = [...new Set(annotations.map((a) => String(a.entity_id)).filter((id) => !requested.has(id) && withReplies.has(id)))]
+      for (let i = 0; i < threads.length; i += 1000) {
+        const listed = await aiws(ctx, 'doc.list_annotations', { workspace_id: ws, target_ids: threads.slice(i, i + 1000) })
+        if (Array.isArray(listed.annotations)) annotations.push(...listed.annotations)
+      }
+      if (threads.length || missing.length || targets.length > 1000) {
+        annotations.sort((a, b) => Number(a.created_seq ?? a.life_rev) - Number(b.created_seq ?? b.life_rev))
+      }
+      for (const a of annotations) {
+        const id = String(a.entity_id)
+        if (seen.has(id)) continue
+        seen.add(id)
+        const content = (a.content ?? {}) as { payload?: Record<string, unknown>; anchor?: { state?: string } }
+        const p = content.payload ?? {}
+        const target = p.target as { entity_id?: string } | undefined
+        const quote = (p.context as { quote?: { exact?: string } } | undefined)?.quote?.exact
+        found.push({
+          note: {
+            entity_id: id, reply_to: target?.entity_id && tree.byId.get(target.entity_id)?.type_id === 'buckyos.annotation' ? target.entity_id : null, replies: 0,
+            kind: target ? 'comment' : 'sticky_note', canvas: scope.kind === 'surface' ? scope.entity_id : null,
+            ...(p.resolution ? { resolution: { ...(p.resolution as object), by: a.resolution_by, at: a.resolution_at } } : {}),
+            ...(p.poll ? { poll: p.poll } : {}), ...(p.vote ? { vote: p.vote } : {}),
+            block: shownBy(target?.entity_id ?? id) ?? shownBy(id), body: p.body ?? '', author: p.author ?? a.created_by ?? null,
+            ...(p.author_name ? { author_name: p.author_name } : {}), ...(target ? { target } : {}), ...(quote ? { quote } : {}),
+            ...(target && content.anchor?.state ? { anchor: content.anchor.state } : {}),
+            created_at: a.created_at,
+          },
+          created: Number(a.created_seq ?? a.life_rev ?? 0), updated: Math.max(Number(a.life_rev ?? 0), Number(a.content_rev ?? 0)),
+        })
+      }
+    }
+    const replies = new Map<string, typeof found>()
+    for (const item of found) {
+      const target = (item.note.target as { entity_id?: string } | undefined)?.entity_id
+      if (target && seen.has(target)) item.note.reply_to = target
+      const parent = item.note.reply_to
+      if (typeof parent !== 'string') continue
+      const group = replies.get(parent) ?? []
+      group.push(item)
+      replies.set(parent, group)
+    }
+    for (const { note } of found) {
+      const group = replies.get(String(note.entity_id)) ?? []
+      note.replies = group.length
+      const poll = note.poll as { options: { id: string }[] } | undefined
+      if (!poll) continue
+      const votes = new Map<string, string[]>()
+      for (const { note: reply } of group.sort((a, b) => a.created - b.created)) {
+        if (!Array.isArray(reply.vote)) continue
+        const ids = reply.vote.filter((id) => poll.options.some((o) => o.id === id))
+        if (ids.length) votes.set(String(reply.author), ids)
+        else votes.delete(String(reply.author))
+      }
+      note.poll = { ...poll, votes: Object.fromEntries(votes), options: poll.options.map((o) => ({ ...o, count: [...votes.values()].filter((ids) => ids.includes(o.id)).length })) }
     }
     const times = await commitTimes(ctx, ws, tree.epoch, found.flatMap((f) => [f.created, f.updated]))
     const since = typeof input.since === 'number' ? input.since : undefined
     const notes = found
-      .map((f) => ({ ...f.note, created_at: times.get(f.created) ?? null, updated_at: times.get(f.updated) ?? null }))
+      .map((f) => ({ ...f.note, created_at: f.note.created_at ?? times.get(f.created) ?? null, updated_at: times.get(f.updated) ?? null }))
       .filter((n) => since === undefined || (n.updated_at !== null && n.updated_at > since))
     return { ok: true, notes }
   },

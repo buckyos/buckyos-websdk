@@ -534,9 +534,9 @@ Deno.test('notes lists the comments and sticky notes of the canvases under a pat
   assertEquals((listed[0].target_ids as string[]).sort(), ['hd', 'hd-d', 'issue', 'lead', 'lead-d', 'n2', 'sticky'])
   assertEquals(calls.filter((c) => c.method === 'doc.get_changes').map((c) => [c.params.epoch, c.params.after_seq, c.params.filter]), [['ep_a', 4, { detail: 'touched' }], ['ep_a', 29, { detail: 'touched' }]])
   assertEquals(all.notes, [
-    { entity_id: 'n1', kind: 'comment', canvas: 'issue', block: 'lead', body: '多写点', author: 'alice', target: { entity_id: 'lead-d', selector: { kind: 'richtext_block', block_id: 'b1' } }, quote: '要点', anchor: 'resolved', created_at: Date.parse(at(30)), updated_at: Date.parse(at(35)) },
-    { entity_id: 'n2', kind: 'sticky_note', canvas: 'issue', block: 'sticky', body: '下期看英伟达', author: 'bob', author_name: 'Bob', created_at: Date.parse(at(38)), updated_at: Date.parse(at(38)) },
-    { entity_id: 'n3', kind: 'comment', canvas: 'issue', block: null, body: '旧的', author: 'alice', target: { entity_id: 'gone' }, anchor: 'target_deleted', created_at: null, updated_at: null },
+    { entity_id: 'n1', reply_to: null, replies: 0, kind: 'comment', canvas: 'issue', block: 'lead', body: '多写点', author: 'alice', target: { entity_id: 'lead-d', selector: { kind: 'richtext_block', block_id: 'b1' } }, quote: '要点', anchor: 'resolved', created_at: Date.parse(at(30)), updated_at: Date.parse(at(35)) },
+    { entity_id: 'n2', reply_to: null, replies: 0, kind: 'sticky_note', canvas: 'issue', block: 'sticky', body: '下期看英伟达', author: 'bob', author_name: 'Bob', created_at: Date.parse(at(38)), updated_at: Date.parse(at(38)) },
+    { entity_id: 'n3', reply_to: null, replies: 0, kind: 'comment', canvas: 'issue', block: null, body: '旧的', author: 'alice', target: { entity_id: 'gone' }, anchor: 'target_deleted', created_at: null, updated_at: null },
   ])
   // one canvas; --since keeps what was made or changed after it
   calls.length = 0
@@ -947,4 +947,24 @@ Deno.test('aiws dir query resolves paths and link uses the current member revisi
   assertEquals(calls.at(-1)?.params, { workspace_id: 'ws_a', entity_ids: ['photos', 'other'], group_by: 'place', top_per_group: 8 })
   await run('dir', { workspace_id: 'ws_a', action: 'link', directories: 'photos', member: 'a.jpg', link: '{"shift_s":60}' }, clients)
   assertEquals(committed(calls), [{ op: 'dir.link', entity_id: 'photos', name: 'a.jpg', link: { shift_s: 60 }, expect: { rev: 7 } }])
+})
+
+Deno.test('notes follows a shared Block and counts only the latest vote of each participant', async () => {
+  const clients = clientsFor([], (method) => {
+    if (method === 'doc.outline') return OUTLINE
+    if (method === 'doc.resolve') return { ok: true, reference: { entity_id: 'issue' } }
+    if (method === 'doc.list_annotations') return { annotations: [4, 3].map((seq) => ({
+      entity_id: 'vote' + seq, created_seq: seq, content_rev: seq, content: { payload: { author: 'alice', target: { entity_id: 'n2' }, vote: [seq === 3 ? 'x' : 'y'] } },
+    })) }
+    if (method === 'doc.read') return { results: [{ entity_id: 'n2', type_id: 'buckyos.annotation', created_seq: 2, content_rev: 5, resolution_by: 'bob', resolution_at: 500,
+      content: { payload: { author: 'bob', body: 'When?', poll: { options: [{ id: 'x', text: 'Mon' }, { id: 'y', text: 'Tue' }] }, resolution: { text: 'Tue' } } } }] }
+    if (method === 'doc.get_changes') return { changes: [], more: false }
+    throw new Error(method)
+  })
+  const { notes } = await run('notes', { workspace_id: 'ws_a', path: 'issue' }, clients)
+  const rows = notes as Record<string, unknown>[]
+  const root = rows.find((r) => r.entity_id === 'n2')!
+  assertEquals([root.block, root.replies, root.resolution], ['sticky', 2, { text: 'Tue', by: 'bob', at: 500 }])
+  assertEquals(root.poll, { options: [{ id: 'x', text: 'Mon', count: 0 }, { id: 'y', text: 'Tue', count: 1 }], votes: { alice: ['y'] } })
+  assertEquals(rows.filter((r) => r.reply_to === 'n2').length, 2)
 })

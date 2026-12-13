@@ -4,6 +4,29 @@ import type { SceneDataDeclaration } from './aiws_scene'
 
 export const AIWORKSPACE_SERVICE_NAME = 'aiworkspace'
 
+export interface AiwsAnnotationTimes {
+  created_seq?: number
+  created_at?: number | null
+  resolution_by?: string
+  resolution_at?: number
+}
+export interface AiwsNoteRef { entity_id: string; selector: { kind: 'table_record'; record_id: string } }
+export interface AiwsNoteOption { id: string; text: string; ref?: AiwsNoteRef }
+export interface AiwsAnnotationRead extends AiwsAnnotationTimes, Record<string, unknown> {
+  entity_id: string
+  content: {
+    key_revs: Record<string, number>
+    payload: {
+      kind: 'note' | 'highlight'; body?: string; author: string; author_name?: string
+      target?: { entity_id: string; selector?: Record<string, unknown> }
+      style?: Record<string, unknown>
+      resolution?: { text?: string; ref?: AiwsNoteRef }
+      poll?: { options: AiwsNoteOption[]; multiple?: boolean; closed?: boolean }
+      vote?: string[]
+    }
+  }
+}
+
 /** Business results of the AI Workspace service: `{ ok, ... }`, `{ ok: false, error }`, or a three-state commit result. */
 export interface AiwsError { code: string; retryable: boolean; detail: string; sub_code?: string; data?: unknown }
 export type AiwsResult<T> = (T & { ok: true }) | { ok: false; error: AiwsError }
@@ -557,7 +580,7 @@ export class AiWorkspaceClient {
   resolvePath(workspace_id: string, path: string) { return this.call('doc.resolve', { workspace_id, path }) }
   /** The native content (`target`: a path or an entity id, see `aiwsTarget`). */
   read(workspace_id: string, target: string, selector?: Record<string, unknown>) {
-    return this.call('doc.read', { workspace_id, ...aiwsTarget(target), ...(selector ? { selector } : {}) })
+    return this.call<Record<string, unknown> & AiwsAnnotationTimes>('doc.read', { workspace_id, ...aiwsTarget(target), ...(selector ? { selector } : {}) })
   }
   readMeta(workspace_id: string, target: string) {
     return this.call<AiwsMeta>('doc.read', { workspace_id, ...aiwsTarget(target), as: 'meta' })
@@ -585,7 +608,7 @@ export class AiWorkspaceClient {
   /** `doc.list_annotations`: annotations anchored to `target_ids` and / or placed under `parent_id` (a canvas's
    * content folder holds its sticky notes and comments). */
   listAnnotations(workspace_id: string, params: { target_ids?: string[]; parent_id?: string }) {
-    return this.call<{ annotations: Record<string, unknown>[]; head_seq: number }>('doc.list_annotations', { workspace_id, ...params })
+    return this.call<{ annotations: AiwsAnnotationRead[]; head_seq: number }>('doc.list_annotations', { workspace_id, ...params })
   }
   outline(workspace_id: string) { return this.call('doc.outline', { workspace_id }) }
   private raw: AiwsCall = (method, params) => this.rpcClient.call<Record<string, unknown>, Record<string, unknown>>(method, params)
