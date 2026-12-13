@@ -411,6 +411,61 @@ function tableAliases(text: string): Record<string, string> {
   return out
 }
 
+const dirCommand: CommandDefinition = {
+  verb: 'dir',
+  summary: 'Query files across readable directories, or set one member’s photo associations and time corrections',
+  positionals: [
+    { name: 'action', description: 'query or link', required: true },
+    { name: 'directories', description: 'Directory id or path (comma separated for query)', required: true },
+    { name: 'member', description: 'Member path for link', required: false },
+  ],
+  options: [
+    WORKSPACE_OPTION,
+    { name: 'filter', property: 'filter', description: 'Table filter AST as JSON', type: 'string' },
+    { name: 'sort', property: 'sort', description: 'JSON sort field or list of sort keys', type: 'string' },
+    { name: 'params', property: 'params', description: 'Filter parameters as JSON', type: 'string' },
+    { name: 'group-by', property: 'group_by', description: 'Grouping field', type: 'string' },
+    { name: 'top-per-group', property: 'top_per_group', description: 'Maximum files per group', type: 'integer' },
+    { name: 'limit', property: 'limit', description: 'Overall result limit', type: 'integer' },
+    { name: 'places', property: 'places', description: 'Places table', type: 'string' },
+    { name: 'items', property: 'items', description: 'Itinerary table', type: 'string' },
+    { name: 'footprints', property: 'footprints', description: 'Footprints table', type: 'string' },
+    { name: 'base-date', property: 'base_date', description: 'Day zero, YYYY-MM-DD', type: 'string' },
+    { name: 'link', property: 'link', description: 'Replacement associations as JSON, or null to clear', type: 'string' },
+  ],
+  inputSchema: workspaceInput({
+    action: { type: 'string', enum: ['query', 'link'] }, directories: { type: 'string' }, member: { type: 'string' },
+    filter: { type: 'string' }, sort: { type: 'string' }, params: { type: 'string' }, group_by: { type: 'string' },
+    top_per_group: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 }, places: { type: 'string' },
+    items: { type: 'string' }, footprints: { type: 'string' }, base_date: { type: 'string' }, link: { type: 'string' },
+  }, ['action', 'directories']),
+  outputSchema: OBJECT_OUTPUT, resultSchemaVersion: 1,
+  access: { mode: 'operation', operationIdField: 'action', possibleLevels: ['read', 'write'] },
+  asyncMode: 'sync', requiresSession: true,
+  examples: [
+    'buckyos aiws dir query photos --group-by place --top-per-group 8 --workspace ws_abc',
+    `buckyos aiws dir link photos a.jpg --link '{"shift_s":3600}' --workspace ws_abc`,
+  ],
+  handler: async (ctx, input) => {
+    const workspace_id = requiredInputString(input, 'workspace_id')
+    const target = requiredInputString(input, 'directories')
+    if (input.action === 'link') {
+      const name = requiredInputString(input, 'member')
+      const link = jsonArg(requiredInputString(input, 'link'), '--link')
+      const entity_id = await entityIdOf(ctx, workspace_id, target)
+      const listed = await aiws(ctx, 'dir.list', { workspace_id, entity_id, names: [name] })
+      const member = expectObject(expectObject(listed.members, 'dir.list.members')[name], name)
+      return commit(ctx, workspace_id, [{ op: 'dir.link', entity_id, name, link, expect: { rev: member.rev } }], 'Edit photo associations')
+    }
+    if (input.action !== 'query' || input.member || input.link) throw new UsageError('AIWS_USAGE', 'expected query <directories> or link <directory> <member> --link <json>')
+    const entity_ids = await Promise.all(ids(target).map((id) => entityIdOf(ctx, workspace_id, id)))
+    const options = given(input, { group_by: 'group_by', top_per_group: 'top_per_group', limit: 'limit', base_date: 'base_date' })
+    for (const key of ['params', 'sort', 'filter']) if (input[key] !== undefined) options[key] = jsonArg(requiredInputString(input, key), '--' + key)
+    for (const key of ['places', 'items', 'footprints']) if (input[key] !== undefined) options[key] = await entityIdOf(ctx, workspace_id, requiredInputString(input, key))
+    return aiws(ctx, 'dir.query', { workspace_id, entity_ids, ...options })
+  },
+}
+
 const sqlCommand: CommandDefinition = {
   verb: 'sql',
   summary: 'One SQL SELECT over the tables of a workspace: a table is named by its path in double quotes (FROM "/data/销售"), "~<entity_id>", or an alias of --table',
@@ -2338,6 +2393,6 @@ export function createAiwsModule(): CommandModule {
   return {
     name: 'aiws',
     summary: 'AI Workspace: find a workspace by name or make it (ws-ensure), find and read a workspace by path (ls, find, grep, stat, cat, resolve, read) and the notes left on its canvases (notes), its permissions (acl, acl-edit), query its tables in SQL (sql), write tables, rich text and common properties (table, text, mv, rename, set-prop), make and delete folders, canvases and Blocks (new, add, rm), resolve conflicting workspace names (select-name), Block-controls (catalogue, import, export), extension controls (build, pull, export, library, import, upgrade), Workspace templates (list, create — a new Workspace or canvases in one you have —, export), and execute wish runs as their executor (claim, heartbeat, report) or roll one back',
-    commands: [infoCommand, wsEnsureCommand, selectNameCommand, lsCommand, findCommand, grepCommand, notesCommand, statCommand, aclCommand, aclEditCommand, catCommand, resolveCommand, readCommand, sqlCommand, tableCommand, textCommand, newCommand, addCommand, rmCommand, mvCommand, renameCommand, setPropCommand, placeCommand, controlsCommand, importCommand, exportCommand, buildCommand, pullCommand, extExportCommand, libraryCommand, extImportCommand, extUpgradeCommand, templateCommand, runGetCommand, runClaimCommand, runHeartbeatCommand, runFilesCommand, runToolCommand, runExecCommand, runProgramCommand, runReportCommand, runRollbackCommand, runStartCommand],
+    commands: [infoCommand, wsEnsureCommand, selectNameCommand, lsCommand, findCommand, grepCommand, notesCommand, statCommand, aclCommand, aclEditCommand, catCommand, resolveCommand, readCommand, dirCommand, sqlCommand, tableCommand, textCommand, newCommand, addCommand, rmCommand, mvCommand, renameCommand, setPropCommand, placeCommand, controlsCommand, importCommand, exportCommand, buildCommand, pullCommand, extExportCommand, libraryCommand, extImportCommand, extUpgradeCommand, templateCommand, runGetCommand, runClaimCommand, runHeartbeatCommand, runFilesCommand, runToolCommand, runExecCommand, runProgramCommand, runReportCommand, runRollbackCommand, runStartCommand],
   }
 }

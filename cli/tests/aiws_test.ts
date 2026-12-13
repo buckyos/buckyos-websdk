@@ -915,3 +915,21 @@ Deno.test('template export writes one bundle: the template files, the controls i
   }
 })
 
+
+Deno.test('aiws dir query resolves paths and link uses the current member revision', async () => {
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (method) => {
+    if (method === 'doc.resolve') return { ok: true, reference: { entity_id: 'photos' } }
+    if (method === 'dir.query') return { ok: true, items: [] }
+    if (method === 'dir.list') return { ok: true, members: { 'a.jpg': { rev: 7 } } }
+    if (method === 'ws.get_info') return { ok: true, epoch: 'ep_a' }
+    if (method === 'doc.commit') return { status: 'accepted', commit_id: 'cm', seq: 9 }
+    throw new Error(method)
+  })
+  const command = createRegistry().get('aiws', 'dir')
+  const args = parseCommandArgs(command, ['query', '/data/photos,other', '--workspace', 'ws_a', '--group-by', 'place', '--top-per-group', '8'], undefined)
+  await run('dir', args.input, clients)
+  assertEquals(calls.at(-1)?.params, { workspace_id: 'ws_a', entity_ids: ['photos', 'other'], group_by: 'place', top_per_group: 8 })
+  await run('dir', { workspace_id: 'ws_a', action: 'link', directories: 'photos', member: 'a.jpg', link: '{"shift_s":60}' }, clients)
+  assertEquals(committed(calls), [{ op: 'dir.link', entity_id: 'photos', name: 'a.jpg', link: { shift_s: 60 }, expect: { rev: 7 } }])
+})

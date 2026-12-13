@@ -603,8 +603,8 @@ export class AiWorkspaceClient {
     return this.call('doc.get_changes', { workspace_id, epoch, after_seq, ...(opts.limit ? { limit: opts.limit } : {}), ...(opts.touchedOnly ? { filter: { detail: 'touched' } } : {}) })
   }
   /** Long poll until the head passes `after_seq` (or `timeout_ms`). */
-  waitChanges(workspace_id: string, after_seq: number, opts: { epoch?: string; timeout_ms?: number } = {}) {
-    return this.call<{ epoch: string; head_seq: number; timed_out: boolean; server_ms: number }>('doc.wait_changes', { workspace_id, after_seq, ...opts })
+  waitChanges(workspace_id: string, after_seq: number, opts: { epoch?: string; timeout_ms?: number; after_rating?: number } = {}) {
+    return this.call<{ epoch: string; head_seq: number; timed_out: boolean; server_ms: number; rating_seq?: number; events?: { type: string; entity_id: string; names: string[] }[] }>('doc.wait_changes', { workspace_id, after_seq, ...opts })
   }
   /** A whole-Workspace package (`.bcanvas`): `download` names it in the owner's exports bucket. */
   exportDoc(workspace_id: string, mode: 'share' | 'personal_backup', self_contained: boolean, include_notes?: boolean) {
@@ -618,6 +618,19 @@ export class AiWorkspaceClient {
   assetImportObject(workspace_id: string, source: { bucket_id: string; key: string } | { obj_id: string }, options: { aspect?: string } = {}) {
     type Staged = { object_id: string; media_type: string; size: number; image?: { width: number; height: number } }
     return this.call<Staged & { original?: Staged }>('asset.import_object', { workspace_id, ...source, ...(options.aspect ? { aspect: options.aspect } : {}) })
+  }
+
+  assetBeginUpload(workspace_id: string, file: { entity_id: string; name: string; size: number; media_type?: string; object_id?: string; content?: string; replace?: boolean }) {
+    return this.call<{ already: string; object_id?: string } | { ticket: string; endpoint: string; mode: 'ndm' | 'nfs'; expires_at: string; max_bytes: number }>('asset.begin_upload', { workspace_id, ...file })
+  }
+  assetFinishUpload(workspace_id: string, ticket: string, link?: Record<string, unknown>) {
+    return this.call<{ name: string; object_id?: string; already?: string }>('asset.finish_upload', { workspace_id, ticket, link })
+  }
+  dirList(workspace_id: string, entity_id: string, options: { names?: string[]; places?: string; items?: string; base_date?: unknown } = {}) {
+    return this.call<{ members: Record<string, Record<string, unknown>>; can: { append: boolean; update: boolean }; raters: number }>('dir.list', { workspace_id, entity_id, ...options })
+  }
+  dirQuery(workspace_id: string, entity_ids: string[], options: { filter?: unknown; sort?: unknown; group_by?: string; top_per_group?: number; limit?: number; params?: Record<string, unknown>; places?: string; items?: string; footprints?: string; base_date?: unknown } = {}) {
+    return this.call<{ items: (Record<string, unknown> & { entity_id: string; name: string; object_id?: string })[] }>('dir.query', { workspace_id, entity_ids, ...options })
   }
 
   // ---- Block-controls (code-registered layouts such as the mind map)
