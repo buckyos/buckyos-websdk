@@ -4848,6 +4848,8 @@ const defaultOnBind = async (ctx) => {
   const known = new Map(ctx.find({}).map((d) => [d.entity_id, d]));
   for (const [name, decl] of Object.entries(ctx.decls)) {
     const failNamed = (message, code) => new BindFailure(message, code, ctx.node, name);
+    if (decl.explicit && !decl.required && ctx.given[name] === void 0)
+      continue;
     if (ctx.reason === "rebind") {
       if (ctx.given[name] !== void 0 && ctx.no_ui) {
         bindings[name] = ctx.given[name];
@@ -6797,4 +6799,4 @@ export {
   ymdOf as y,
   zonedToUtc as z
 };
-//# sourceMappingURL=aiws_ext-29519f10.mjs.map
+//# sourceMappingURL=aiws_ext-f9e13150.mjs.map

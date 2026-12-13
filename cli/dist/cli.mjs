@@ -14336,7 +14336,7 @@ const placeCommand = {
       description: 'Bindings you give: "name=id[,id];name=id"',
       type: "string"
     },
-    { name: "viewport", property: "viewport", description: "Pin to the canvas viewport with JSON {anchor, w, h, dx?, dy?, role?} (protocol 1.3)", type: "string" },
+    { name: "viewport", property: "viewport", description: "Pin to the canvas viewport with JSON {anchor, w, h, dx?, dy?, role?, device?, fill?, phone?} (protocol 1.3)", type: "string" },
     { name: "title", property: "title", description: "Title of the control", type: "string" },
     {
       name: "at",
@@ -14397,7 +14397,7 @@ const placeCommand = {
     const right = entities.filter((e) => e.parent_id === surfaceId && !e.deleted).reduce(
       (max, e) => {
         const p = e.placement;
-        return !p?.viewport && typeof p?.x === "number" ? Math.max(max, p.x + (typeof p.w === "number" ? p.w : 320)) : max;
+        return (!p?.viewport || p.viewport.device === "phone") && typeof p?.x === "number" ? Math.max(max, p.x + (typeof p.w === "number" ? p.w : 320)) : max;
       },
       0
     );
@@ -15463,9 +15463,9 @@ function blockSize(picture, image) {
 function freeSpot(siblings, after, at) {
   if (at)
     return at;
-  if (after && !after.placement?.viewport)
+  if (after && (!after.placement?.viewport || after.placement.viewport.device === "phone"))
     return { x: num(after.placement?.x) ?? 40, y: (num(after.placement?.y) ?? 0) + (num(after.placement?.h) ?? 0) + 24 };
-  const bottom = Math.max(0, ...siblings.filter((e) => !e.placement?.viewport).map((e) => (num(e.placement?.y) ?? 0) + (num(e.placement?.h) ?? 0)));
+  const bottom = Math.max(0, ...siblings.filter((e) => !e.placement?.viewport || e.placement.viewport.device === "phone").map((e) => (num(e.placement?.y) ?? 0) + (num(e.placement?.h) ?? 0)));
   return { x: 40, y: bottom > 0 ? bottom + 40 : 40 };
 }
 const addCommand = {

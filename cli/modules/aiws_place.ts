@@ -161,7 +161,7 @@ export const placeCommand: CommandDefinition = {
       description: 'Bindings you give: "name=id[,id];name=id"',
       type: 'string',
     },
-    { name: 'viewport', property: 'viewport', description: 'Pin to the canvas viewport with JSON {anchor, w, h, dx?, dy?, role?} (protocol 1.3)', type: 'string' },
+    { name: 'viewport', property: 'viewport', description: 'Pin to the canvas viewport with JSON {anchor, w, h, dx?, dy?, role?, device?, fill?, phone?} (protocol 1.3)', type: 'string' },
     { name: 'title', property: 'title', description: 'Title of the control', type: 'string' },
     {
       name: 'at',
@@ -224,8 +224,8 @@ export const placeCommand: CommandDefinition = {
     // by default right of what is already on the canvas, so the controls an Agent places do not cover each other
     const right = entities.filter((e) => e.parent_id === surfaceId && !e.deleted).reduce(
       (max, e) => {
-        const p = e.placement as { x?: unknown; w?: unknown; viewport?: unknown } | undefined
-        return !p?.viewport && typeof p?.x === 'number'
+        const p = e.placement as { x?: unknown; w?: unknown; viewport?: {device?: string;fill?: string} } | undefined
+        return (!p?.viewport || p.viewport.device === 'phone') && typeof p?.x === 'number'
           ? Math.max(max, p.x + (typeof p.w === 'number' ? p.w : 320))
           : max
       },

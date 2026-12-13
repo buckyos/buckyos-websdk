@@ -14,6 +14,7 @@ import { CALENDAR_SCHEMA_ID, PLACE_SCHEMA_ID, standardTableKind, standardTableOp
 export interface BindingDecl {
   accepts?: string[]
   required?: boolean
+  explicit?: boolean
   /** Takes several data: the instance binds a list. */
   many?: boolean
   /** Only tables of this business schema. */
@@ -198,6 +199,7 @@ export const defaultOnBind: OnBind = async (ctx) => {
   const known = new Map(ctx.find({}).map((d) => [d.entity_id, d]))
   for (const [name, decl] of Object.entries(ctx.decls)) {
     const failNamed = (message: string, code: BindFailure['code']) => new BindFailure(message, code, ctx.node, name)
+    if (decl.explicit && !decl.required && ctx.given[name] === undefined) continue
     if (ctx.reason === 'rebind') {
       if (ctx.given[name] !== undefined && ctx.no_ui) { bindings[name] = ctx.given[name]; continue }
       const current = asList(ctx.given[name])

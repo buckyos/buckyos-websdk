@@ -31,6 +31,15 @@ const calendarControl: BindNode = { id: 'cal', title: 'Calendar', children: [], 
 } }
 
 describe('the default rule', () => {
+  it('only binds declared explicit sources when provided', async () => {
+    const node = { ...calendarControl, decls: { ...calendarControl.decls, plans: { accepts: ['buckyos.table-source'], many: true, explicit: true } } }
+    const data = [table('events', CAL), table('plans'), table('unrelated')]
+    const bare = await resolveBindings(node, host(data))
+    expect(bare.ok && bare.results.get('cal')?.bindings).toEqual({ events: ['events'] })
+    const given = await resolveBindings({ ...node, given: { plans: ['plans'] } }, host(data))
+    expect(given.ok && given.results.get('cal')?.bindings).toEqual({ events: ['events'], plans: ['plans'] })
+  })
+
   it('a required table: none → created, one → bound, several → asked (a new one, a chosen one, cancelled)', async () => {
     const none = await resolveBindings(todoControl(), host([table('other')]))
     expect(none.ok && none.results.get('tl')).toMatchObject({ create: [{ kind: 'standard', schema_id: TODO }] })

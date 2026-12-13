@@ -365,6 +365,8 @@ test('pin, move, and unpin preserve the world geometry and use the read revision
   const entity = { entity_id: 'days', struct_rev: 17, placement: { ...world, viewport } }
   expect(placeViewport({ ...entity, placement: world }, viewport)).toMatchObject({ expect: { rev: 17 }, placement: entity.placement })
   expect(move(entity, 'elsewhere')).toMatchObject({ placement: entity.placement, expect: { rev: 17 } })
+  const phone = { ...viewport, role:'block' as const, device:'phone' as const, fill:'primary' as const, phone:{ w:280 } }
+  expect(placeViewport(entity, phone)).toMatchObject({ expect: { rev: 17 }, placement: { ...world, viewport: phone } })
   expect(placeViewport(entity, null).placement).toEqual(world)
   expect(placeViewport({ ...entity, placement: { viewport } }, null).placement).toBeNull()
 })

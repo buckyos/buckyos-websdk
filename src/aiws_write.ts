@@ -48,6 +48,9 @@ export type AiwsViewport = {
   dy?: number
   w: number
   h: number
+  device?: 'desktop' | 'phone'
+  fill?: 'primary' | 'alternate'
+  phone?: Partial<Pick<AiwsViewport, 'anchor' | 'dx' | 'dy' | 'w' | 'h'>>
   role?: 'toolbar' | 'block'
 }
 export type AiwsPlacement =

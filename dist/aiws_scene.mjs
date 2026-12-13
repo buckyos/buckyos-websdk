@@ -7947,8 +7947,20 @@ class SceneValidator {
   }
   /** The problems of `data` against `url` (empty: it fits). */
   problems(url, data) {
+    var _a;
     const v = this.validator(url);
-    return v(data) ? [] : normalizeAjvErrors(v.errors);
+    const problems = v(data) ? [] : normalizeAjvErrors(v.errors);
+    const fields = (_a = this.documents.get(url)) == null ? void 0 : _a.properties;
+    for (const [key, field] of Object.entries(fields ?? {})) {
+      if (field.$ref !== `${SCENE_SCHEMA_BASE}date-range/v0.json`)
+        continue;
+      const range = data == null ? void 0 : data[key];
+      const prefix = `/${escapeToken(key)}/`;
+      if (typeof (range == null ? void 0 : range.start_date) === "string" && typeof range.end_date === "string" && range.end_date < range.start_date && !problems.some((p) => p.pointer.startsWith(prefix))) {
+        problems.push({ pointer: `${prefix}end_date`, keyword: "dateOrder", message: "End date cannot precede start date" });
+      }
+    }
+    return problems.sort((a, b) => compareCodePoints(a.pointer, b.pointer) || compareCodePoints(a.keyword, b.keyword));
   }
   /** The problems of `data` within `pointers` (a wizard step's fields): those at or under one of them. */
   problemsAt(url, data, pointers) {

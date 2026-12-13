@@ -3,6 +3,7 @@ import { type Json, type Op, type ScheduleLocale } from './aiws_schedule';
 export interface BindingDecl {
     accepts?: string[];
     required?: boolean;
+    explicit?: boolean;
     /** Takes several data: the instance binds a list. */
     many?: boolean;
     /** Only tables of this business schema. */
