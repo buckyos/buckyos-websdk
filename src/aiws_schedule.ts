@@ -19,7 +19,7 @@ export const SCHEDULE_TODO_ID = 'todo'
 export const SCHEDULE_CALENDAR_ID = 'calendar'
 export const SCHEDULE_SURFACE_ID = 'schedule-board'
 export const TODO_DONE = 'done'
-export const AIWS_PROTOCOL_VERSION = '1.2'
+export const AIWS_PROTOCOL_VERSION = '1.3'
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 export type Op = Record<string, Json>

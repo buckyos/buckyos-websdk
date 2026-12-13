@@ -161,6 +161,7 @@ export const placeCommand: CommandDefinition = {
       description: 'Bindings you give: "name=id[,id];name=id"',
       type: 'string',
     },
+    { name: 'viewport', property: 'viewport', description: 'Pin to the canvas viewport with JSON {anchor, w, h, dx?, dy?, role?} (protocol 1.3)', type: 'string' },
     { name: 'title', property: 'title', description: 'Title of the control', type: 'string' },
     {
       name: 'at',
@@ -184,6 +185,7 @@ export const placeCommand: CommandDefinition = {
       bind: { type: 'string' },
       title: { type: 'string' },
       at: { type: 'string' },
+      viewport: { type: 'string' },
       config: { type: 'string' },
     },
     required: ['control', 'workspace_id', 'surface'],
@@ -205,6 +207,10 @@ export const placeCommand: CommandDefinition = {
     const surfaceId = requiredInputString(input, 'surface')
     const control = requiredInputString(input, 'control')
     const info = await call(ctx, 'ws.get_info', { workspace_id: ws })
+    const viewport = inputString(input, 'viewport')
+    if (viewport && info.protocol_version !== AIWS_PROTOCOL_VERSION) {
+      throw new UsageError('UNSUPPORTED_VERSION', '--viewport requires protocol 1.3')
+    }
     const entities = (await call(ctx, 'doc.outline', { workspace_id: ws })).entities as Envelope[]
     const byId = new Map(entities.map((e) => [e.entity_id, e]))
     const surface = byId.get(surfaceId)
@@ -218,8 +224,8 @@ export const placeCommand: CommandDefinition = {
     // by default right of what is already on the canvas, so the controls an Agent places do not cover each other
     const right = entities.filter((e) => e.parent_id === surfaceId && !e.deleted).reduce(
       (max, e) => {
-        const p = e.placement as { x?: unknown; w?: unknown } | undefined
-        return typeof p?.x === 'number'
+        const p = e.placement as { x?: unknown; w?: unknown; viewport?: unknown } | undefined
+        return !p?.viewport && typeof p?.x === 'number'
           ? Math.max(max, p.x + (typeof p.w === 'number' ? p.w : 320))
           : max
       },
@@ -357,6 +363,9 @@ export const placeCommand: CommandDefinition = {
     const lastOnCanvas =
       entities.filter((e) => e.parent_id === surfaceId && !e.deleted).map((e) => e.order_key ?? '')
         .filter(Boolean).sort().at(-1) ?? null
+    if (viewport) {
+      op.placement = { ...op.placement as object, viewport: expectObject(JSON.parse(viewport), 'viewport') }
+    }
     op.order_key = orderKeyBetween(lastOnCanvas, null)
     if (Object.keys(bindings).length > 0) {
       ;(op.payload as Record<string, unknown>).bindings = bindings

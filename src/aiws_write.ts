@@ -36,9 +36,22 @@ export interface AiwsTableRead {
  * itself, or the SQL `_record` column (JSON text). */
 export type AiwsRecordRead = RowLike | { content: RowLike } | string
 
+export type AiwsViewport = {
+  anchor: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+  dx?: number
+  dy?: number
+  w: number
+  h: number
+  role?: 'toolbar' | 'block'
+}
+export type AiwsPlacement =
+  | { x: number | 'auto'; y: number | 'auto'; w: number | 'auto'; h: number | 'auto'; rotation?: number; viewport?: AiwsViewport }
+  | { viewport: AiwsViewport }
+
 /** An entity as `doc.read` answers it (the envelope: `meta_rev`, `struct_rev`, `content.key_revs`), or as
  * `doc.read { as: "meta" }` does (`version`). */
 export interface AiwsEntityRead {
+  placement?: AiwsPlacement | null
   entity_id: string
   meta_rev?: number
   struct_rev?: number | null
@@ -338,7 +351,17 @@ export function rename(entity: AiwsEntityRead, name: string | null): Op {
  * child's key appends; neither: the parent has no children); expected at the `struct_rev` it was read with, if read. */
 export function move(entity: AiwsEntityRead | string, parentId: string, after?: string | null, before?: string | null): Op {
   const rev = typeof entity === 'string' ? undefined : entity.struct_rev ?? entity.version?.struct_rev
-  return { op: 'tree.move', entity_id: idOf(entity), new_parent_id: parentId, order_key: orderKeyBetween(after ?? null, before ?? null), ...(typeof rev === 'number' ? { expect: { rev } } : {}) }
+  const placement = typeof entity === 'string' ? undefined : entity.placement
+  return { op: 'tree.move', entity_id: idOf(entity), ...(placement?.viewport ? { placement } : {}), new_parent_id: parentId, order_key: orderKeyBetween(after ?? null, before ?? null), ...(typeof rev === 'number' ? { expect: { rev } } : {}) }
+}
+
+export function placeViewport(entity: AiwsEntityRead, viewport: AiwsViewport | null): Op {
+  const rev = entity.struct_rev ?? entity.version?.struct_rev
+  if (typeof rev !== 'number') throw failure('read the Block with its struct_rev and placement first', 'INVALID_OPERATION')
+  const placement: Record<string, Json> = { ...entity.placement }
+  if (viewport) placement.viewport = viewport
+  else delete placement.viewport
+  return { op: 'tree.place', entity_id: entity.entity_id, expect: { rev }, placement: Object.keys(placement).length ? placement : null }
 }
 
 /** `entity.set_props` of a Block or a container: properties of `config`, `bindings` or `on` (null removes one), each

@@ -1205,7 +1205,7 @@ const SCHEDULE_TODO_ID = "todo";
 const SCHEDULE_CALENDAR_ID = "calendar";
 const SCHEDULE_SURFACE_ID = "schedule-board";
 const TODO_DONE = "done";
-const AIWS_PROTOCOL_VERSION = "1.2";
+const AIWS_PROTOCOL_VERSION = "1.3";
 const LABELS = {
   zh: {
     title: "标题",
@@ -4418,4 +4418,4 @@ export {
   ymdOf as y,
   zonedToUtc as z
 };
-//# sourceMappingURL=aiws_ext-a35cf80c.mjs.map
+//# sourceMappingURL=aiws_ext-2f2cf0f6.mjs.map

@@ -1126,7 +1126,7 @@ const SCHEDULE_TODO_ID = "todo";
 const SCHEDULE_CALENDAR_ID = "calendar";
 const SCHEDULE_SURFACE_ID = "schedule-board";
 const TODO_DONE = "done";
-const AIWS_PROTOCOL_VERSION = "1.2";
+const AIWS_PROTOCOL_VERSION = "1.3";
 const LABELS = {
   zh: {
     title: "标题",

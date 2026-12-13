@@ -2,7 +2,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import * as nodePath from "node:path";
 import { resolve as resolve$5, dirname as dirname$3 } from "node:path";
-import { BuckyOSSDK, RuntimeType, buckyos, namelib, VerifyHubClient, createAppInstanceId, parseSessionTokenClaims, pikg, controlSkeleton, aiwsContentDigest, AIWS_MANIFEST_VERSION, AIWS_MANIFEST_FILE, taskMgrTaskEventPath, ndm_proxy, ndn, objectUrl as objectUrl$1, ExecutorCommandStream, resolveBindings, noUiDialogs, createOps, orderKeyBetween, bindingsPayload, AIWS_PROTOCOL_VERSION, BindFailure, aiwsTarget, watchControl, buildControl, pullControl, exportBundle, AiwsFailure, tableDelete, optionAdd, fieldAdd, tableSet, tableInsert, textAppend, textDeleteBlocks, textReplaceAll, textReplaceBlock, move, rename, setProps, folderCreate, canvasCreate, blockCreate, NfspClient, AiwsSourceError, packBuildFiles, commitOps, schemaMatches, SceneValidator, formatSceneProblems, aiwsPageUrl, templateDir, isSourcePath } from "buckyos/node";
+import { BuckyOSSDK, RuntimeType, buckyos, namelib, VerifyHubClient, createAppInstanceId, parseSessionTokenClaims, pikg, controlSkeleton, aiwsContentDigest, AIWS_MANIFEST_VERSION, AIWS_MANIFEST_FILE, taskMgrTaskEventPath, ndm_proxy, ndn, objectUrl as objectUrl$1, ExecutorCommandStream, AIWS_PROTOCOL_VERSION, resolveBindings, noUiDialogs, createOps, orderKeyBetween, bindingsPayload, BindFailure, aiwsTarget, watchControl, buildControl, pullControl, exportBundle, AiwsFailure, tableDelete, optionAdd, fieldAdd, tableSet, tableInsert, textAppend, textDeleteBlocks, textReplaceAll, textReplaceBlock, move, rename, setProps, folderCreate, canvasCreate, blockCreate, NfspClient, AiwsSourceError, packBuildFiles, commitOps, schemaMatches, SceneValidator, formatSceneProblems, aiwsPageUrl, templateDir, isSourcePath } from "buckyos/node";
 import * as provisionSdk from "buckyos/provision";
 import { providerErrorFromRpc, AiccLlmClient, LLMComputeException } from "buckyos/xllm";
 import { createHash } from "node:crypto";
@@ -14336,6 +14336,7 @@ const placeCommand = {
       description: 'Bindings you give: "name=id[,id];name=id"',
       type: "string"
     },
+    { name: "viewport", property: "viewport", description: "Pin to the canvas viewport with JSON {anchor, w, h, dx?, dy?, role?} (protocol 1.3)", type: "string" },
     { name: "title", property: "title", description: "Title of the control", type: "string" },
     {
       name: "at",
@@ -14359,6 +14360,7 @@ const placeCommand = {
       bind: { type: "string" },
       title: { type: "string" },
       at: { type: "string" },
+      viewport: { type: "string" },
       config: { type: "string" }
     },
     required: ["control", "workspace_id", "surface"],
@@ -14380,6 +14382,10 @@ const placeCommand = {
     const surfaceId = requiredInputString(input, "surface");
     const control = requiredInputString(input, "control");
     const info = await call(ctx, "ws.get_info", { workspace_id: ws });
+    const viewport = inputString(input, "viewport");
+    if (viewport && info.protocol_version !== AIWS_PROTOCOL_VERSION) {
+      throw new UsageError("UNSUPPORTED_VERSION", "--viewport requires protocol 1.3");
+    }
     const entities = (await call(ctx, "doc.outline", { workspace_id: ws })).entities;
     const byId = new Map(entities.map((e) => [e.entity_id, e]));
     const surface = byId.get(surfaceId);
@@ -14391,7 +14397,7 @@ const placeCommand = {
     const right = entities.filter((e) => e.parent_id === surfaceId && !e.deleted).reduce(
       (max, e) => {
         const p = e.placement;
-        return typeof p?.x === "number" ? Math.max(max, p.x + (typeof p.w === "number" ? p.w : 320)) : max;
+        return !p?.viewport && typeof p?.x === "number" ? Math.max(max, p.x + (typeof p.w === "number" ? p.w : 320)) : max;
       },
       0
     );
@@ -14504,6 +14510,9 @@ const placeCommand = {
     });
     const bindings = bindingsPayload(outcome.results.get(id).bindings, decls, made.ids);
     const lastOnCanvas = entities.filter((e) => e.parent_id === surfaceId && !e.deleted).map((e) => e.order_key ?? "").filter(Boolean).sort().at(-1) ?? null;
+    if (viewport) {
+      op.placement = { ...op.placement, viewport: expectObject$4(JSON.parse(viewport), "viewport") };
+    }
     op.order_key = orderKeyBetween(lastOnCanvas, null);
     if (Object.keys(bindings).length > 0) {
       op.payload.bindings = bindings;
@@ -15322,9 +15331,9 @@ function blockSize(picture, image) {
 function freeSpot(siblings, after, at) {
   if (at)
     return at;
-  if (after)
+  if (after && !after.placement?.viewport)
     return { x: num(after.placement?.x) ?? 40, y: (num(after.placement?.y) ?? 0) + (num(after.placement?.h) ?? 0) + 24 };
-  const bottom = Math.max(0, ...siblings.map((e) => (num(e.placement?.y) ?? 0) + (num(e.placement?.h) ?? 0)));
+  const bottom = Math.max(0, ...siblings.filter((e) => !e.placement?.viewport).map((e) => (num(e.placement?.y) ?? 0) + (num(e.placement?.h) ?? 0)));
   return { x: 40, y: bottom > 0 ? bottom + 40 : 40 };
 }
 const addCommand = {

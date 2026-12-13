@@ -25,9 +25,28 @@ export interface AiwsTableRead {
 export type AiwsRecordRead = RowLike | {
     content: RowLike;
 } | string;
+export type AiwsViewport = {
+    anchor: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+    dx?: number;
+    dy?: number;
+    w: number;
+    h: number;
+    role?: 'toolbar' | 'block';
+};
+export type AiwsPlacement = {
+    x: number | 'auto';
+    y: number | 'auto';
+    w: number | 'auto';
+    h: number | 'auto';
+    rotation?: number;
+    viewport?: AiwsViewport;
+} | {
+    viewport: AiwsViewport;
+};
 /** An entity as `doc.read` answers it (the envelope: `meta_rev`, `struct_rev`, `content.key_revs`), or as
  * `doc.read { as: "meta" }` does (`version`). */
 export interface AiwsEntityRead {
+    placement?: AiwsPlacement | null;
     entity_id: string;
     meta_rev?: number;
     struct_rev?: number | null;
@@ -139,6 +158,7 @@ export declare function rename(entity: AiwsEntityRead, name: string | null): Op;
 /** `tree.move` under `parentId`, between the order keys `after` and `before` of its new siblings (`after`: the last
  * child's key appends; neither: the parent has no children); expected at the `struct_rev` it was read with, if read. */
 export declare function move(entity: AiwsEntityRead | string, parentId: string, after?: string | null, before?: string | null): Op;
+export declare function placeViewport(entity: AiwsEntityRead, viewport: AiwsViewport | null): Op;
 /** `entity.set_props` of a Block or a container: properties of `config`, `bindings` or `on` (null removes one), each
  * expected at the rev of its cell in `read` (or in `entity`, when it is a read): `content.key_revs["p:<key>.<name>"]`.
  * Without a read the properties merge (no `expect`). */

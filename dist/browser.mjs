@@ -1,12 +1,12 @@
-import { c as createSDKModule } from "./aiws_write-ed674e48.mjs";
-import { ae, aL, aQ, ah, aR, am, al, an, ao, aT, aS, aV, aU, bZ, bO, bP, bK, bL, bM, bN, bQ, g, B, bS, bR, bW, bU, m, cb, ca, c9, c8, a6, a5, a4, a3, bh, ad, aB, E, cc, cf, cd, a2, aA, aM, bE, bD, v, M, F, G, C, z, y, J, I, N, H, A, D, aN, aO, az, q, R, aC, bl, S, b1, b0, a$, b4, b2, a_, aW, aX, b3, aY, b5, aZ, aw, ax, av, b6, ay, aP, bi, bf, bk, bm, ba, bj, bn, be, bb, bd, a9, a8, V, W, a7, aJ, aF, aK, aD, aH, aI, bo, aE, aG, bC, bv, bp, by, bt, bx, bs, bq, bu, bw, bB, bA, bz, br, Z, ag, b_, a0, bH, bF, bY, bg, cw, b, f, cv, ch, $, cx, au, aa, ab, bI, e, bT, c6, ce, cl, cg, cu, j, l, k, h, c5, c3, ak, aj, P, u, K, bc, ac, aq, ap, c4, at, w, x, cy, cs, Y, a, d, n, T, O, L, _, X, c7, cm, af, bG, bJ, ar, ai, o, t, c0, i, p, Q, as, bX, cr, r, c1, ct, s, b$, c2, ck, ci, cj, b9, b7, b8, cn, cq, cp, co, U, a1, bV } from "./aiws_write-ed674e48.mjs";
+import { c as createSDKModule } from "./aiws_write-2c319e38.mjs";
+import { ae, aL, aQ, ah, aR, am, al, an, ao, aT, aS, aV, aU, bZ, bO, bP, bK, bL, bM, bN, bQ, g, B, bS, bR, bW, bU, m, cb, ca, c9, c8, a6, a5, a4, a3, bh, ad, aB, E, cc, cf, cd, a2, aA, aM, bE, bD, v, M, F, G, C, z, y, J, I, N, H, A, D, aN, aO, az, q, R, aC, bl, S, b1, b0, a$, b4, b2, a_, aW, aX, b3, aY, b5, aZ, aw, ax, av, b6, ay, aP, bi, bf, bk, bm, ba, bj, bn, be, bb, bd, a9, a8, V, W, a7, aJ, aF, aK, aD, aH, aI, bo, aE, aG, bC, bv, bp, by, bt, bx, bs, bq, bu, bw, bB, bA, bz, br, Z, ag, b_, a0, bH, bF, bY, bg, cx, b, f, cw, ch, $, cy, au, aa, ab, bI, e, bT, c6, ce, cl, cg, cv, j, l, k, h, c5, c3, ak, aj, P, u, K, bc, ac, aq, ap, c4, at, w, x, cz, cs, Y, a, d, n, T, O, L, _, X, c7, cm, af, bG, bJ, ar, ai, o, t, c0, i, ct, p, Q, as, bX, cr, r, c1, cu, s, b$, c2, ck, ci, cj, b9, b7, b8, cn, cq, cp, co, U, a1, bV } from "./aiws_write-2c319e38.mjs";
 import { h as h2 } from "./account-83b7c4cf.mjs";
 import { a as a10, D as D2, N as N2, r as r2, q as q2, g as g2, j as j2, f as f2, c, e as e2, b as b10, d as d2, k as k2, h as h3, i as i2, n as n2, o as o2, m as m2, l as l2, p as p2 } from "./ndn_types-198c9793.mjs";
-import { e as e3 } from "./content_objid-0c331bb7.mjs";
+import { e as e3 } from "./content_objid-c7382be6.mjs";
 import { APP_OPEN_ACTION, appWindowId, formatAppOpenUrl, isAppPath, parseAppOpenUrl, parseAppWindowId, parseBuckyosUrl, parseSystemOpenApp, readAppOpenRequest, readAppWindowDeclaration, resolveOpenApp, systemAppUrl, systemOpenAppUrl } from "./open-app.mjs";
 import { g as g3, a as a11, r as r3 } from "./user_preferences-1d49850a.mjs";
 import { o as o3 } from "./object_url-4957612c.mjs";
-import { A as A2, h as h4, j as j3, g as g4, O as O2, m as m3, a as a12, ao as ao2, I as I2, J as J2, P as P2, R as R2, L as L2, M as M2, K as K2, S as S2, ap as ap2, al as al2, N as N3, T as T2, W as W2, e as e4, b as b11, f as f3, aq as aq2, ay as ay2, az as az2, V as V2, af as af2, a5 as a52, as as as2, aA as aA2, k as k3, l as l3, ax as ax2, u as u2, t as t2, d as d3, r as r4, at as at2, av as av2, a4 as a42, G as G2, ag as ag2, ai as ai2, ah as ah2, ak as ak2, aj as aj2, B as B2, am as am2, n as n3, a3 as a32, o as o4, q as q3, _ as _2, i as i3, ad as ad2, x as x2, a1 as a13, ar as ar2, E as E2, ac as ac2, $ as $2, a0 as a02, D as D3, c as c10, F as F2, p as p3, X as X2, H as H2, aw as aw2, an as an2, Q as Q2, C as C2, a2 as a22, a7 as a72, s as s2, Y as Y2, Z as Z2, au as au2, a8 as a82, a9 as a92, U as U2, a6 as a62, aa as aa2, ab as ab2, ae as ae2, w as w2, y as y2, v as v2, z as z2 } from "./aiws_ext-a35cf80c.mjs";
+import { A as A2, h as h4, j as j3, g as g4, O as O2, m as m3, a as a12, ao as ao2, I as I2, J as J2, P as P2, R as R2, L as L2, M as M2, K as K2, S as S2, ap as ap2, al as al2, N as N3, T as T2, W as W2, e as e4, b as b11, f as f3, aq as aq2, ay as ay2, az as az2, V as V2, af as af2, a5 as a52, as as as2, aA as aA2, k as k3, l as l3, ax as ax2, u as u2, t as t2, d as d3, r as r4, at as at2, av as av2, a4 as a42, G as G2, ag as ag2, ai as ai2, ah as ah2, ak as ak2, aj as aj2, B as B2, am as am2, n as n3, a3 as a32, o as o4, q as q3, _ as _2, i as i3, ad as ad2, x as x2, a1 as a13, ar as ar2, E as E2, ac as ac2, $ as $2, a0 as a02, D as D3, c as c10, F as F2, p as p3, X as X2, H as H2, aw as aw2, an as an2, Q as Q2, C as C2, a2 as a22, a7 as a72, s as s2, Y as Y2, Z as Z2, au as au2, a8 as a82, a9 as a92, U as U2, a6 as a62, aa as aa2, ab as ab2, ae as ae2, w as w2, y as y2, v as v2, z as z2 } from "./aiws_ext-2f2cf0f6.mjs";
 import { D as D4, a as a14 } from "./did_object_client-66525f71.mjs";
 import { c as c11, i as i4, r as r5, p as p4, q as q4, d as d4, l as l4, k as k4, e as e5, j as j4, f as f4, m as m4, g as g5, a as a15, b as b12, A as A3, h as h5, y as y3, P as P3, R as R3, n as n4, w as w3, v as v3, o as o5, u as u3, z as z3, t as t3, s as s3, D as D5, x as x3, C as C3, B as B3, G as G3, F as F3, E as E3, H as H3 } from "./aicc_client-c43e5f3e.mjs";
 import { DEFAULT_JUMP_BASE_URL, JUMP_ACTION_PATHS, buildJumpUrl, normalizeZoneHostname, zoneActionUrl } from "./invoke.mjs";
@@ -244,7 +244,7 @@ export {
   bg as baselineTaskControlProfile,
   aq2 as bindingAccepts,
   ay2 as bindingsPayload,
-  cw as blockCreate,
+  cx as blockCreate,
   b as bns,
   az2 as boundIds,
   f as bucket,
@@ -253,12 +253,12 @@ export {
   V2 as calendarFields,
   af2 as calendarOccurrences,
   a52 as canonicalOriginal,
-  cv as canvasCreate,
+  cw as canvasCreate,
   ch as cellValue,
   as2 as checkBindResult,
   aA2 as checkBindSteps,
   $ as commitNotifyAnswer,
-  cx as commitOps,
+  cy as commitOps,
   k3 as commitOverLimit,
   l3 as commitWithParts,
   au as completeAppAccessTokenLogin,
@@ -292,7 +292,7 @@ export {
   cl as fieldAdd,
   cg as fieldNamed,
   am2 as findOccurrence,
-  cu as folderCreate,
+  cv as folderCreate,
   formatAppOpenUrl,
   n3 as formatRRule,
   getAccountInfo,
@@ -364,7 +364,7 @@ export {
   logout,
   w as mailboxAddress,
   x as mailboxResource,
-  cy as markdownToBlocks,
+  cz as markdownToBlocks,
   cs as move,
   Y as msgMachineData,
   n2 as namelib,
@@ -411,6 +411,7 @@ export {
   c0 as pauseRecording,
   i as pikg,
   X2 as placeFields,
+  ct as placeViewport,
   p as portableName,
   Q as promptOptions,
   as as randomAppLoginNonce,
@@ -430,7 +431,7 @@ export {
   Q2 as scheduleLabel,
   C2 as seriesStartOf,
   setAppSetting,
-  ct as setProps,
+  cu as setProps,
   a22 as setValuesOps,
   s as sn,
   a72 as sortTodos,

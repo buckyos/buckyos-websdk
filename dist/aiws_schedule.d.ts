@@ -8,7 +8,7 @@ export declare const SCHEDULE_TODO_ID = "todo";
 export declare const SCHEDULE_CALENDAR_ID = "calendar";
 export declare const SCHEDULE_SURFACE_ID = "schedule-board";
 export declare const TODO_DONE = "done";
-export declare const AIWS_PROTOCOL_VERSION = "1.2";
+export declare const AIWS_PROTOCOL_VERSION = "1.3";
 export type Json = null | boolean | number | string | Json[] | {
     [key: string]: Json;
 };

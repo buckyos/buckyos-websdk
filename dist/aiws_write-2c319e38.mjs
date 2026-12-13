@@ -39,7 +39,7 @@ import { R as RPCError, I as kRPCClient, y as AiccClient } from "./aicc_client-c
 import { s as DID$1, N as NODE_IDENTITY_SCHEMA_V2, e as isBuckyOSLocalNodeIdentityConfig, l as parseBuckyOSOwnerDocument, t as canonicalize, u as signJwtEdDSA, F as FileObject, v as NdnError, w as buildNamedObjectByJson, O as ObjId, x as OBJ_TYPE_FILE, y as OBJ_TYPE_DIR, z as bytesToHex$3, A as sha256Utf8, B as ACTION_TYPE_DOWNLOAD, C as ACTION_TYPE_INSTALLED, E as ACTION_TYPE_LIKED, G as ACTION_TYPE_PURCHASED, H as ACTION_TYPE_SHARED, I as ACTION_TYPE_UNLIKED, J as ACTION_TYPE_VIEWED, K as BaseContentObject, L as CYFS_CONTENT_TYPE_NAMED_OBJECT_JSON, M as CYFS_CONTENT_TYPE_NAMED_OBJECT_JWT, P as ChunkId, Q as ChunkType, R as DEFAULT_HASH_METHOD, S as DirObject, T as HashMethod, U as InclusionProof, V as KnownStandardObject, W as MSG_OBJECT_RESERVED_KEYS, X as MSG_REACTION_KEY_MAX_BYTES, Y as MSG_SESSION_ID_MAX_CHARS, Z as NamedObjectBase, _ as OBJ_TYPE_ACTION, $ as OBJ_TYPE_CHUNK_LIST, a0 as OBJ_TYPE_INCLUSION_PROOF, a1 as OBJ_TYPE_LIST, a2 as OBJ_TYPE_MSG, a3 as OBJ_TYPE_OBJMAP, a4 as OBJ_TYPE_PACK, a5 as OBJ_TYPE_PATH, a6 as OBJ_TYPE_PKG, a7 as OBJ_TYPE_RECEIPT, a8 as OBJ_TYPE_RELATION, a9 as PathObject, aa as RELATION_TYPE_PART_OF, ab as RELATION_TYPE_SAME, ac as RelationObject, ad as SimpleChunkList, ae as SimpleMapItem, af as SimpleObjectMap, ag as actionObjectFromJson, ah as base32Decode, ai as base32Encode, aj as buildNamedObjectByJwt, ak as buildObjId, al as calcPkgMetaObjId, am as canonicalizeJson, an as decodeMsgObjectJwt, ao as extractObjIdByPath, ap as hexToBytes$1, aq as isCyfsNamedObjectContentType, ar as isValidMsgSessionId, as as loadNamedObj, at as loadNamedObjAndVerify, au as loadNamedObjectFromObjStr, av as msgJwtKidDid, aw as msgObjectFromJsonChecked, ax as namedObjectEncodingFromContentType, ay as normalizePackageMetaForObjId, az as randomMsgNonce, aA as receiptObjFromJson, aB as sha256Bytes, aC as toCanonicalJsonString, aD as validateMsgObject, aE as varintDecode, aF as varintEncode, aG as verifyMsgObjectJwt, aH as verifyNamedObject, aI as verifyNamedObjectFromJwt, aJ as verifyNamedObjectFromStr, aK as getPublicKeyXFromPrivatePem, aL as base64UrlDecodeToBytes, aM as verifyJwtEdDSA, aN as base64UrlDecodeToString } from "./ndn_types-198c9793.mjs";
 import { sniffMagic, mediaTypeFromExtension, extensionOf, stripMediaTypeParams, heifImageSize, isoBoxes, ContentRegistryClient } from "./content.mjs";
 import { c as createHasher, o as oidNist, S as SHA256_IV, H as HashMD, C as Chi$1, a as clean, r as rotr$1, M as Maj$1, b as bytesToHex$4 } from "./_md-9f003b9a.mjs";
-import { m as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, b1 as verifyBundle, a1 as newRecordId, a3 as insertRecordOp, a2 as setValuesOps, a4 as deleteRecordsOp, $ as orderKeyBetween, k as commitOverLimit, O as AIWS_PROTOCOL_VERSION, a as AiwsFailure, l as commitWithParts } from "./aiws_ext-a35cf80c.mjs";
+import { m as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, b1 as verifyBundle, a1 as newRecordId, a3 as insertRecordOp, a2 as setValuesOps, a4 as deleteRecordsOp, $ as orderKeyBetween, k as commitOverLimit, O as AIWS_PROTOCOL_VERSION, a as AiwsFailure, l as commitWithParts } from "./aiws_ext-2f2cf0f6.mjs";
 import "./invoke.mjs";
 import { g as getBrowserIdentityRaw, c as clearBrowserUserInfo, s as saveBrowserIdentity, a as saveBrowserUserInfo, b as getBrowserUserInfo, d as clearBrowserIdentity, h as hashPassword, e as saveLocalAccountInfo, f as cleanLocalAccountInfo } from "./account-83b7c4cf.mjs";
 import { U as UserPreferencesStore, r as readUserPreferences, a as getRuntimeEnvironment, g as getBuckyApi } from "./user_preferences-1d49850a.mjs";
@@ -36251,7 +36251,20 @@ function rename(entity, name) {
 function move(entity, parentId, after, before) {
   var _a2;
   const rev = typeof entity === "string" ? void 0 : entity.struct_rev ?? ((_a2 = entity.version) == null ? void 0 : _a2.struct_rev);
-  return { op: "tree.move", entity_id: idOf(entity), new_parent_id: parentId, order_key: orderKeyBetween(after ?? null, before ?? null), ...typeof rev === "number" ? { expect: { rev } } : {} };
+  const placement = typeof entity === "string" ? void 0 : entity.placement;
+  return { op: "tree.move", entity_id: idOf(entity), ...(placement == null ? void 0 : placement.viewport) ? { placement } : {}, new_parent_id: parentId, order_key: orderKeyBetween(after ?? null, before ?? null), ...typeof rev === "number" ? { expect: { rev } } : {} };
+}
+function placeViewport(entity, viewport) {
+  var _a2;
+  const rev = entity.struct_rev ?? ((_a2 = entity.version) == null ? void 0 : _a2.struct_rev);
+  if (typeof rev !== "number")
+    throw failure("read the Block with its struct_rev and placement first", "INVALID_OPERATION");
+  const placement = { ...entity.placement };
+  if (viewport)
+    placement.viewport = viewport;
+  else
+    delete placement.viewport;
+  return { op: "tree.place", entity_id: entity.entity_id, expect: { rev }, placement: Object.keys(placement).length ? placement : null };
 }
 function setProps(entity, key, props, read) {
   var _a2, _b2;
@@ -36923,8 +36936,9 @@ export {
   onRecordingState as c7,
   COMPUTER_SEMANTIC_FORMAT as c8,
   COMPUTER_ROLES as c9,
-  ensureUploaded as cA,
-  releaseImportSession as cB,
+  importFiles as cA,
+  ensureUploaded as cB,
+  releaseImportSession as cC,
   COMPUTER_ELEMENT_STATES as ca,
   COMPUTER_ELEMENT_ACTIONS as cb,
   ExecutorClient as cc,
@@ -36944,13 +36958,13 @@ export {
   textDeleteBlocks as cq,
   rename as cr,
   move as cs,
-  setProps as ct,
-  folderCreate as cu,
-  canvasCreate as cv,
-  blockCreate as cw,
-  commitOps as cx,
-  markdownToBlocks as cy,
-  importFiles as cz,
+  placeViewport as ct,
+  setProps as cu,
+  folderCreate as cv,
+  canvasCreate as cw,
+  blockCreate as cx,
+  commitOps as cy,
+  markdownToBlocks as cz,
   ndm_proxy as d,
   createZoneClients as e,
   bucket_client as f,
@@ -36975,4 +36989,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-ed674e48.mjs.map
+//# sourceMappingURL=aiws_write-2c319e38.mjs.map

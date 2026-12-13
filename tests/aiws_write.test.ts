@@ -1,6 +1,6 @@
 import { AiwsFailure, AiWorkspaceClient } from '../src/aiworkspace_client'
 import {
-  blockCreate, canvasCreate, cellValue, commitOps, fieldAdd, folderCreate, markdownToBlocks, move, optionAdd, rename, setProps, tableDelete, textReplaceAll,
+  blockCreate, canvasCreate, cellValue, commitOps, fieldAdd, folderCreate, markdownToBlocks, move, placeViewport, optionAdd, rename, setProps, tableDelete, textReplaceAll,
   tableInsert, tableSet, textAppend, textDeleteBlocks, textReplaceBlock, type AiwsTableRead,
 } from '../src/aiws_write'
 import { AIWS_PROTOCOL_VERSION } from '../src/aiws_schedule'
@@ -260,7 +260,7 @@ describe('commitOps', () => {
     expect(result).toEqual({ status: 'accepted', commit_id: 'cm1', seq: 7 })
     expect(calls.map((c) => c.method)).toEqual(['ws.get_info', 'doc.commit'])
     expect(calls[1].params).toMatchObject({ protocol_version: AIWS_PROTOCOL_VERSION, workspace_id: 'ws_1', epoch: 'ep_x', message: 'rename a', operations: ops })
-    expect(AIWS_PROTOCOL_VERSION).toBe('1.2')
+    expect(AIWS_PROTOCOL_VERSION).toBe('1.3')
     expect(calls[1].params.idempotency_key).toMatch(/^aiws-k/)
   })
 
@@ -330,4 +330,14 @@ test('readMeta exposes the builtin contacts provider, cadence and deployment bin
   const provider: 'contacts' = result.data.source.provider
   expect(provider).toBe('contacts')
   expect(result.data.source.refresh?.interval_s).toBe(900)
+})
+
+test('pin, move, and unpin preserve the world geometry and use the read revision', () => {
+  const viewport = { anchor: 'bottom-left' as const, w: 336, h: 56, role: 'toolbar' as const }
+  const world = { x: 8, y: 9, w: 40, h: 60, rotation: 12 }
+  const entity = { entity_id: 'days', struct_rev: 17, placement: { ...world, viewport } }
+  expect(placeViewport({ ...entity, placement: world }, viewport)).toMatchObject({ expect: { rev: 17 }, placement: entity.placement })
+  expect(move(entity, 'elsewhere')).toMatchObject({ placement: entity.placement, expect: { rev: 17 } })
+  expect(placeViewport(entity, null).placement).toEqual(world)
+  expect(placeViewport({ ...entity, placement: { viewport } }, null).placement).toBeNull()
 })

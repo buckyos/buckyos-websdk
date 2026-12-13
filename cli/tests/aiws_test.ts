@@ -213,7 +213,7 @@ Deno.test('table verbs read the table and the records, then commit by field id, 
   const added = await run('table', { workspace_id: 'ws_a', action: 'add', table: '/data/销售', values: '{"_id":"r9","客户":"ACME","状态":"已完成"}' }, clients)
   assertEquals([added.status, added.record_ids, calls[0].params], ['accepted', ['r9'], { workspace_id: 'ws_a', path: '/data/销售' }])
   const commit = calls.find((c) => c.method === 'doc.commit')!.params
-  assertEquals([commit.epoch, commit.protocol_version, commit.operations], ['ep_a', '1.2', [{ op: 'table.insert_records', source_id: 'sales', records: [{ record_id: 'r9', values: { f_c: 'ACME', f_s: 'won' } }] }]])
+  assertEquals([commit.epoch, commit.protocol_version, commit.operations], ['ep_a', '1.3', [{ op: 'table.insert_records', source_id: 'sales', records: [{ record_id: 'r9', values: { f_c: 'ACME', f_s: 'won' } }] }]])
   calls.length = 0
   await run('table', { workspace_id: 'ws_a', action: 'set', table: 'sales', target: 'r1', values: '{"客户":"Beta"}' }, clients)
   assertEquals(calls.at(-1)?.params.operations, [{ op: 'table.set_values', source_id: 'sales', values: [{ record_id: 'r1', field_id: 'f_c', expect: { rev: 0 }, value: 'Beta' }] }])
@@ -239,6 +239,31 @@ Deno.test('table verbs read the table and the records, then commit by field id, 
   let details: Record<string, unknown> | undefined
   await assertRejects(() => run('table', { workspace_id: 'ws_a', action: 'set', table: 'sales', target: 'r1', values: '{"状态":null}' }, conflicting).catch((error: unknown) => { details = (error as { details?: Record<string, unknown> }).details; throw error }), 'REVISION_CONFLICT')
   assertEquals((details?.data as { conflicts: unknown[] }).conflicts.length, 1)
+})
+
+Deno.test('place and mv keep the complete viewport placement and reject an older service', async () => {
+  const calls: RecordedCall[] = []
+  const viewport = { anchor: 'top-right', w: 320, h: 400 }
+  let protocol_version = '1.2'
+  let placement: Record<string, unknown> = {}
+  const clients = clientsFor(calls, (method, params) => {
+    if (method === 'ws.get_info') return { ok: true, epoch: 'ep_a', protocol_version }
+    if (method === 'doc.outline') return { entities: [{ entity_id: 'board', kind: 'surface', type_id: 'buckyos.container' }] }
+    if (method === 'control.describe') return { control: { contract: {} } }
+    if (method === 'doc.read') return { entity_id: params.as === 'meta' ? 'other' : 'bar', struct_rev: 7, placement }
+    if (method === 'doc.list') return { items: [] }
+    if (method === 'doc.commit') return { status: 'accepted', seq: 8 }
+    throw new Error(method)
+  })
+  const args = { workspace_id: 'ws_a', surface: 'board', control: 'todo', viewport: JSON.stringify(viewport) }
+  await assertRejects(() => run('place', args, clients), 'UNSUPPORTED_VERSION')
+  protocol_version = '1.3'
+  await run('place', args, clients)
+  const lastOp = () => (calls.at(-1)?.params.operations as Record<string, unknown>[])[0]
+  placement = lastOp().placement as Record<string, unknown>
+  assertEquals(placement.viewport, viewport)
+  await run('mv', { workspace_id: 'ws_a', path: '/bar', parent: '/other' }, clients)
+  assertEquals([lastOp().placement, lastOp().expect], [placement, { rev: 7 }])
 })
 
 Deno.test('text, mv, rename and set-prop build their operations from what they read', async () => {

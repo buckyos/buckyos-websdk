@@ -737,7 +737,7 @@ type Envelope = Record<string, unknown> & {
   layout?: { mode?: string } | null
   content_folder_id?: string | null
   source_id?: string | null
-  placement?: { x?: unknown; y?: unknown; w?: unknown; h?: unknown } | null
+  placement?: { x?: unknown; y?: unknown; w?: unknown; h?: unknown; viewport?: unknown } | null
 }
 
 /** The live entities the caller reads, by id, and each parent's children in tree order. */
@@ -854,8 +854,8 @@ function blockSize(picture: boolean, image?: { width: number; height: number }):
 /** Where a new Block goes on a free canvas: --at, below the Block it follows, or below everything there. */
 function freeSpot(siblings: Envelope[], after: Envelope | undefined, at: { x: number; y: number } | undefined): { x: number; y: number } {
   if (at) return at
-  if (after) return { x: num(after.placement?.x) ?? 40, y: (num(after.placement?.y) ?? 0) + (num(after.placement?.h) ?? 0) + 24 }
-  const bottom = Math.max(0, ...siblings.map((e) => (num(e.placement?.y) ?? 0) + (num(e.placement?.h) ?? 0)))
+  if (after && !after.placement?.viewport) return { x: num(after.placement?.x) ?? 40, y: (num(after.placement?.y) ?? 0) + (num(after.placement?.h) ?? 0) + 24 }
+  const bottom = Math.max(0, ...siblings.filter((e) => !e.placement?.viewport).map((e) => (num(e.placement?.y) ?? 0) + (num(e.placement?.h) ?? 0)))
   return { x: 40, y: bottom > 0 ? bottom + 40 : 40 }
 }
 
