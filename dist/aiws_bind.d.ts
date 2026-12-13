@@ -1,12 +1,3 @@
-/**
- * What a control binds when it is placed or re-bound (buckyos notepads/aiworkspace-control-on-bind-todo.md): every
- * control placed in one go — a composite and the first Blocks of its slots, say — runs `on_bind` from parent to child
- * (a child sees what its parent bound), then `on_init_control` from child to parent (a parent checks its children are
- * ready); a failure or a cancelled dialog places nothing. A control without its own `on_bind` follows the default rule
- * of its binding declarations (`required`, `many`, `schema_id`); a composite writes its steps in component.json. The
- * host (the Desktop, the CLI) answers the data queries, shows the dialogs — or, with `no_ui` (an Agent), fails where a
- * person would have to choose — and turns the result into one Commit (`bindOps`). Shared by the Desktop and the CLI.
- */
 import { type Json, type Op, type ScheduleLocale } from './aiws_schedule';
 /** One binding a control declares (component.json `bindings`, a built-in control's contract). */
 export interface BindingDecl {
@@ -174,7 +165,7 @@ export interface BindHost {
     reason: 'insert' | 'rebind';
     no_ui: boolean;
     find(q: DataQuery): DataInfo[];
-    /** Standard schemas the host creates a table of (default: the to-do, calendar and place tables). */
+    /** Standard schemas the host creates a table of (default: the to-do, calendar, place and footprint tables). */
     standardSchemas?: string[];
     dialogs: BindDialogs;
     /** The control the placed one goes into, when it is one already on the canvas (a Block put into a composite). */

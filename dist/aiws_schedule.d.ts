@@ -42,6 +42,8 @@ export interface FieldDef {
     ref_table?: string;
     /** `person` fields: several people. */
     multiple?: boolean;
+    submitter?: boolean;
+    once?: boolean;
 }
 export declare function scheduleLabel(locale: ScheduleLocale, key: string): string;
 /** The standard fields of a to-do table (`buckyos.todo@1`). */
@@ -69,7 +71,7 @@ export declare function calendarFields(locale?: ScheduleLocale): FieldDef[];
 /** The standard fields of a place table (`buckyos.place@1`): a place of a trip, a visit, a round — where it is (WGS 84
  * degrees), which day and in what order. */
 export declare function placeFields(locale?: ScheduleLocale): FieldDef[];
-export type StandardTableKind = 'todo' | 'calendar' | 'place';
+export type StandardTableKind = 'todo' | 'calendar' | 'place' | 'footprint';
 /** The standard table kind of a schema id, or null. */
 export declare function standardTableKind(schemaId: string | null | undefined): StandardTableKind | null;
 /** `entity.create` of a standard table. A new to-do table comes with subtasks (the `parent` field and the tree

@@ -6,6 +6,7 @@
  * and notification buttons all use these builders: one meaning per action (07). Pure functions build operations; the
  * `ScheduleClient` at the end commits them over an `AiWorkspaceClient`. */
 
+import { FOOTPRINT_SCHEMA_ID, footprintFields } from './aiws_footprint_record'
 import { AiwsFailure } from './aiworkspace_client'
 import { dayOf, dateOf, expandSeries, formatRRule, isDate, occurrenceId, parseRRule, seriesStartOf, type Occurrence, type RRule } from './aiws_rrule'
 import { isRelative, parseRelDate, parseRelTime, relBaseOf, relDayOf, resolveRelDate, resolveRelTimeMs, shiftRelative, type RelBase, type RelReader } from './aiws_reldate'
@@ -45,6 +46,8 @@ export interface FieldDef {
   ref_table?: string
   /** `person` fields: several people. */
   multiple?: boolean
+  submitter?: boolean
+  once?: boolean
 }
 
 const LABELS: Record<ScheduleLocale, Record<string, string>> = {
@@ -55,7 +58,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
     confirmed: '已确认', tentative: '暂定', cancelled: '已取消',
     todo_table: '待办', calendar_table: '日程', workspace: '我的日程', board: '日程',
     place_title: '名称', address: '地址', lat: '纬度', lon: '经度', category: '类别', day: '第几天', date: '日期', note: '备注', url: '链接',
-    sight: '景点', food: '餐饮', lodging: '住宿', transport: '交通', shop: '购物', other: '其他', place_table: '地点',
+    sight: '景点', food: '餐饮', lodging: '住宿', transport: '交通', shop: '购物', other: '其他', footprint_table: '足迹', place_table: '地点',
   },
   en: {
     title: 'Title', status: 'Status', due: 'Due', order: 'Order', done_at: 'Completed', ext: 'Extension',
@@ -64,7 +67,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
     confirmed: 'Confirmed', tentative: 'Tentative', cancelled: 'Cancelled',
     todo_table: 'To-do', calendar_table: 'Calendar', workspace: 'My schedule', board: 'Schedule',
     place_title: 'Name', address: 'Address', lat: 'Latitude', lon: 'Longitude', category: 'Category', day: 'Day', date: 'Date', note: 'Note', url: 'Link',
-    sight: 'Sight', food: 'Food', lodging: 'Lodging', transport: 'Transport', shop: 'Shopping', other: 'Other', place_table: 'Places',
+    sight: 'Sight', food: 'Food', lodging: 'Lodging', transport: 'Transport', shop: 'Shopping', other: 'Other', footprint_table: 'Footprints', place_table: 'Places',
   },
   'zh-TW': {
     title: '標題', status: '狀態', due: '截止', order: '順序', done_at: '完成時間', ext: '擴充',
@@ -73,7 +76,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
     confirmed: '已確認', tentative: '暫定', cancelled: '已取消',
     todo_table: '待辦事項', calendar_table: '行程', workspace: '我的行程', board: '行程',
     place_title: '名稱', address: '地址', lat: '緯度', lon: '經度', category: '類別', day: '第幾天', date: '日期', note: '備註', url: '連結',
-    sight: '景點', food: '餐飲', lodging: '住宿', transport: '交通', shop: '購物', other: '其他', place_table: '地點',
+    sight: '景點', food: '餐飲', lodging: '住宿', transport: '交通', shop: '購物', other: '其他', footprint_table: '足跡', place_table: '地點',
   },
   ja: {
     title: 'タイトル', status: 'ステータス', due: '期限', order: '順序', done_at: '完了日時', ext: '拡張',
@@ -82,7 +85,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
     confirmed: '確定', tentative: '仮', cancelled: 'キャンセル',
     todo_table: 'ToDo', calendar_table: '予定', workspace: 'マイスケジュール', board: 'スケジュール',
     place_title: '名前', address: '住所', lat: '緯度', lon: '経度', category: 'カテゴリ', day: '日目', date: '日付', note: 'メモ', url: 'リンク',
-    sight: '観光', food: '食事', lodging: '宿泊', transport: '交通', shop: '買い物', other: 'その他', place_table: '場所',
+    sight: '観光', food: '食事', lodging: '宿泊', transport: '交通', shop: '買い物', other: 'その他', footprint_table: '足跡', place_table: '場所',
   },
   ko: {
     title: '제목', status: '상태', due: '마감', order: '순서', done_at: '완료 시각', ext: '확장',
@@ -91,7 +94,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
     confirmed: '확정', tentative: '미정', cancelled: '취소됨',
     todo_table: '할 일', calendar_table: '일정', workspace: '내 일정', board: '일정',
     place_title: '이름', address: '주소', lat: '위도', lon: '경도', category: '분류', day: '일차', date: '날짜', note: '메모', url: '링크',
-    sight: '명소', food: '음식', lodging: '숙소', transport: '교통', shop: '쇼핑', other: '기타', place_table: '장소',
+    sight: '명소', food: '음식', lodging: '숙소', transport: '교통', shop: '쇼핑', other: '기타', footprint_table: '발자취', place_table: '장소',
   },
   fr: {
     title: 'Titre', status: 'Statut', due: 'Échéance', order: 'Ordre', done_at: 'Terminé le', ext: 'Extension',
@@ -100,7 +103,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
     confirmed: 'Confirmé', tentative: 'Provisoire', cancelled: 'Annulé',
     todo_table: 'Tâches', calendar_table: 'Calendrier', workspace: 'Mon agenda', board: 'Agenda',
     place_title: 'Nom', address: 'Adresse', lat: 'Latitude', lon: 'Longitude', category: 'Catégorie', day: 'Jour', date: 'Date', note: 'Note', url: 'Lien',
-    sight: 'Visite', food: 'Restauration', lodging: 'Hébergement', transport: 'Transport', shop: 'Shopping', other: 'Autre', place_table: 'Lieux',
+    sight: 'Visite', food: 'Restauration', lodging: 'Hébergement', transport: 'Transport', shop: 'Shopping', other: 'Autre', footprint_table: 'Visites', place_table: 'Lieux',
   },
   de: {
     title: 'Titel', status: 'Status', due: 'Fällig', order: 'Reihenfolge', done_at: 'Erledigt am', ext: 'Erweiterung',
@@ -109,7 +112,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
     confirmed: 'Bestätigt', tentative: 'Vorläufig', cancelled: 'Abgesagt',
     todo_table: 'Aufgaben', calendar_table: 'Kalender', workspace: 'Mein Terminplan', board: 'Terminplan',
     place_title: 'Name', address: 'Adresse', lat: 'Breitengrad', lon: 'Längengrad', category: 'Kategorie', day: 'Tag', date: 'Datum', note: 'Notiz', url: 'Link',
-    sight: 'Sehenswürdigkeit', food: 'Essen', lodging: 'Unterkunft', transport: 'Verkehr', shop: 'Einkaufen', other: 'Sonstiges', place_table: 'Orte',
+    sight: 'Sehenswürdigkeit', food: 'Essen', lodging: 'Unterkunft', transport: 'Verkehr', shop: 'Einkaufen', other: 'Sonstiges', footprint_table: 'Besuche', place_table: 'Orte',
   },
   es: {
     title: 'Título', status: 'Estado', due: 'Vencimiento', order: 'Orden', done_at: 'Completado el', ext: 'Extensión',
@@ -118,7 +121,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
     confirmed: 'Confirmado', tentative: 'Provisional', cancelled: 'Cancelado',
     todo_table: 'Tareas', calendar_table: 'Calendario', workspace: 'Mi agenda', board: 'Agenda',
     place_title: 'Nombre', address: 'Dirección', lat: 'Latitud', lon: 'Longitud', category: 'Categoría', day: 'Día', date: 'Fecha', note: 'Nota', url: 'Enlace',
-    sight: 'Lugar de interés', food: 'Comida', lodging: 'Alojamiento', transport: 'Transporte', shop: 'Compras', other: 'Otro', place_table: 'Lugares',
+    sight: 'Lugar de interés', food: 'Comida', lodging: 'Alojamiento', transport: 'Transporte', shop: 'Compras', other: 'Otro', footprint_table: 'Visitas', place_table: 'Lugares',
   },
   ar: {
     title: 'العنوان', status: 'الحالة', due: 'تاريخ الاستحقاق', order: 'الترتيب', done_at: 'وقت الإكمال', ext: 'بيانات إضافية',
@@ -127,7 +130,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
     confirmed: 'مؤكد', tentative: 'مبدئي', cancelled: 'ملغى',
     todo_table: 'المهام', calendar_table: 'التقويم', workspace: 'جدولي', board: 'الجدول',
     place_title: 'الاسم', address: 'العنوان', lat: 'خط العرض', lon: 'خط الطول', category: 'الفئة', day: 'اليوم', date: 'التاريخ', note: 'ملاحظة', url: 'الرابط',
-    sight: 'معلم سياحي', food: 'طعام', lodging: 'إقامة', transport: 'مواصلات', shop: 'تسوق', other: 'أخرى', place_table: 'الأماكن',
+    sight: 'معلم سياحي', food: 'طعام', lodging: 'إقامة', transport: 'مواصلات', shop: 'تسوق', other: 'أخرى', footprint_table: 'الزيارات', place_table: 'الأماكن',
   },
   ru: {
     title: 'Название', status: 'Статус', due: 'Срок', order: 'Порядок', done_at: 'Выполнено', ext: 'Расширение',
@@ -136,7 +139,7 @@ const LABELS: Record<ScheduleLocale, Record<string, string>> = {
     confirmed: 'Подтверждено', tentative: 'Предварительно', cancelled: 'Отменено',
     todo_table: 'Задачи', calendar_table: 'Календарь', workspace: 'Моё расписание', board: 'Расписание',
     place_title: 'Название', address: 'Адрес', lat: 'Широта', lon: 'Долгота', category: 'Категория', day: 'День', date: 'Дата', note: 'Заметка', url: 'Ссылка',
-    sight: 'Достопримечательность', food: 'Еда', lodging: 'Жильё', transport: 'Транспорт', shop: 'Покупки', other: 'Другое', place_table: 'Места',
+    sight: 'Достопримечательность', food: 'Еда', lodging: 'Жильё', transport: 'Транспорт', shop: 'Покупки', other: 'Другое', footprint_table: 'Посещения', place_table: 'Места',
   },
 }
 
@@ -218,12 +221,13 @@ export function placeFields(locale: ScheduleLocale = 'zh'): FieldDef[] {
   ]
 }
 
-export type StandardTableKind = 'todo' | 'calendar' | 'place'
+export type StandardTableKind = 'todo' | 'calendar' | 'place' | 'footprint'
 
 const STANDARD_TABLES: Record<StandardTableKind, { schema: string; name: string; fields: (locale: ScheduleLocale) => FieldDef[] }> = {
   todo: { schema: TODO_SCHEMA_ID, name: 'todo_table', fields: todoFields },
   calendar: { schema: CALENDAR_SCHEMA_ID, name: 'calendar_table', fields: calendarFields },
   place: { schema: PLACE_SCHEMA_ID, name: 'place_table', fields: placeFields },
+  footprint: { schema: FOOTPRINT_SCHEMA_ID, name: 'footprint_table', fields: footprintFields },
 }
 
 /** The standard table kind of a schema id, or null. */

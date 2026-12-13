@@ -1,6 +1,51 @@
 import type { kRPCClient } from './krpc_client';
 import type { SceneDataDeclaration } from './aiws_scene';
 export declare const AIWORKSPACE_SERVICE_NAME = "aiworkspace";
+export interface AiwsAnnotationTimes {
+    created_seq?: number;
+    created_at?: number | null;
+    resolution_by?: string;
+    resolution_at?: number;
+}
+export interface AiwsNoteRef {
+    entity_id: string;
+    selector: {
+        kind: 'table_record';
+        record_id: string;
+    };
+}
+export interface AiwsNoteOption {
+    id: string;
+    text: string;
+    ref?: AiwsNoteRef;
+}
+export interface AiwsAnnotationRead extends AiwsAnnotationTimes, Record<string, unknown> {
+    entity_id: string;
+    content: {
+        key_revs: Record<string, number>;
+        payload: {
+            kind: 'note' | 'highlight';
+            body?: string;
+            author: string;
+            author_name?: string;
+            target?: {
+                entity_id: string;
+                selector?: Record<string, unknown>;
+            };
+            style?: Record<string, unknown>;
+            resolution?: {
+                text?: string;
+                ref?: AiwsNoteRef;
+            };
+            poll?: {
+                options: AiwsNoteOption[];
+                multiple?: boolean;
+                closed?: boolean;
+            };
+            vote?: string[];
+        };
+    };
+}
 /** Business results of the AI Workspace service: `{ ok, ... }`, `{ ok: false, error }`, or a three-state commit result. */
 export interface AiwsError {
     code: string;
@@ -629,7 +674,7 @@ export declare class AiWorkspaceClient {
     resolve(workspace_id: string, reference: AiwsReference | Record<string, unknown>): Promise<Record<string, unknown>>;
     resolvePath(workspace_id: string, path: string): Promise<Record<string, unknown>>;
     /** The native content (`target`: a path or an entity id, see `aiwsTarget`). */
-    read(workspace_id: string, target: string, selector?: Record<string, unknown>): Promise<Record<string, unknown>>;
+    read(workspace_id: string, target: string, selector?: Record<string, unknown>): Promise<Record<string, unknown> & AiwsAnnotationTimes>;
     readMeta(workspace_id: string, target: string): Promise<AiwsMeta>;
     /** One page of the plain-text body; follow `next_cursor` (bound to `etag`) for the rest. */
     readBody(workspace_id: string, target: string, params?: AiwsBodyParams): Promise<AiwsBody>;
@@ -649,7 +694,7 @@ export declare class AiWorkspaceClient {
         target_ids?: string[];
         parent_id?: string;
     }): Promise<{
-        annotations: Record<string, unknown>[];
+        annotations: AiwsAnnotationRead[];
         head_seq: number;
     }>;
     outline(workspace_id: string): Promise<Record<string, unknown>>;

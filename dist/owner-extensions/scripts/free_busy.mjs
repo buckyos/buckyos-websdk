@@ -1,31 +1,3 @@
-const MSG_OBJECT_RESERVED_KEYS = [
-  "from",
-  "to",
-  "kind",
-  "to_session",
-  "thread",
-  "relates_to",
-  "mentions",
-  "workspace",
-  "created_at_ms",
-  "expires_at_ms",
-  "nonce",
-  "content",
-  "proof"
-];
-new Set(MSG_OBJECT_RESERVED_KEYS.filter((key) => key !== "proof"));
-typeof TextEncoder !== "undefined" ? new TextEncoder() : null;
-typeof TextDecoder !== "undefined" ? new TextDecoder("utf-8") : null;
-class AiwsFailure extends Error {
-  constructor(error) {
-    super(`${error.code}${error.sub_code ? `/${error.sub_code}` : ""}: ${error.detail}`);
-    this.name = "AiwsFailure";
-    this.code = error.code;
-    this.subCode = error.sub_code;
-    this.data = error.data;
-  }
-}
-new TextEncoder();
 const WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 class RRuleError extends Error {
   constructor(message) {
@@ -442,6 +414,234 @@ function seriesStartOf(values, tz, fallbackTz = "UTC") {
 function occurrenceId(recordId, original) {
   return `${recordId}@${original}`;
 }
+const MSG_OBJECT_RESERVED_KEYS = [
+  "from",
+  "to",
+  "kind",
+  "to_session",
+  "thread",
+  "relates_to",
+  "mentions",
+  "workspace",
+  "created_at_ms",
+  "expires_at_ms",
+  "nonce",
+  "content",
+  "proof"
+];
+new Set(MSG_OBJECT_RESERVED_KEYS.filter((key) => key !== "proof"));
+typeof TextEncoder !== "undefined" ? new TextEncoder() : null;
+typeof TextDecoder !== "undefined" ? new TextDecoder("utf-8") : null;
+const str = { t: "str" };
+const u64 = { t: "u64" };
+const f64 = { t: "f64" };
+const bool = { t: "bool" };
+const strmap = { t: "strmap" };
+const arr = (item) => ({ t: "arr", item });
+const obj = (fields, flatten = false) => ({ t: "obj", fields, flatten });
+const FIELD = (key, shape, extra = {}) => ({ key, shape, ...extra });
+obj([
+  FIELD("kind", str, { req: true }),
+  FIELD("comment_type", str),
+  FIELD("publisher", str, { req: true }),
+  FIELD("iat", u64, { req: true }),
+  FIELD("nonce", str),
+  FIELD("entry", str),
+  FIELD("content", obj([
+    FIELD("type", str, { req: true }),
+    FIELD("text", str),
+    FIELD("title", str),
+    FIELD("summary", str),
+    FIELD("cover", str),
+    FIELD("media", arr(obj([FIELD("object", str, { req: true }), FIELD("alt", str)])), { omit: "empty" }),
+    FIELD("user_status", obj([FIELD("preset", str), FIELD("text", str)]))
+  ])),
+  FIELD("wraps", str),
+  FIELD("references", arr(obj([FIELD("relation", str, { req: true }), FIELD("object_id", str, { req: true })])), { omit: "empty" }),
+  FIELD("tags", arr(str), { omit: "empty" }),
+  FIELD("source", obj([
+    FIELD("kind", str, { req: true }),
+    FIELD("original_url", str, { req: true }),
+    FIELD("original_author", str),
+    FIELD("name", str),
+    FIELD("captured_at_ms", u64, { req: true }),
+    FIELD("section", str)
+  ])),
+  FIELD("act", str),
+  FIELD("link", str),
+  FIELD("publication_category", str),
+  FIELD("base_on", str),
+  FIELD("mentions", obj([FIELD("dids", arr(str), { omit: "empty" })]), { omit: "empty", nullable: true })
+], true);
+const F = (key, shape, extra = {}) => ({ key, shape, ...extra });
+const OPT_LIST = { omit: "empty" };
+const MONEY = obj([F("amount", u64, { req: true }), F("currency", str, { req: true })]);
+const PARTY = obj([
+  F("name", str),
+  F("email", str),
+  F("url", str),
+  F("did", str),
+  F("role", str),
+  F("rsvp", str),
+  F("self", bool, { omit: "false" })
+]);
+const GEO = obj([F("lat", f64, { req: true }), F("lon", f64, { req: true }), F("alt", f64), F("heading", f64), F("accuracy_m", f64)]);
+const PLACE = obj([
+  F("name", str),
+  F("address", str),
+  F("locality", str),
+  F("region", str),
+  F("country", str),
+  F("postal_code", str),
+  F("geo", GEO)
+]);
+const RECIPIENT = obj([F("name", str), F("phone", str), F("place", PLACE, { req: true })]);
+obj([
+  F("site", str, { req: true }),
+  F("site_id", str),
+  F("url", str, { req: true }),
+  F("name", str, { req: true }),
+  F("brand", str),
+  F("mpn", str),
+  F("gtin", str),
+  F("variant", strmap, OPT_LIST),
+  F("category", str),
+  F("images", arr(str), OPT_LIST),
+  F("offer", obj([
+    F("price", MONEY),
+    F("low_price", MONEY),
+    F("high_price", MONEY),
+    F("list_price", MONEY),
+    F("availability", str),
+    F("condition", str),
+    F("seller", str),
+    F("shipping", MONEY)
+  ])),
+  F("rating_permille", u64),
+  F("lang", str)
+], true);
+const INDEXES = arr(u64);
+obj([
+  F("site", str, { req: true }),
+  F("order_id", str, { req: true }),
+  F("url", str),
+  F("placed_on", str, { req: true }),
+  F("status", str, { req: true }),
+  F("seller", PARTY),
+  F("buyer", PARTY),
+  F("items", arr(obj([
+    F("name", str, { req: true }),
+    F("site_id", str),
+    F("url", str),
+    F("variant", strmap, OPT_LIST),
+    F("image", str),
+    F("quantity", u64, { req: true }),
+    F("unit_price", MONEY),
+    F("total", MONEY),
+    F("seller", PARTY),
+    F("condition", str),
+    F("status", str),
+    F("return_by", str),
+    F("review_url", str)
+  ])), { req: true }),
+  F("total", MONEY),
+  F("charges", arr(obj([F("label", str, { req: true }), F("kind", str), F("amount", MONEY, { req: true })])), OPT_LIST),
+  F("payments", arr(obj([F("method", str, { req: true }), F("last4", str), F("amount", MONEY)])), OPT_LIST),
+  F("ship_to", RECIPIENT),
+  F("bill_to", RECIPIENT),
+  F("shipments", arr(obj([
+    F("carrier", str),
+    F("tracking", str),
+    F("tracking_url", str),
+    F("status", str),
+    F("shipped_on", str),
+    F("expected_on", str),
+    F("delivered_on", str),
+    F("items", INDEXES, OPT_LIST)
+  ])), OPT_LIST),
+  F("refunds", arr(obj([F("amount", MONEY, { req: true }), F("on", str), F("reason", str), F("items", INDEXES, OPT_LIST)])), OPT_LIST),
+  F("documents", arr(obj([
+    F("kind", str, { req: true }),
+    F("number", str),
+    F("issued_on", str),
+    F("name", str),
+    F("object", str, { req: true })
+  ])), OPT_LIST),
+  F("notes", str)
+], true);
+obj([
+  F("uid", str, { req: true }),
+  F("recurrence_id", str),
+  F("sequence", u64),
+  F("url", str),
+  F("title", str, { req: true }),
+  F("summary", str),
+  F("body", str),
+  F("all_day", bool, { omit: "false" }),
+  F("start", str),
+  F("end", str),
+  F("start_date", str),
+  F("end_date", str),
+  F("tz", str),
+  F("rrule", str),
+  F("exdate", arr(str), OPT_LIST),
+  F("status", str),
+  F("attendance", str),
+  F("place", PLACE),
+  F("online_url", str),
+  F("organizer", PARTY),
+  F("performers", arr(PARTY), OPT_LIST),
+  F("attendees", arr(PARTY), OPT_LIST),
+  F("tickets", arr(obj([F("name", str), F("price", MONEY), F("low_price", MONEY), F("high_price", MONEY), F("availability", str)])), OPT_LIST),
+  F("images", arr(str), OPT_LIST),
+  F("categories", arr(str), OPT_LIST),
+  F("lang", str)
+], true);
+obj([
+  F("message_id", str),
+  F("from", PARTY, { req: true }),
+  F("sender", PARTY),
+  F("reply_to", arr(PARTY), OPT_LIST),
+  F("to", arr(PARTY), OPT_LIST),
+  F("cc", arr(PARTY), OPT_LIST),
+  F("bcc", arr(PARTY), OPT_LIST),
+  F("subject", str),
+  F("date_ms", u64),
+  F("in_reply_to", str),
+  F("references", arr(str), OPT_LIST),
+  F("list_id", str),
+  F("text", str),
+  F("body", str),
+  F("html", str),
+  F("raw", str),
+  F("attachments", arr(obj([F("name", str), F("mime", str), F("size", u64), F("object", str), F("cid", str)])), OPT_LIST),
+  F("lang", str)
+], true);
+const FOOTPRINT_FIELDS = [
+  F("v", u64, { req: true }),
+  F("actor", str, { req: true }),
+  F("visit_id", str, { req: true }),
+  F("kind", str, { req: true }),
+  F("occurred_at_ms", u64, { req: true }),
+  F("place", PLACE, { req: true }),
+  F("tz", str),
+  F("companions", arr(obj([F("name", str, { req: true }), F("did", str)])), OPT_LIST),
+  F("stamp", str),
+  F("title", str),
+  F("note", str),
+  F("attachments", arr(str), OPT_LIST)
+];
+new Set(FOOTPRINT_FIELDS.map((f) => f.key));
+class AiwsFailure extends Error {
+  constructor(error) {
+    super(`${error.code}${error.sub_code ? `/${error.sub_code}` : ""}: ${error.detail}`);
+    this.name = "AiwsFailure";
+    this.code = error.code;
+    this.subCode = error.sub_code;
+    this.data = error.data;
+  }
+}
+new TextEncoder();
 const DAY_MS = 864e5;
 const DAY_MIN = -719162;
 const DAY_MAX = 2932896;

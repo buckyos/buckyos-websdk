@@ -1,4 +1,4 @@
-import { aO as getDefaultExportFromCjs, w as buildNamedObjectByJson } from "./ndn_types-198c9793.mjs";
+import { aP as getDefaultExportFromCjs, ag as buildNamedObjectByJson } from "./ndn_types-7befa10c.mjs";
 var _2020 = { exports: {} };
 var core$3 = {};
 var validate = {};

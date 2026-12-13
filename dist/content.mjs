@@ -1,5 +1,5 @@
-import { f as encodeObjSegment } from "./object_url-4957612c.mjs";
-import "./ndn_types-198c9793.mjs";
+import { f as encodeObjSegment } from "./object_url-5725e5fc.mjs";
+import "./ndn_types-7befa10c.mjs";
 const TEXT_CODE_EXTENSIONS = [
   "txt",
   "text",

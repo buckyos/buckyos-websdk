@@ -1,3 +1,4 @@
+import type { Ed25519Jwk } from './types';
 import { ObjId } from './ndn_types';
 import { OBJ_TYPE_EVENT, OBJ_TYPE_MAIL, OBJ_TYPE_ORDER, OBJ_TYPE_PRODUCT } from './feed_object';
 export declare const RECORD_MAX_OBJECT_BYTES = 65536;
@@ -296,5 +297,33 @@ export declare function recordObjectId(objType: RecordObjType, record: RecordObj
 export declare function recordKey(objType: RecordObjType, record: RecordObject): string;
 /** The files a noun object holds (its children in the named store). */
 export declare function recordChildObjs(objType: RecordObjType, record: RecordObject): string[];
+export declare const OBJ_TYPE_FOOTPRINT = "cyfoot";
+export type FootprintKind = 'arrive' | 'leave' | 'checkin';
+export interface FootprintObject {
+    v: 1;
+    actor: string;
+    visit_id: string;
+    kind: FootprintKind;
+    occurred_at_ms: number;
+    tz?: string;
+    place: Place;
+    companions?: {
+        name: string;
+        did?: string;
+    }[];
+    stamp?: string;
+    title?: string;
+    note?: string;
+    attachments?: string[];
+}
+export declare function footprintObjectFromJsonChecked(value: unknown): [FootprintObject, ObjId];
+export declare function validateFootprintObject(f: FootprintObject): void;
+export declare function footprintFromObjDataChecked(expected: string, data: string): FootprintObject;
+export declare function verifyFootprintJwt(expected: string, jwt: string, signer: string, key: Ed25519Jwk): Promise<FootprintObject>;
+export declare function footprintIdentityKey(f: Pick<FootprintObject, 'actor' | 'visit_id' | 'kind'>): string;
+export declare function footprintChildObjs(f: FootprintObject): string[];
+export declare function newFootprintVisitId(): string;
+export type FootprintInput = Omit<FootprintObject, 'v' | 'visit_id' | 'occurred_at_ms'> & Partial<Pick<FootprintObject, 'visit_id' | 'occurred_at_ms'>>;
+export declare function buildFootprint(input: FootprintInput, original?: FootprintObject): FootprintObject;
 export {};
 //# sourceMappingURL=record_objects.d.ts.map

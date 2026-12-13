@@ -7,6 +7,7 @@
  * host (the Desktop, the CLI) answers the data queries, shows the dialogs — or, with `no_ui` (an Agent), fails where a
  * person would have to choose — and turns the result into one Commit (`bindOps`). Shared by the Desktop and the CLI.
  */
+import { FOOTPRINT_SCHEMA_ID } from './aiws_footprint_record'
 import { CALENDAR_SCHEMA_ID, PLACE_SCHEMA_ID, standardTableKind, standardTableOp, TODO_SCHEMA_ID, type Json, type Op, type ScheduleLocale } from './aiws_schedule'
 
 /** One binding a control declares (component.json `bindings`, a built-in control's contract). */
@@ -105,7 +106,7 @@ export interface BindHost {
   reason: 'insert' | 'rebind'
   no_ui: boolean
   find(q: DataQuery): DataInfo[]
-  /** Standard schemas the host creates a table of (default: the to-do, calendar and place tables). */
+  /** Standard schemas the host creates a table of (default: the to-do, calendar, place and footprint tables). */
   standardSchemas?: string[]
   dialogs: BindDialogs
   /** The control the placed one goes into, when it is one already on the canvas (a Block put into a composite). */
@@ -116,7 +117,7 @@ export type BindOutcome =
   | { ok: true; results: Map<string, BindResult>; then: { node: string; action: string }[] }
   | { ok: false; error: BindFailure }
 
-export const STANDARD_SCHEMAS = [TODO_SCHEMA_ID, CALENDAR_SCHEMA_ID, PLACE_SCHEMA_ID]
+export const STANDARD_SCHEMAS = [TODO_SCHEMA_ID, CALENDAR_SCHEMA_ID, PLACE_SCHEMA_ID, FOOTPRINT_SCHEMA_ID]
 
 const asList = (v: string | string[] | undefined): string[] => (v === undefined ? [] : Array.isArray(v) ? v : [v])
 const label = (name: string, decl: BindingDecl) => decl.title ?? name

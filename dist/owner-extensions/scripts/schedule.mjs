@@ -54,8 +54,8 @@ function base32Encode(bytes) {
   }
   return out;
 }
-function base32Decode(str) {
-  const lower = str.toLowerCase();
+function base32Decode(str2) {
+  const lower = str2.toLowerCase();
   let bits = 0;
   let value = 0;
   const out = [];
@@ -1122,6 +1122,257 @@ function seriesStartOf(values, tz, fallbackTz = "UTC") {
 function occurrenceId(recordId, original) {
   return `${recordId}@${original}`;
 }
+const str = { t: "str" };
+const u64 = { t: "u64" };
+const f64 = { t: "f64" };
+const bool = { t: "bool" };
+const strmap = { t: "strmap" };
+const arr = (item) => ({ t: "arr", item });
+const obj = (fields, flatten = false) => ({ t: "obj", fields, flatten });
+const FIELD = (key, shape, extra = {}) => ({ key, shape, ...extra });
+obj([
+  FIELD("kind", str, { req: true }),
+  FIELD("comment_type", str),
+  FIELD("publisher", str, { req: true }),
+  FIELD("iat", u64, { req: true }),
+  FIELD("nonce", str),
+  FIELD("entry", str),
+  FIELD("content", obj([
+    FIELD("type", str, { req: true }),
+    FIELD("text", str),
+    FIELD("title", str),
+    FIELD("summary", str),
+    FIELD("cover", str),
+    FIELD("media", arr(obj([FIELD("object", str, { req: true }), FIELD("alt", str)])), { omit: "empty" }),
+    FIELD("user_status", obj([FIELD("preset", str), FIELD("text", str)]))
+  ])),
+  FIELD("wraps", str),
+  FIELD("references", arr(obj([FIELD("relation", str, { req: true }), FIELD("object_id", str, { req: true })])), { omit: "empty" }),
+  FIELD("tags", arr(str), { omit: "empty" }),
+  FIELD("source", obj([
+    FIELD("kind", str, { req: true }),
+    FIELD("original_url", str, { req: true }),
+    FIELD("original_author", str),
+    FIELD("name", str),
+    FIELD("captured_at_ms", u64, { req: true }),
+    FIELD("section", str)
+  ])),
+  FIELD("act", str),
+  FIELD("link", str),
+  FIELD("publication_category", str),
+  FIELD("base_on", str),
+  FIELD("mentions", obj([FIELD("dids", arr(str), { omit: "empty" })]), { omit: "empty", nullable: true })
+], true);
+const F = (key, shape, extra = {}) => ({ key, shape, ...extra });
+const OPT_LIST = { omit: "empty" };
+const MONEY = obj([F("amount", u64, { req: true }), F("currency", str, { req: true })]);
+const PARTY = obj([
+  F("name", str),
+  F("email", str),
+  F("url", str),
+  F("did", str),
+  F("role", str),
+  F("rsvp", str),
+  F("self", bool, { omit: "false" })
+]);
+const GEO = obj([F("lat", f64, { req: true }), F("lon", f64, { req: true }), F("alt", f64), F("heading", f64), F("accuracy_m", f64)]);
+const PLACE = obj([
+  F("name", str),
+  F("address", str),
+  F("locality", str),
+  F("region", str),
+  F("country", str),
+  F("postal_code", str),
+  F("geo", GEO)
+]);
+const RECIPIENT = obj([F("name", str), F("phone", str), F("place", PLACE, { req: true })]);
+obj([
+  F("site", str, { req: true }),
+  F("site_id", str),
+  F("url", str, { req: true }),
+  F("name", str, { req: true }),
+  F("brand", str),
+  F("mpn", str),
+  F("gtin", str),
+  F("variant", strmap, OPT_LIST),
+  F("category", str),
+  F("images", arr(str), OPT_LIST),
+  F("offer", obj([
+    F("price", MONEY),
+    F("low_price", MONEY),
+    F("high_price", MONEY),
+    F("list_price", MONEY),
+    F("availability", str),
+    F("condition", str),
+    F("seller", str),
+    F("shipping", MONEY)
+  ])),
+  F("rating_permille", u64),
+  F("lang", str)
+], true);
+const INDEXES = arr(u64);
+obj([
+  F("site", str, { req: true }),
+  F("order_id", str, { req: true }),
+  F("url", str),
+  F("placed_on", str, { req: true }),
+  F("status", str, { req: true }),
+  F("seller", PARTY),
+  F("buyer", PARTY),
+  F("items", arr(obj([
+    F("name", str, { req: true }),
+    F("site_id", str),
+    F("url", str),
+    F("variant", strmap, OPT_LIST),
+    F("image", str),
+    F("quantity", u64, { req: true }),
+    F("unit_price", MONEY),
+    F("total", MONEY),
+    F("seller", PARTY),
+    F("condition", str),
+    F("status", str),
+    F("return_by", str),
+    F("review_url", str)
+  ])), { req: true }),
+  F("total", MONEY),
+  F("charges", arr(obj([F("label", str, { req: true }), F("kind", str), F("amount", MONEY, { req: true })])), OPT_LIST),
+  F("payments", arr(obj([F("method", str, { req: true }), F("last4", str), F("amount", MONEY)])), OPT_LIST),
+  F("ship_to", RECIPIENT),
+  F("bill_to", RECIPIENT),
+  F("shipments", arr(obj([
+    F("carrier", str),
+    F("tracking", str),
+    F("tracking_url", str),
+    F("status", str),
+    F("shipped_on", str),
+    F("expected_on", str),
+    F("delivered_on", str),
+    F("items", INDEXES, OPT_LIST)
+  ])), OPT_LIST),
+  F("refunds", arr(obj([F("amount", MONEY, { req: true }), F("on", str), F("reason", str), F("items", INDEXES, OPT_LIST)])), OPT_LIST),
+  F("documents", arr(obj([
+    F("kind", str, { req: true }),
+    F("number", str),
+    F("issued_on", str),
+    F("name", str),
+    F("object", str, { req: true })
+  ])), OPT_LIST),
+  F("notes", str)
+], true);
+obj([
+  F("uid", str, { req: true }),
+  F("recurrence_id", str),
+  F("sequence", u64),
+  F("url", str),
+  F("title", str, { req: true }),
+  F("summary", str),
+  F("body", str),
+  F("all_day", bool, { omit: "false" }),
+  F("start", str),
+  F("end", str),
+  F("start_date", str),
+  F("end_date", str),
+  F("tz", str),
+  F("rrule", str),
+  F("exdate", arr(str), OPT_LIST),
+  F("status", str),
+  F("attendance", str),
+  F("place", PLACE),
+  F("online_url", str),
+  F("organizer", PARTY),
+  F("performers", arr(PARTY), OPT_LIST),
+  F("attendees", arr(PARTY), OPT_LIST),
+  F("tickets", arr(obj([F("name", str), F("price", MONEY), F("low_price", MONEY), F("high_price", MONEY), F("availability", str)])), OPT_LIST),
+  F("images", arr(str), OPT_LIST),
+  F("categories", arr(str), OPT_LIST),
+  F("lang", str)
+], true);
+obj([
+  F("message_id", str),
+  F("from", PARTY, { req: true }),
+  F("sender", PARTY),
+  F("reply_to", arr(PARTY), OPT_LIST),
+  F("to", arr(PARTY), OPT_LIST),
+  F("cc", arr(PARTY), OPT_LIST),
+  F("bcc", arr(PARTY), OPT_LIST),
+  F("subject", str),
+  F("date_ms", u64),
+  F("in_reply_to", str),
+  F("references", arr(str), OPT_LIST),
+  F("list_id", str),
+  F("text", str),
+  F("body", str),
+  F("html", str),
+  F("raw", str),
+  F("attachments", arr(obj([F("name", str), F("mime", str), F("size", u64), F("object", str), F("cid", str)])), OPT_LIST),
+  F("lang", str)
+], true);
+const FOOTPRINT_FIELDS = [
+  F("v", u64, { req: true }),
+  F("actor", str, { req: true }),
+  F("visit_id", str, { req: true }),
+  F("kind", str, { req: true }),
+  F("occurred_at_ms", u64, { req: true }),
+  F("place", PLACE, { req: true }),
+  F("tz", str),
+  F("companions", arr(obj([F("name", str, { req: true }), F("did", str)])), OPT_LIST),
+  F("stamp", str),
+  F("title", str),
+  F("note", str),
+  F("attachments", arr(str), OPT_LIST)
+];
+new Set(FOOTPRINT_FIELDS.map((f) => f.key));
+const FOOTPRINT_SCHEMA_ID = "buckyos.footprint@1";
+function footprintFields(locale = "zh", links2 = {}) {
+  const names = {
+    title: "标题",
+    place_name: "地点",
+    occurred_at: "发生时间",
+    tz: "时区",
+    actor: "本人",
+    added_by: "提交人",
+    kind: "动作",
+    attribution: "来源",
+    with_names: "同行人",
+    stamp: "纪念章",
+    note: "感受",
+    attachments: "附件",
+    footprint_id: "足迹版本",
+    visit_id: "访问标识",
+    place: "地点卡",
+    item: "行程",
+    arrive: "到达",
+    leave: "离开",
+    checkin: "来过",
+    self: "本人",
+    signed: "签名已核验",
+    unverified: "来源未核验"
+  };
+  const label = (id) => locale === "zh" ? names[id] : id.charAt(0).toUpperCase() + id.slice(1).replace(/_/g, " ");
+  const options = (ids) => ids.map((option_id) => ({ option_id, label: label(option_id) }));
+  const fields = ["title", "place_name", "occurred_at", "kind", "added_by", "actor", "attribution", "tz", "with_names", "note", "stamp", "attachments", "visit_id", "footprint_id"].map((field_id) => {
+    const f = { field_id, name: label(field_id), type: "text" };
+    if (field_id === "added_by")
+      Object.assign(f, { submitter: true, once: false });
+    if (field_id === "occurred_at")
+      f.type = "datetime";
+    if (field_id === "attachments")
+      f.type = "json";
+    if (field_id === "kind" || field_id === "attribution") {
+      f.type = "select";
+      f.options = options(field_id === "kind" ? ["arrive", "leave", "checkin"] : ["self", "signed", "unverified"]);
+    }
+    if (!["tz", "with_names", "note", "stamp", "attachments"].includes(field_id))
+      f.required = true;
+    return f;
+  });
+  for (const field_id of ["place", "item"]) {
+    const ref_table = links2[field_id];
+    if (ref_table)
+      fields.push({ field_id, name: label(field_id), type: "object_ref", ref_purpose: "record", ref_table });
+  }
+  return fields;
+}
 const REL_MAX = 999;
 const DAY_MS = 864e5;
 const DAY_MIN = -719162;
@@ -1337,6 +1588,7 @@ const LABELS = {
     transport: "交通",
     shop: "购物",
     other: "其他",
+    footprint_table: "足迹",
     place_table: "地点"
   },
   en: {
@@ -1379,6 +1631,7 @@ const LABELS = {
     transport: "Transport",
     shop: "Shopping",
     other: "Other",
+    footprint_table: "Footprints",
     place_table: "Places"
   },
   "zh-TW": {
@@ -1421,6 +1674,7 @@ const LABELS = {
     transport: "交通",
     shop: "購物",
     other: "其他",
+    footprint_table: "足跡",
     place_table: "地點"
   },
   ja: {
@@ -1463,6 +1717,7 @@ const LABELS = {
     transport: "交通",
     shop: "買い物",
     other: "その他",
+    footprint_table: "足跡",
     place_table: "場所"
   },
   ko: {
@@ -1505,6 +1760,7 @@ const LABELS = {
     transport: "교통",
     shop: "쇼핑",
     other: "기타",
+    footprint_table: "발자취",
     place_table: "장소"
   },
   fr: {
@@ -1547,6 +1803,7 @@ const LABELS = {
     transport: "Transport",
     shop: "Shopping",
     other: "Autre",
+    footprint_table: "Visites",
     place_table: "Lieux"
   },
   de: {
@@ -1589,6 +1846,7 @@ const LABELS = {
     transport: "Verkehr",
     shop: "Einkaufen",
     other: "Sonstiges",
+    footprint_table: "Besuche",
     place_table: "Orte"
   },
   es: {
@@ -1631,6 +1889,7 @@ const LABELS = {
     transport: "Transporte",
     shop: "Compras",
     other: "Otro",
+    footprint_table: "Visitas",
     place_table: "Lugares"
   },
   ar: {
@@ -1673,6 +1932,7 @@ const LABELS = {
     transport: "مواصلات",
     shop: "تسوق",
     other: "أخرى",
+    footprint_table: "الزيارات",
     place_table: "الأماكن"
   },
   ru: {
@@ -1715,6 +1975,7 @@ const LABELS = {
     transport: "Транспорт",
     shop: "Покупки",
     other: "Другое",
+    footprint_table: "Посещения",
     place_table: "Места"
   }
 };
@@ -1770,7 +2031,8 @@ function placeFields(locale = "zh") {
 const STANDARD_TABLES = {
   todo: { schema: TODO_SCHEMA_ID, name: "todo_table", fields: todoFields },
   calendar: { schema: CALENDAR_SCHEMA_ID, name: "calendar_table", fields: calendarFields },
-  place: { schema: PLACE_SCHEMA_ID, name: "place_table", fields: placeFields }
+  place: { schema: PLACE_SCHEMA_ID, name: "place_table", fields: placeFields },
+  footprint: { schema: FOOTPRINT_SCHEMA_ID, name: "footprint_table", fields: footprintFields }
 };
 function standardTableOp(kind, args) {
   const locale = args.locale ?? "zh";

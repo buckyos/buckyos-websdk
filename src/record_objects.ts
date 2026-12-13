@@ -10,6 +10,8 @@
 // meaning has one spelling. Checked against `tests/record_object_vectors.json`,
 // written by ndn-lib.
 
+import { base64UrlDecodeToBytes, decodeJwtHeaderWithoutVerify, verifyJwtEdDSA } from './namelib'
+import type { Ed25519Jwk } from './types'
 import { ObjId, OBJ_TYPE_FILE, buildNamedObjectByJson, sha256Utf8, bytesToHex } from './ndn_types'
 import { OBJ_TYPE_EVENT, OBJ_TYPE_MAIL, OBJ_TYPE_ORDER, OBJ_TYPE_PRODUCT } from './feed_object'
 import {
@@ -1026,4 +1028,150 @@ export function recordChildObjs(objType: RecordObjType, record: RecordObject): s
         default:
             return []
     }
+}
+
+export const OBJ_TYPE_FOOTPRINT = 'cyfoot'
+export type FootprintKind = 'arrive' | 'leave' | 'checkin'
+export interface FootprintObject {
+    v: 1
+    actor: string
+    visit_id: string
+    kind: FootprintKind
+    occurred_at_ms: number
+    tz?: string
+    place: Place
+    companions?: { name: string; did?: string }[]
+    stamp?: string
+    title?: string
+    note?: string
+    attachments?: string[]
+}
+const FOOTPRINT_FIELDS = [
+    F('v', u64, { req: true }), F('actor', str, { req: true }), F('visit_id', str, { req: true }),
+    F('kind', str, { req: true }), F('occurred_at_ms', u64, { req: true }), F('place', PLACE, { req: true }),
+    F('tz', str), F('companions', arr(obj([F('name', str, { req: true }), F('did', str)])), OPT_LIST),
+    F('stamp', str), F('title', str), F('note', str), F('attachments', arr(str), OPT_LIST),
+]
+const FOOTPRINT_SHAPE = obj(FOOTPRINT_FIELDS, true)
+const FOOTPRINT_KEYS = new Set(FOOTPRINT_FIELDS.map(f => f.key))
+
+function checkDid(did: string): void {
+    checkLine('did', did, 256)
+    if (!/^did:[a-z0-9]+:(?:[a-zA-Z0-9._:-]|%[a-fA-F0-9]{2})+$/.test(did) || did.endsWith(':')) throw invalid('a bare DID is required')
+}
+
+function checkFootprintJson(v: unknown): void {
+    if (v == null || (Array.isArray(v) && !v.length)) throw invalid('omit null and empty arrays')
+    if (typeof v === 'string' && /[\ud800-\udfff]/u.test(v)) throw invalid('invalid Unicode')
+    if (typeof v === 'number' && (!Number.isFinite(v) || Math.abs(v) > MAX_SAFE || Object.is(v, -0))) throw invalid('unsafe number')
+    if (typeof v === 'object') for (const [key, item] of Object.entries(v)) {
+        checkFootprintJson(key)
+        checkFootprintJson(item)
+    }
+}
+
+function checkFootprint(f: FootprintObject): void {
+    if (f.v !== 1) throw invalid('unsupported footprint version')
+    checkDid(f.actor)
+    if (!/^[0-9a-f]{32}$/.test(f.visit_id)) throw invalid('invalid visit_id')
+    checkOneOf('kind', f.kind, ['arrive', 'leave', 'checkin'])
+    if (f.occurred_at_ms > 253402300799999) throw invalid('invalid occurred_at_ms')
+    if (f.tz !== undefined) checkTz('tz', f.tz)
+    checkPlace('place', f.place, true)
+    if ((f.place.geo?.accuracy_m ?? 0) < 0) throw invalid('negative accuracy_m')
+    checkParties('companions', f.companions, 20)
+    const seen = new Set([f.actor])
+    for (const { did } of f.companions ?? []) {
+        if (did === undefined) continue
+        checkDid(did)
+        if (seen.has(did)) throw invalid('duplicate companion or actor')
+        seen.add(did)
+    }
+    checkOptFileRef('stamp', f.stamp)
+    checkImages('attachments', f.attachments ?? [])
+    if (f.attachments && new Set(f.attachments).size !== f.attachments.length) throw invalid('duplicate attachment')
+    checkOptLine('title', f.title, 300)
+    if (f.note !== undefined) checkPara('note', f.note, 1000)
+    for (const k of Object.keys(f)) if (!FOOTPRINT_KEYS.has(k) && !(k.startsWith('x_') && k.length > 2)) throw invalid('unknown footprint field')
+    checkSize(f)
+    if (utf8Length(buildNamedObjectByJson(OBJ_TYPE_FOOTPRINT, f)[1]) > RECORD_MAX_OBJECT_BYTES) throw invalid('object too large')
+}
+
+export function footprintObjectFromJsonChecked(value: unknown): [FootprintObject, ObjId] {
+    return fromJsonChecked(OBJ_TYPE_FOOTPRINT, value, FOOTPRINT_SHAPE, checkFootprint, { floatPaths: ['place.geo'], before: checkFootprintJson })
+}
+
+export function validateFootprintObject(f: FootprintObject): void {
+    footprintObjectFromJsonChecked(f)
+}
+
+function footprintJson(raw: string): unknown {
+    if (utf8Length(raw) > RECORD_MAX_OBJECT_BYTES) throw invalid('object too large')
+    const value = JSON.parse(raw)
+    const stack: { keys: Set<string>; key: string }[] = []
+    for (const m of raw.matchAll(/"(?:[^"\\]|\\.)*"|[{}]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
+        const token = m[0]
+        if (token === '{') stack.push({ keys: new Set(), key: '' })
+        else if (token === '}') stack.pop()
+        else if (token.startsWith('"')) {
+            if (!raw.slice(m.index! + token.length).trimStart().startsWith(':')) continue
+            const top = stack[stack.length - 1]
+            top.key = JSON.parse(token)
+            if (top.keys.has(top.key)) throw invalid('duplicate key')
+            top.keys.add(top.key)
+        } else if (/[.eE]/.test(token) && !(stack.length === 3 && stack[0].key === 'place' && stack[1].key === 'geo')) {
+            throw invalid('floating point numbers are not allowed')
+        }
+    }
+    return value
+}
+
+export function footprintFromObjDataChecked(expected: string, data: string): FootprintObject {
+    const parts = data.split('.')
+    const raw = data.trimStart().startsWith('{') ? data : parts.length === 3 && parts[1].length <= 90000
+        ? new TextDecoder('utf-8', { fatal: true }).decode(base64UrlDecodeToBytes(parts[1])) : ''
+    const [obj, id] = footprintObjectFromJsonChecked(footprintJson(raw))
+    if (id.toString() !== expected) throw invalid('Footprint ObjId mismatch')
+    return obj
+}
+
+export async function verifyFootprintJwt(expected: string, jwt: string, signer: string, key: Ed25519Jwk): Promise<FootprintObject> {
+    const obj = footprintFromObjDataChecked(expected, jwt)
+    const header = decodeJwtHeaderWithoutVerify(jwt) as { alg?: string; kid?: string }
+    if (header.alg !== 'EdDSA' || obj.actor !== signer || header.kid?.split('#')[0] !== signer) throw invalid('footprint signer must match actor')
+    await verifyJwtEdDSA(jwt, key)
+    return obj
+}
+
+export function footprintIdentityKey(f: Pick<FootprintObject, 'actor' | 'visit_id' | 'kind'>): string {
+    return 'footprint:' + bytesToHex(sha256Utf8(JSON.stringify([OBJ_TYPE_FOOTPRINT, f.actor, f.visit_id, f.kind])))
+}
+
+export function footprintChildObjs(f: FootprintObject): string[] {
+    return [...new Set([...(f.stamp ? [f.stamp] : []), ...(f.attachments ?? [])])]
+}
+
+export function newFootprintVisitId(): string {
+    return bytesToHex(globalThis.crypto.getRandomValues(new Uint8Array(16)))
+}
+
+export type FootprintInput = Omit<FootprintObject, 'v' | 'visit_id' | 'occurred_at_ms'> & Partial<Pick<FootprintObject, 'visit_id' | 'occurred_at_ms'>>
+
+export function buildFootprint(input: FootprintInput, original?: FootprintObject): FootprintObject {
+    const line = (s?: string) => cleanLine(s, Infinity)
+    const p = input.place
+    const g = p.geo
+    const f = pruneEmpty({
+        v: 1, actor: input.actor, visit_id: input.visit_id ?? newFootprintVisitId(), kind: input.kind,
+        occurred_at_ms: input.occurred_at_ms ?? Date.now(), tz: line(input.tz),
+        place: { name: line(p.name), address: line(p.address), locality: line(p.locality), region: line(p.region),
+            country: line(p.country), postal_code: line(p.postal_code),
+            geo: g && { lat: g.lat, lon: g.lon, alt: g.alt, accuracy_m: g.accuracy_m, heading: g.heading } },
+        companions: input.companions?.map(c => ({ name: line(c.name), did: c.did })),
+        title: line(input.title), note: input.note?.replace(/\r\n?/g, '\n').replace(CONTROL, '').replace(RUST_WS_EDGES, ''),
+        stamp: input.stamp, attachments: input.attachments,
+    })
+    if (f.tz) new Intl.DateTimeFormat('en', { timeZone: f.tz })
+    for (const [key, value] of Object.entries(original ?? {})) if (key.startsWith('x_')) Object.assign(f, { [key]: value })
+    return footprintObjectFromJsonChecked(f)[0]
 }
