@@ -115,12 +115,40 @@ function jsonArg(text: string, label: string): unknown {
   }
 }
 
+const viewOptions = [
+  { name: 'view', property: 'view', description: 'A table Block id. For sql, refer to the filtered rows as v', type: 'string' as const },
+  { name: 'param', property: 'param', description: 'Override Surface parameters for this read, e.g. day=2 or {"day":2,"group":"A"}. null means all', type: 'string' as const },
+]
+
+function viewParams(raw: string): Record<string, unknown> {
+  const checked = (params: Record<string, unknown>) => {
+    for (const value of Object.values(params)) {
+      if (value !== null && typeof value !== 'string' && !Number.isFinite(value)) throw new UsageError('AIWS_USAGE', '--param values must be strings, finite numbers or null')
+    }
+    return params
+  }
+  if (raw.trim().startsWith('{')) {
+    const params = jsonArg(raw, '--param')
+    if (!params || typeof params !== 'object' || Array.isArray(params)) throw new UsageError('AIWS_USAGE', '--param expects an object or id=value')
+    return checked(params as Record<string, unknown>)
+  }
+  const out: Record<string, unknown> = {}
+  for (const pair of raw.split(',')) {
+    const cut = pair.indexOf('=')
+    const id = pair.slice(0, cut).trim()
+    if (cut < 1 || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) || Object.hasOwn(out, id)) throw new UsageError('AIWS_USAGE', '--param expects unique id=value pairs')
+    const value = pair.slice(cut + 1)
+    out[id] = value === '' ? null : value === 'null' || value.startsWith('"') || /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value) ? jsonArg(value, '--param') : value
+  }
+  return checked(out)
+}
+
 const readCommand: CommandDefinition = {
   verb: 'read',
   summary: 'Read one entity of a workspace: envelope and native content',
   positionals: [{ name: 'entity_id', description: PATH_HELP, required: true } satisfies PositionalDefinition],
-  options: [WORKSPACE_OPTION, { name: 'selector', property: 'selector', description: 'Selector JSON, e.g. {"kind":"table_record","record_id":"r1"}', type: 'string' }],
-  inputSchema: workspaceInput({ entity_id: { type: 'string', minLength: 1 }, selector: { type: 'string' } }, ['entity_id']),
+  options: [WORKSPACE_OPTION, ...viewOptions, { name: 'selector', property: 'selector', description: 'Selector JSON, e.g. {"kind":"table_record","record_id":"r1"}', type: 'string' }],
+  inputSchema: workspaceInput({ entity_id: { type: 'string', minLength: 1 }, selector: { type: 'string' }, view: { type: 'string' }, param: { type: 'string' } }, ['entity_id']),
   outputSchema: OBJECT_OUTPUT,
   resultSchemaVersion: 1,
   access: READ_ACCESS,
@@ -128,8 +156,16 @@ const readCommand: CommandDefinition = {
   requiresSession: true,
   examples: ['buckyos aiws read orders --workspace ws_abc', 'buckyos aiws read /data/订单 --workspace ws_abc --selector \'{"kind":"table_record","record_id":"r1"}\''],
   handler: (ctx, input) => {
-    const selector = inputString(input, 'selector')
-    return aiws(ctx, 'doc.read', { workspace_id: requiredInputString(input, 'workspace_id'), ...aiwsTarget(requiredInputString(input, 'entity_id')), ...(selector ? { selector: jsonArg(selector, '--selector') } : {}) })
+    const raw = inputString(input, 'selector')
+    const view = inputString(input, 'view')
+    const param = inputString(input, 'param')
+    if (raw && view) throw new UsageError('AIWS_USAGE', 'choose one of --selector and --view')
+    const selector = (view ? { kind: 'table_view', cell_id: view } : raw ? jsonArg(raw, '--selector') : undefined) as Record<string, unknown> | undefined
+    if (param) {
+      if (!selector || !['table_view', 'table_query'].includes(String(selector.kind))) throw new UsageError('AIWS_USAGE', '--param requires a table view or query')
+      selector.params = { ...(selector.params as Record<string, unknown> | undefined), ...viewParams(param) }
+    }
+    return aiws(ctx, 'doc.read', { workspace_id: requiredInputString(input, 'workspace_id'), ...aiwsTarget(requiredInputString(input, 'entity_id')), ...(selector ? { selector } : {}) })
   },
 }
 
@@ -476,11 +512,12 @@ const sqlCommand: CommandDefinition = {
   positionals: [{ name: 'sql', description: 'The SELECT statement', required: true }],
   options: [
     WORKSPACE_OPTION,
+    ...viewOptions,
     { name: 'table', property: 'table', description: 'Aliases: alias=<path or entity id>[,alias=…]; only these tables are visible then', type: 'string' },
     { name: 'params', property: 'params', description: 'Positional parameters (?) as a JSON array', type: 'string' },
     { name: 'max-rows', property: 'max_rows', description: 'Rows at most (≤ 5000, default 1000)', type: 'integer' },
   ],
-  inputSchema: workspaceInput({ sql: { type: 'string', minLength: 1 }, table: { type: 'string' }, params: { type: 'string' }, max_rows: { type: 'integer', minimum: 1 } }, ['sql']),
+  inputSchema: workspaceInput({ sql: { type: 'string', minLength: 1 }, table: { type: 'string' }, view: { type: 'string' }, param: { type: 'string' }, params: { type: 'string' }, max_rows: { type: 'integer', minimum: 1 } }, ['sql']),
   outputSchema: OBJECT_OUTPUT,
   resultSchemaVersion: 1,
   access: READ_ACCESS,
@@ -493,11 +530,16 @@ const sqlCommand: CommandDefinition = {
   handler: (ctx, input) => {
     const table = inputString(input, 'table')
     const params = inputString(input, 'params')
+    const view = inputString(input, 'view')
+    const param = inputString(input, 'param')
+    if (view && table) throw new UsageError('AIWS_USAGE', 'choose one of --table and --view')
+    if (param && !view) throw new UsageError('AIWS_USAGE', '--param requires --view')
+    const tables = view ? { v: { cell_id: view, ...(param ? { params: viewParams(param) } : {}) } } : table ? tableAliases(table) : undefined
     const values = params ? jsonArg(params, '--params') : undefined
     if (values !== undefined && !Array.isArray(values)) throw new UsageError('AIWS_USAGE', '--params is a JSON array')
     return aiws(ctx, 'doc.query', {
       workspace_id: requiredInputString(input, 'workspace_id'), sql: requiredInputString(input, 'sql'),
-      ...(table ? { tables: tableAliases(table) } : {}), ...(values ? { params: values } : {}), ...given(input, { max_rows: 'max_rows' }),
+      ...(tables ? { tables } : {}), ...(values ? { params: values } : {}), ...given(input, { max_rows: 'max_rows' }),
     })
   },
 }

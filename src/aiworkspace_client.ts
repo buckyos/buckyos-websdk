@@ -193,11 +193,21 @@ export interface AiwsTextQueryResult {
   head_seq: number
 }
 
+export type AiwsViewParams = Record<string, string | number | null>
+export type AiwsTableView = { cell_id: string; params?: AiwsViewParams }
+export type AiwsViewPage = {
+  rows: { record_id: string; values: Record<string, unknown>; rev: number }[]
+  source_id: string
+  total: number
+  next_cursor?: string | null
+  params: AiwsViewParams
+}
+
 export interface AiwsSqlParams {
   /** Positional parameters (`?`). */
   params?: unknown[]
   /** `{ alias: path | entity_id }`: only these tables, named by their alias in the SQL. */
-  tables?: Record<string, string>
+  tables?: Record<string, string | AiwsTableView>
   /** ≤ 5000 (default 1000). */
   max_rows?: number
   /** Run only on this head (`SNAPSHOT_EXPIRED` / `HEAD_MISMATCH` otherwise). */
@@ -353,6 +363,23 @@ export interface AiwsTemplateItem {
 }
 
 export type AiwsTemplateCategory = 'workspace' | 'canvas' | 'paper'
+
+export type AiwsAddTemplate = {
+  workspace_id: string; pkg_id: string; template_id: string; parent_id: string; theme_only?: false
+  id_seed?: string; title?: string; params?: Record<string, string | number | boolean>
+}
+export type AiwsAddTheme = {
+  workspace_id: string; pkg_id: string; template_id: string; parent_id: 'data'; theme_only: true
+  expect_theme_rev: number; dry_run?: boolean; variant?: string; expect_digest?: string
+}
+export type AiwsAddTemplateResult = {
+  workspace_id: string; root_id: string; roots: string[]; ids: Record<string, string>
+  created: boolean; head_seq: number; commit_id?: string
+}
+export type AiwsAddThemeResult = Omit<AiwsAddTemplateResult, 'roots' | 'root_id'> & {
+  pkg_id: string; template_id: string; version: string; digest: string
+  theme_rev: number; theme: Record<string, unknown>; previews?: Record<string, string>; count: number
+}
 
 /** One template to export (`ext.export_template`, `ext.pack` / `ext.install` `templates`): chosen Surfaces (and data
  * entities) of the Workspace. */
@@ -582,6 +609,9 @@ export class AiWorkspaceClient {
   read(workspace_id: string, target: string, selector?: Record<string, unknown>) {
     return this.call<Record<string, unknown> & AiwsAnnotationTimes>('doc.read', { workspace_id, ...aiwsTarget(target), ...(selector ? { selector } : {}) })
   }
+  readView(workspace_id: string, target: string, view: AiwsTableView & { limit?: number; cursor?: string }) {
+    return this.call<{ entity_id: string; content: AiwsViewPage }>('doc.read', { workspace_id, ...aiwsTarget(target), selector: { ...view, kind: 'table_view' } })
+  }
   readMeta(workspace_id: string, target: string) {
     return this.call<AiwsMeta>('doc.read', { workspace_id, ...aiwsTarget(target), as: 'meta' })
   }
@@ -698,8 +728,10 @@ export class AiWorkspaceClient {
   /** A template's Surfaces into an existing Workspace, under `parent_id` (`surfaces` or a canvas folder; ids remapped by
    * `id_seed`, default a random one; one Commit): the same seed again answers `created: false` and writes nothing. `ids`
    * maps the template's entity ids to the new ones. */
-  extAddFromTemplate(params: { workspace_id: string; pkg_id: string; template_id: string; parent_id: string; id_seed?: string; title?: string; params?: Record<string, string | number | boolean> }) {
-    return this.call<{ workspace_id: string; root_id: string; roots: string[]; ids: Record<string, string>; created: boolean; head_seq: number; commit_id?: string }>('ext.add_from_template', params)
+  extAddFromTemplate(params: AiwsAddTemplate): Promise<AiwsAddTemplateResult>
+  extAddFromTemplate(params: AiwsAddTheme): Promise<AiwsAddThemeResult>
+  extAddFromTemplate(params: AiwsAddTemplate | AiwsAddTheme) {
+    return this.call<AiwsAddTemplateResult | AiwsAddThemeResult>('ext.add_from_template', params)
   }
   extListLibrary() { return this.call<{ packages: AiwsLibraryPackage[] }>('ext.list_library', {}) }
   extUninstall(pkg_id: string) { return this.call('ext.uninstall', { pkg_id }) }

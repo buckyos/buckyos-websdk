@@ -198,11 +198,27 @@ export interface AiwsTextQueryResult {
     next_cursor?: string | null;
     head_seq: number;
 }
+export type AiwsViewParams = Record<string, string | number | null>;
+export type AiwsTableView = {
+    cell_id: string;
+    params?: AiwsViewParams;
+};
+export type AiwsViewPage = {
+    rows: {
+        record_id: string;
+        values: Record<string, unknown>;
+        rev: number;
+    }[];
+    source_id: string;
+    total: number;
+    next_cursor?: string | null;
+    params: AiwsViewParams;
+};
 export interface AiwsSqlParams {
     /** Positional parameters (`?`). */
     params?: unknown[];
     /** `{ alias: path | entity_id }`: only these tables, named by their alias in the SQL. */
-    tables?: Record<string, string>;
+    tables?: Record<string, string | AiwsTableView>;
     /** ≤ 5000 (default 1000). */
     max_rows?: number;
     /** Run only on this head (`SNAPSHOT_EXPIRED` / `HEAD_MISMATCH` otherwise). */
@@ -440,6 +456,46 @@ export interface AiwsTemplateItem {
     data?: SceneDataDeclaration;
 }
 export type AiwsTemplateCategory = 'workspace' | 'canvas' | 'paper';
+export type AiwsAddTemplate = {
+    workspace_id: string;
+    pkg_id: string;
+    template_id: string;
+    parent_id: string;
+    theme_only?: false;
+    id_seed?: string;
+    title?: string;
+    params?: Record<string, string | number | boolean>;
+};
+export type AiwsAddTheme = {
+    workspace_id: string;
+    pkg_id: string;
+    template_id: string;
+    parent_id: 'data';
+    theme_only: true;
+    expect_theme_rev: number;
+    dry_run?: boolean;
+    variant?: string;
+    expect_digest?: string;
+};
+export type AiwsAddTemplateResult = {
+    workspace_id: string;
+    root_id: string;
+    roots: string[];
+    ids: Record<string, string>;
+    created: boolean;
+    head_seq: number;
+    commit_id?: string;
+};
+export type AiwsAddThemeResult = Omit<AiwsAddTemplateResult, 'roots' | 'root_id'> & {
+    pkg_id: string;
+    template_id: string;
+    version: string;
+    digest: string;
+    theme_rev: number;
+    theme: Record<string, unknown>;
+    previews?: Record<string, string>;
+    count: number;
+};
 /** One template to export (`ext.export_template`, `ext.pack` / `ext.install` `templates`): chosen Surfaces (and data
  * entities) of the Workspace. */
 export interface AiwsTemplateExport {
@@ -675,6 +731,13 @@ export declare class AiWorkspaceClient {
     resolvePath(workspace_id: string, path: string): Promise<Record<string, unknown>>;
     /** The native content (`target`: a path or an entity id, see `aiwsTarget`). */
     read(workspace_id: string, target: string, selector?: Record<string, unknown>): Promise<Record<string, unknown> & AiwsAnnotationTimes>;
+    readView(workspace_id: string, target: string, view: AiwsTableView & {
+        limit?: number;
+        cursor?: string;
+    }): Promise<{
+        entity_id: string;
+        content: AiwsViewPage;
+    }>;
     readMeta(workspace_id: string, target: string): Promise<AiwsMeta>;
     /** One page of the plain-text body; follow `next_cursor` (bound to `etag`) for the rest. */
     readBody(workspace_id: string, target: string, params?: AiwsBodyParams): Promise<AiwsBody>;
@@ -898,23 +961,8 @@ export declare class AiWorkspaceClient {
     /** A template's Surfaces into an existing Workspace, under `parent_id` (`surfaces` or a canvas folder; ids remapped by
      * `id_seed`, default a random one; one Commit): the same seed again answers `created: false` and writes nothing. `ids`
      * maps the template's entity ids to the new ones. */
-    extAddFromTemplate(params: {
-        workspace_id: string;
-        pkg_id: string;
-        template_id: string;
-        parent_id: string;
-        id_seed?: string;
-        title?: string;
-        params?: Record<string, string | number | boolean>;
-    }): Promise<{
-        workspace_id: string;
-        root_id: string;
-        roots: string[];
-        ids: Record<string, string>;
-        created: boolean;
-        head_seq: number;
-        commit_id?: string | undefined;
-    }>;
+    extAddFromTemplate(params: AiwsAddTemplate): Promise<AiwsAddTemplateResult>;
+    extAddFromTemplate(params: AiwsAddTheme): Promise<AiwsAddThemeResult>;
     extListLibrary(): Promise<{
         packages: AiwsLibraryPackage[];
     }>;

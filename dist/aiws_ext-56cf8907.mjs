@@ -162,6 +162,9 @@ class AiWorkspaceClient {
   read(workspace_id, target, selector) {
     return this.call("doc.read", { workspace_id, ...aiwsTarget(target), ...selector ? { selector } : {} });
   }
+  readView(workspace_id, target, view) {
+    return this.call("doc.read", { workspace_id, ...aiwsTarget(target), selector: { ...view, kind: "table_view" } });
+  }
   readMeta(workspace_id, target) {
     return this.call("doc.read", { workspace_id, ...aiwsTarget(target), as: "meta" });
   }
@@ -291,9 +294,6 @@ class AiWorkspaceClient {
   extTemplateSchema(pkg_id, template_id) {
     return this.call("ext.template_schema", { pkg_id, template_id });
   }
-  /** A template's Surfaces into an existing Workspace, under `parent_id` (`surfaces` or a canvas folder; ids remapped by
-   * `id_seed`, default a random one; one Commit): the same seed again answers `created: false` and writes nothing. `ids`
-   * maps the template's entity ids to the new ones. */
   extAddFromTemplate(params) {
     return this.call("ext.add_from_template", params);
   }
@@ -6799,4 +6799,4 @@ export {
   ymdOf as y,
   zonedToUtc as z
 };
-//# sourceMappingURL=aiws_ext-f9e13150.mjs.map
+//# sourceMappingURL=aiws_ext-56cf8907.mjs.map

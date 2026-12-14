@@ -92,6 +92,10 @@ Deno.test('finding and reading map onto doc.list / doc.find / doc.query / doc.re
   assertEquals(calls.at(-1)?.params, { workspace_id: 'ws_a', path: '/data/销售' })
   await run('read', { workspace_id: 'ws_a', entity_id: '/data/销售' }, clients)
   assertEquals(calls.at(-1)?.params, { workspace_id: 'ws_a', path: '/data/销售' })
+  await run('read', { workspace_id: 'ws_a', entity_id: 'sessions', view: 'sessions-view', param: 'day=2,team=甲' }, clients)
+  assertEquals(calls.at(-1)?.params, { workspace_id: 'ws_a', entity_id: 'sessions', selector: { kind: 'table_view', cell_id: 'sessions-view', params: { day: 2, team: '甲' } } })
+  await run('sql', { workspace_id: 'ws_a', sql: 'SELECT * FROM v WHERE n=?', view: 'sessions-view', param: 'day=null', params: '[1]' }, clients)
+  assertEquals(calls.at(-1)?.params, { workspace_id: 'ws_a', sql: 'SELECT * FROM v WHERE n=?', tables: { v: { cell_id: 'sessions-view', params: { day: null } } }, params: [1] })
   // cat follows the pages unless one page is asked for
   const whole = await run('cat', { workspace_id: 'ws_a', path: '/docs/notes' }, clients)
   assertEquals([whole.text, whole.complete, calls.at(-1)?.params], ['a\nb\n', true, { workspace_id: 'ws_a', path: '/docs/notes', as: 'body', cursor: 'c2' }])
