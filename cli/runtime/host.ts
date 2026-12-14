@@ -270,10 +270,12 @@ export function buildDistributionPolicy(options: PolicyOptions): DistributionPol
     : options.distribution === 'system' && parsed.module === 'obj' && parsed.verb === 'call'
     ? [path.join(buckyosRoot, 'bin', 'opendan', path.sep === '\\' ? 'agent_tool.exe' : 'agent_tool')]
     : []
-  // `pikg sign` is the one local pikg command that may ask the Control Panel to sign (an Agent's key)
-  const network = parsed.module !== undefined &&
-    (!['pikg', 'command', 'completion', 'config', 'provision'].includes(parsed.module) ||
-      (parsed.module === 'pikg' && parsed.verb === 'sign'))
+  // --cli authenticates before the REPL reads its first command. --version exits before login.
+  const network = parsed.module === undefined
+    ? argv.includes('--cli') && !argv.includes('--version') && !argv.includes('--non-interactive')
+    // Only `pikg sign` may ask the Control Panel to sign with an Agent's key.
+    : !['pikg', 'command', 'completion', 'config', 'provision'].includes(parsed.module) ||
+      (parsed.module === 'pikg' && parsed.verb === 'sign')
   const allowedEnvironment = options.distribution === 'developer'
     ? TOOL_ENVIRONMENT_NAMES.filter((name) => name !== 'BUCKYOS_ROOT')
     : TOOL_ENVIRONMENT_NAMES

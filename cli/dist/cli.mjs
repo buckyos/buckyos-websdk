@@ -557,7 +557,7 @@ function buildDistributionPolicy(options) {
     writePaths.add(path.dirname(resolveInputPath(candidate, cwd, path)));
   }
   const subprocesses = parsed.module === "pikg" && ["init", "build"].includes(parsed.verb ?? "") ? ["docker"] : parsed.module === "pikg" && parsed.verb === "doctor" ? [path.join(buckyosRoot, "bin", "opendan", path.sep === "\\" ? "opendan.exe" : "opendan")] : parsed.module === "aiws" && ["run-exec", "run-program"].includes(parsed.verb ?? "") && options.runtimeExecutable ? [options.runtimeExecutable] : options.distribution === "system" && parsed.module === "obj" && parsed.verb === "call" ? [path.join(buckyosRoot, "bin", "opendan", path.sep === "\\" ? "agent_tool.exe" : "agent_tool")] : [];
-  const network = parsed.module !== void 0 && (!["pikg", "command", "completion", "config", "provision"].includes(parsed.module) || parsed.module === "pikg" && parsed.verb === "sign");
+  const network = parsed.module === void 0 ? argv.includes("--cli") && !argv.includes("--version") && !argv.includes("--non-interactive") : !["pikg", "command", "completion", "config", "provision"].includes(parsed.module) || parsed.module === "pikg" && parsed.verb === "sign";
   const allowedEnvironment = options.distribution === "developer" ? TOOL_ENVIRONMENT_NAMES.filter((name) => name !== "BUCKYOS_ROOT") : TOOL_ENVIRONMENT_NAMES;
   return Object.freeze({
     name: options.distribution === "system" ? "system-default" : "developer-default",

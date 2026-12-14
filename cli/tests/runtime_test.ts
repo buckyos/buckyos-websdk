@@ -105,6 +105,34 @@ Deno.test('distribution policy grants Docker only to pikg and excludes the syste
   assertEquals(skillInstall.network, true)
 })
 
+Deno.test('system policy allows interactive login and keeps local commands offline', () => {
+  const host = getHost()
+  const network = (...argv: string[]) =>
+    buildDistributionPolicy({
+      distribution: 'system',
+      argv,
+      cwd: host.cwd(),
+      packageRoot: host.cwd(),
+      homeDir: host.homeDir(),
+      environment: {},
+      path: host.path,
+    }).network
+
+  const endpoint = 'http://127.0.0.1:3180'
+  assertEquals(network('--cli'), true)
+  assertEquals(network('--endpoint', endpoint, '--cli'), true)
+  assertEquals(network('--cli', `--endpoint=${endpoint}`), true)
+  assertEquals(network('--endpoint', endpoint, 'auth', 'whoami'), true)
+  assertEquals(network('app', 'fetch', './demo.pikg'), true)
+  assertEquals(network('--endpoint', endpoint), false)
+  assertEquals(network('--help'), false)
+  assertEquals(network('--version', '--cli'), false)
+  assertEquals(network('--non-interactive', '--cli'), false)
+  assertEquals(network('config', 'list'), false)
+  assertEquals(network('pikg', 'build', './dapp_meta'), false)
+  assertEquals(network('command', 'list', '--cli'), false)
+})
+
 Deno.test('distribution policy lets pikg sign reach the Control Panel and write the signed package', () => {
   const host = getHost()
   const common = {
