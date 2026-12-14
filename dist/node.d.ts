@@ -112,6 +112,7 @@ export * from './aiws_reldate';
 export * from './aiws_tree';
 export * from './aiws_write';
 export * from './aiws_bind';
+export type { AiwsAddPage, AiwsAddTemplateResult, AiwsSurfaceParameter, AiwsSurfaceParams, AiwsDirectoryOptions, AiwsDirectoryListing, AiwsTemplateMigration, AiwsTemplateMigrationResult } from './aiworkspace_client';
 export { AiwsFailure, aiwsPageUrl, aiwsTarget, commitWithParts } from './aiworkspace_client';
 export { NfspClient } from './nfsp';
 //# sourceMappingURL=node.d.ts.map

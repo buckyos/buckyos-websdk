@@ -5171,7 +5171,7 @@ const AIWS_COMPOSITION_FILE = "composition.json";
 const AIWS_MANIFEST_FILE = "aiws-manifest.json";
 const AIWS_BUILD_STATE_FILE = ".aiws-build.json";
 const AIWS_MANIFEST_VERSION = 7;
-const AIWS_HTML_API_VERSION = 7;
+const AIWS_HTML_API_VERSION = 8;
 const AIWS_DECLARATIVE_API_VERSION = 1;
 const AIWS_TEMPLATE_FORMAT = "aiws-template/1";
 const AIWS_MAX_SOURCE_FILES = 64;
@@ -5943,8 +5943,8 @@ function checkComponent(text, fileNames, readText, cellEvents) {
         else
           named.add(String(n));
       }
-    if (c.host_api !== void 0 && ![2, 3, 4, 5, 6, 7].includes(c.host_api))
-      error("host_api: the HTML Block host speaks API 2 to 7");
+    if (c.host_api !== void 0 && (!Number.isInteger(c.host_api) || Number(c.host_api) < 2 || Number(c.host_api) > AIWS_HTML_API_VERSION))
+      error(`host_api: the HTML Block host speaks API 2 to ${AIWS_HTML_API_VERSION}`);
     else if (typeof c.host_api === "number" && c.host_api >= 5 && version < 5)
       error(`host_api ${c.host_api} ${V5_HINT}`);
     else if (c.host_api === 4 && version < 4)
@@ -5999,6 +5999,7 @@ function slotCells(composition) {
   return [...out].sort();
 }
 function compatManifest(value) {
+  var _a;
   if (!value || typeof value !== "object")
     throw new AiwsSourceError([{ file: AIWS_MANIFEST_FILE, severity: "error", message: "must be a JSON object" }]);
   const m = value;
@@ -6011,6 +6012,11 @@ function compatManifest(value) {
     throw new AiwsSourceError([{ file: AIWS_MANIFEST_FILE, severity: "error", message: "purpose must be aiws" }]);
   if (!Array.isArray(m.controls))
     throw new AiwsSourceError([{ file: AIWS_MANIFEST_FILE, severity: "error", message: "controls must be an array" }]);
+  for (const [kind, supported] of Object.entries({ html: AIWS_HTML_API_VERSION, declarative: AIWS_DECLARATIVE_API_VERSION })) {
+    const api = (_a = m.host_api) == null ? void 0 : _a[kind];
+    if (typeof api === "number" && api > supported)
+      throw new AiwsSourceError([{ file: AIWS_MANIFEST_FILE, severity: "error", message: `${kind} host_api ${api} needs a newer client (this one reads ${supported})` }]);
+  }
   return { manifest_version: version, purpose: "aiws", host_api: m.host_api ?? {}, controls: m.controls, workspace_templates: Array.isArray(m.workspace_templates) ? m.workspace_templates : [] };
 }
 const TEMPLATE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -6361,6 +6367,7 @@ async function buildControl(client, nfsp, workspaceId, dir, opts = {}) {
   const base = state && state.workspace_id === workspaceId ? { def_rev: state.def_rev, dir_rev: state.dir_rev } : void 0;
   const result = await client.extBuild(workspaceId, {
     files: await buildFiles(nfsp, files, opts.upload),
+    ...opts.idSeed ? { id_seed: opts.idSeed } : {},
     ...opts.folderId ? { folder_id: opts.folderId } : {},
     ...base ? { expect: base } : {},
     ...opts.force ? { force: true } : {},
@@ -6799,4 +6806,4 @@ export {
   ymdOf as y,
   zonedToUtc as z
 };
-//# sourceMappingURL=aiws_ext-56cf8907.mjs.map
+//# sourceMappingURL=aiws_ext-db3c3946.mjs.map

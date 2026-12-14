@@ -7,7 +7,8 @@
  * carry.
  * Runs in browsers and Deno (fetch, crypto.subtle); no dependencies.
  */
-import type { AiWorkspaceClient, AiwsControlMigration, AiwsMigration, AiwsTemplateItem } from './aiworkspace_client';
+import type { AiwsPlacement } from './aiws_write';
+import type { AiwsViewParams, AiwsDirectoryOptions, AiwsDirectoryListing, AiWorkspaceClient, AiwsControlMigration, AiwsMigration, AiwsTemplateItem } from './aiworkspace_client';
 import type { NfspClient, WireRef } from './nfsp';
 /** The two service calls these drivers make (an `AiWorkspaceClient`, or a host's own session with the same shape). */
 export type AiwsExtRpc = Pick<AiWorkspaceClient, 'extBuild' | 'extExport'>;
@@ -32,12 +33,110 @@ export declare const AIWS_MANIFEST_VERSION = 7;
  * before placing; v6: `aiws.query(sql, params?)` runs one SQL SELECT over the logical tables, answered as `doc.query
  * { sql }` (`{ columns, rows, truncated, read, head_seq }`) — 5 and older have no `aiws.query`; v7: `mediaUrl(binding,
  * member?, { purpose })` and `input(name).bytes({ purpose })` give the Preview Pipeline's still for a box or the inline
- * rendition instead of the original; hosts run every version from 2 on) and the declarative interpreter version. */
-export declare const AIWS_HTML_API_VERSION = 7;
+ * rendition. v8 adds exposed Surface parameters, bound records, pages and context actions) and the declarative interpreter version. */
+export declare const AIWS_HTML_API_VERSION = 8;
 export declare const AIWS_DECLARATIVE_API_VERSION = 1;
 /** The `format` of a Workspace template's `snapshot.json` (Q32). */
 export declare const AIWS_TEMPLATE_FORMAT = "aiws-template/1";
 export declare const AIWS_MAX_SOURCE_FILES = 64;
+export type AiwsHtmlRecord = {
+    record_id: string;
+    values: Record<string, unknown>;
+    rev: number;
+    revs: Record<string, number>;
+};
+export type AiwsHtmlBinding = {
+    entity_id: string;
+    capabilities: string[];
+    type_id: string | null;
+    title: string | null;
+    selector: unknown;
+};
+export type AiwsPageSpec = {
+    seed: string;
+    title: string;
+    layout: 'free' | 'flow';
+    config?: Record<string, unknown>;
+    blocks: {
+        id: string;
+        payload: Record<string, unknown>;
+        text?: string;
+        placement?: AiwsPlacement;
+    }[];
+};
+export type AiwsHtmlContextAction = {
+    kind: 'record' | 'calendar' | 'discussion';
+    source: string;
+    record: string | null;
+    date: string | null;
+    note: string | null;
+};
+export interface AiwsHtmlHostV8 {
+    readonly version: 8;
+    readonly locale: string;
+    readonly host: 'block';
+    readonly bindings: Record<string, AiwsHtmlBinding>;
+    readonly context: {
+        workspace_id: string;
+        cell_id: string;
+        surface_id: string | null;
+        principal: string | null;
+        config: Record<string, unknown>;
+        interactive: boolean;
+        manage: boolean;
+        create: boolean;
+        phone: boolean;
+        reading: boolean;
+        fullscreen?: string | null;
+        action?: AiwsHtmlContextAction | null;
+        agent?: boolean;
+    };
+    params: {
+        get(): Promise<AiwsViewParams>;
+        set(patch: AiwsViewParams): Promise<AiwsViewParams>;
+        reset(keys?: string[]): Promise<AiwsViewParams>;
+        watch(callback: () => void): () => void;
+    };
+    input(name: string): {
+        records(): Promise<AiwsHtmlRecord[]>;
+        rows(options?: {
+            fields?: string[];
+            filter?: Record<string, unknown> | ((row: Record<string, unknown>) => boolean);
+            sort?: string | string[];
+            limit?: number;
+        }): Promise<Record<string, unknown>[]>;
+        fields(): Promise<{
+            id: string;
+            name: string;
+            type: string;
+            options: string[] | null;
+        }[]>;
+        listing(options?: Omit<AiwsDirectoryOptions, 'base_date' | 'names'>): Promise<AiwsDirectoryListing>;
+    };
+    read(entityId: string, selector?: object): Promise<Record<string, unknown>>;
+    submit(operations: object[], label?: string): Promise<{
+        status: string;
+        detail?: string;
+    }>;
+    inputs(): string[];
+    serverNow(): number;
+    userState: {
+        get(key: string): Promise<unknown>;
+        set(key: string, value: unknown): Promise<unknown>;
+    };
+    watch(name: string, callback: () => void): () => void;
+    emit(name: string, params?: Record<string, unknown>): Promise<{
+        handled: boolean;
+        event_id: string | null;
+    }>;
+    page(spec: AiwsPageSpec, open?: boolean): Promise<string>;
+    openPage(seed: string): Promise<boolean>;
+    expand(height: number): Promise<null>;
+    confirm(text: string): Promise<boolean>;
+    copy(text: string, agent?: boolean): Promise<null>;
+    chooseCover(): Promise<null>;
+    ready(): void;
+}
 /**
  * One file of a source folder. `obj_id` is set when the file service holds it as a named-store FileObject (`cyfile:`):
  * the service then reads it by reference. Files of a native home folder have none (their `obj_id`, when the file
@@ -269,6 +368,7 @@ export declare function unbuiltChanges(client: AiwsExtRpc, nfsp: NfspClient, wor
 export declare function readBuildState(nfsp: NfspClient, dir: string): Promise<AiwsBuildState | null>;
 export declare function writeBuildState(nfsp: NfspClient, dir: string, state: AiwsBuildState): Promise<void>;
 export interface AiwsBuildOptions {
+    idSeed?: string;
     folderId?: string;
     force?: boolean;
     dryRun?: boolean;

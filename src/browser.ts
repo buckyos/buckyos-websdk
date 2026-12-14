@@ -65,6 +65,7 @@ export * as objectUrl from './object_url'
 
 export * from './executor_client'
 export * from './aiworkspace_client'
+export type { AiwsHtmlRecord, AiwsHtmlBinding, AiwsPageSpec, AiwsHtmlContextAction, AiwsHtmlHostV8 } from './aiws_ext'
 export * from './aiws_rrule'
 export * from './aiws_schedule'
 export * from './aiws_footprint_record'

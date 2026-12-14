@@ -1920,11 +1920,12 @@ async function localState(dir: string): Promise<Record<string, unknown> | null> 
 }
 
 /** Build a local folder into a Workspace; the base it was built on is kept in its `.aiws-build.json`. */
-async function buildLocal(ctx: CommandContext, ws: string, dir: string, opts: { folderId?: string; force?: boolean; dryRun?: boolean; migration?: Record<string, unknown> }): Promise<Record<string, unknown>> {
+async function buildLocal(ctx: CommandContext, ws: string, dir: string, opts: { idSeed?: string; folderId?: string; force?: boolean; dryRun?: boolean; migration?: Record<string, unknown> }): Promise<Record<string, unknown>> {
   const state = await localState(dir)
   const result = await aiws(ctx, 'ext.build', {
     workspace_id: ws, files: await sourceErrors(async () => packBuildFiles(await localFiles(dir), sourceUploader(ctx))),
     ...(opts.folderId ? { folder_id: opts.folderId } : {}),
+    ...(opts.idSeed ? { id_seed: opts.idSeed } : {}),
     ...(state && state.workspace_id === ws ? { expect: { def_rev: state.def_rev, dir_rev: state.dir_rev } } : {}),
     ...(opts.force ? { force: true } : {}), ...(opts.dryRun ? { dry_run: true } : {}), ...(opts.migration ? { migration: opts.migration } : {}),
   })
@@ -1941,6 +1942,7 @@ const buildCommand: CommandDefinition = {
   positionals: [{ name: 'dir', description: 'Local folder, or Zone path of the control source folder', required: true }],
   options: [
     WORKSPACE_OPTION,
+    { name: 'id-seed', property: 'id_seed', description: 'Stable identifier seed for reproducible package builds', type: 'string' },
     { name: 'folder', property: 'folder_id', description: 'Data folder for the definition (default: data/extensions)', type: 'string' },
     { name: 'watch', property: 'watch', description: 'Rebuild whenever the folder changes', type: 'boolean' },
     { name: 'dry-run', property: 'dry_run', description: 'Check only: diagnostics, nothing committed', type: 'boolean' },
@@ -1948,7 +1950,7 @@ const buildCommand: CommandDefinition = {
     { name: 'zone-path', property: 'zone_path', description: 'Treat the folder as a Zone path even if a local folder has that name', type: 'boolean' },
     { name: 'migration', property: 'migration', description: 'JSON file { "<author_did>#<name>": Migration } rewriting the instances of a build that narrows the contract', type: 'string' },
   ],
-  inputSchema: workspaceInput({ dir: { type: 'string', minLength: 1 }, folder_id: { type: 'string' }, watch: { type: 'boolean' }, dry_run: { type: 'boolean' }, force: { type: 'boolean' }, zone_path: { type: 'boolean' }, migration: { type: 'string' } }, ['dir']),
+  inputSchema: workspaceInput({ dir: { type: 'string', minLength: 1 }, folder_id: { type: 'string' }, id_seed: { type: 'string', minLength: 1 }, watch: { type: 'boolean' }, dry_run: { type: 'boolean' }, force: { type: 'boolean' }, zone_path: { type: 'boolean' }, migration: { type: 'string' } }, ['dir']),
   outputSchema: OBJECT_OUTPUT,
   resultSchemaVersion: 1,
   access: { mode: 'fixed', level: 'write' },
@@ -1959,7 +1961,7 @@ const buildCommand: CommandDefinition = {
     const ws = requiredInputString(input, 'workspace_id')
     const dir = requiredInputString(input, 'dir')
     const migration = inputString(input, 'migration')
-    const opts = { folderId: inputString(input, 'folder_id'), force: input.force === true, dryRun: input.dry_run === true, upload: sourceUploader(ctx), ...(migration ? { migration: await migrationFile(ctx, migration) } : {}) }
+    const opts = { folderId: inputString(input, 'folder_id'), idSeed: inputString(input, 'id_seed'), force: input.force === true, dryRun: input.dry_run === true, upload: sourceUploader(ctx), ...(migration ? { migration: await migrationFile(ctx, migration) } : {}) }
     if (input.zone_path !== true && await isLocalDir(getHost().path.resolve(ctx.cwd, dir))) {
       const local = getHost().path.resolve(ctx.cwd, dir)
       if (input.watch === true) throw new UsageError('AIWS_USAGE', '--watch follows a Zone folder; rebuild a local folder yourself')
@@ -2405,11 +2407,14 @@ async function exportTemplate(ctx: CommandContext, input: Record<string, unknown
 
 const templateCommand: CommandDefinition = {
   verb: 'template',
-  summary: 'Workspace templates (snapshots carried in control packages): `list` (the templates of your library; --schema filters scene templates by the schema of their data), `schema <pkg_id>#<template_id>` (what a scene template\'s data is: its schema with every $ref expanded, the wizard\'s steps, the bindings), `create <pkg_id>#<template_id>` (a new Workspace from one: answers its workspace_id; --data hands a scene template its data; with --workspace --parent its canvases in a Workspace you have), `export` (Surfaces of a Workspace as a template bundle with the controls it needs; --install saves it into your library, --pikg packs it)',
-  description: 'create: --title names the new Workspace; --param k=v[,k=v…] sets the template’s params (typed as the template declares them; `template list` shows them; a comma not followed by `<name>=` stays in the value). Installing a template never creates a Workspace; each create makes an independent one. create --workspace <ws> --parent <path or id> puts the template’s canvases with their Blocks, content and the controls they need into that Workspace under the parent (/surfaces or a canvas folder) in one Commit, --title naming the first canvas: ids are remapped from --seed (default: --idempotency-key, else a new one), so the same seed again makes nothing and answers what that first time made, by the version it was made from (`created: false`). It answers root_id (the first canvas), roots, ids (the template’s entity ids → the new ones: find a Block the template names, e.g. `ids.lead`), created, version (of the package it was made from), trusted_html (false: the HTML controls it brought run only once a manager trusts them — the package’s risk level is not low and you do not manage them), path and, when the Workspace has a public origin, url (the canvas’s page). A template’s category decides the form: workspace → a new Workspace only, canvas and paper → --workspace only. A scene template (list shows `data: { schema, title }`) is made from data: `template schema <ref>` prints the JSON Schema of that data (every $ref expanded) with the wizard’s steps and the bindings; `template create <ref> --data <file|->` hands the whole JSON over — checked here first (every missing or invalid item by its JSON Pointer, non-zero exit, nothing created), then by the service, which puts it into the new Workspace mechanically (people into a group, rows into tables, {{data:/pointer}} placeholders) and keeps it as `template_data`; no wish runs. list --schema <URL> keeps the templates whose data is that schema (`…/team-trip/v*` matches every version). export: --workspace, --surfaces s1,s2, --id and --title are required; --category (default workspace), --meta, --data e1,e2 carries data entities along, --param name:type[:default][,…] (type string | number | boolean) declares what a creator fills into {{params.<name>}}, --reset t1,t2 names tables a new Workspace starts without rows, --scene <JSON|file> makes it a scene template ({ schema, wizard?, bindings? }; the schema documents it uses come along, --schema-docs f1,f2 adds your own). It writes <out>/aiws/ (aiws-manifest.json at manifest_version 7 with the template in workspace_templates, controls/<dir>/ of the controls it needs, templates/<id>/); --install saves it straight into your library and --pikg packs it, as `ext-export` does.',
-  positionals: [{ name: 'action', description: 'list | schema | create | export', required: true }, { name: 'target', description: 'schema, create: <pkg_id>#<template_id>', required: false }],
+  summary: 'Workspace templates include `migrate <pkg_id>#<template_id>` for previewing and applying updates, `list` (the templates of your library; --schema filters scene templates by the schema of their data), `schema <pkg_id>#<template_id>` (what a scene template\'s data is: its schema with every $ref expanded, the wizard\'s steps, the bindings), `create <pkg_id>#<template_id>` (a new Workspace from one: answers its workspace_id; --data hands a scene template its data; with --workspace --parent its canvases in a Workspace you have), `export` (Surfaces of a Workspace as a template bundle with the controls it needs; --install saves it into your library, --pikg packs it)',
+  description: 'migrate with --workspace previews the package migration. Apply the reviewed plan with the same --expect-digest, --expect-epoch and --expect-head-seq returned by the preview. create: --title names the new Workspace; --param k=v[,k=v…] sets the template’s params (typed as the template declares them; `template list` shows them; a comma not followed by `<name>=` stays in the value). Installing a template never creates a Workspace; each create makes an independent one. create --workspace <ws> --parent <path or id> puts the template’s canvases with their Blocks, content and the controls they need into that Workspace under the parent (/surfaces or a canvas folder) in one Commit, --title naming the first canvas: ids are remapped from --seed (default: --idempotency-key, else a new one), so the same seed again makes nothing and answers what that first time made, by the version it was made from (`created: false`). It answers root_id (the first canvas), roots, ids (the template’s entity ids → the new ones: find a Block the template names, e.g. `ids.lead`), created, version (of the package it was made from), trusted_html (false: the HTML controls it brought run only once a manager trusts them — the package’s risk level is not low and you do not manage them), path and, when the Workspace has a public origin, url (the canvas’s page). A template’s category decides the form: workspace → a new Workspace only, canvas and paper → --workspace only. A scene template (list shows `data: { schema, title }`) is made from data: `template schema <ref>` prints the JSON Schema of that data (every $ref expanded) with the wizard’s steps and the bindings; `template create <ref> --data <file|->` hands the whole JSON over — checked here first (every missing or invalid item by its JSON Pointer, non-zero exit, nothing created), then by the service, which puts it into the new Workspace mechanically (people into a group, rows into tables, {{data:/pointer}} placeholders) and keeps it as `template_data`; no wish runs. list --schema <URL> keeps the templates whose data is that schema (`…/conference/v*` matches every version). export: --workspace, --surfaces s1,s2, --id and --title are required; --category (default workspace), --meta, --data e1,e2 carries data entities along, --param name:type[:default][,…] (type string | number | boolean) declares what a creator fills into {{params.<name>}}, --reset t1,t2 names tables a new Workspace starts without rows, --scene <JSON|file> makes it a scene template ({ schema, wizard?, bindings? }; the schema documents it uses come along, --schema-docs f1,f2 adds your own). It writes <out>/aiws/ (aiws-manifest.json at manifest_version 7 with the template in workspace_templates, controls/<dir>/ of the controls it needs, templates/<id>/); --install saves it straight into your library and --pikg packs it, as `ext-export` does.',
+  positionals: [{ name: 'action', description: 'list | schema | create | migrate | export', required: true }, { name: 'target', description: 'schema, create, migrate: <pkg_id>#<template_id>', required: false }],
   options: [
     { name: 'workspace', property: 'workspace_id', description: 'create: the Workspace to put the canvases in (default: a new one); export: Workspace id (ws_…)', type: 'string' },
+    { name: 'expect-digest', property: 'expect_digest', description: 'Package digest from the migration preview', type: 'string' },
+    { name: 'expect-epoch', property: 'expect_epoch', description: 'Workspace epoch from the migration preview', type: 'string' },
+    { name: 'expect-head-seq', property: 'expect_head_seq', description: 'Workspace revision from the migration preview', type: 'integer' },
     { name: 'parent', property: 'parent', description: 'create with --workspace: where the canvases go, /surfaces or a canvas folder (path or id)', type: 'string' },
     { name: 'seed', property: 'seed', description: 'create with --workspace: the seed of the new ids (default: --idempotency-key, else a new one); the same seed again makes nothing', type: 'string' },
     { name: 'surfaces', property: 'surfaces', description: 'export: Surface ids, comma-separated', type: 'string' },
@@ -2430,8 +2435,9 @@ const templateCommand: CommandDefinition = {
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['list', 'schema', 'create', 'export'] }, target: { type: 'string' }, schema: { type: 'string' }, scene: { type: 'string' }, schema_docs: { type: 'string' }, workspace_id: { type: 'string' }, parent: { type: 'string' }, seed: { type: 'string' }, surfaces: { type: 'string' }, id: { type: 'string' },
+      action: { type: 'string', enum: ['list', 'schema', 'create', 'migrate', 'export'] }, target: { type: 'string' }, schema: { type: 'string' }, scene: { type: 'string' }, schema_docs: { type: 'string' }, workspace_id: { type: 'string' }, parent: { type: 'string' }, seed: { type: 'string' }, surfaces: { type: 'string' }, id: { type: 'string' },
       title: { type: 'string' }, description: { type: 'string' }, data: { type: 'string' }, param: { type: 'string' }, reset: { type: 'string' }, category: { type: 'string', enum: [...TEMPLATE_CATEGORIES] }, meta: { type: 'string' },
+      expect_digest: { type: 'string', minLength: 1 }, expect_epoch: { type: 'string', minLength: 1 }, expect_head_seq: { type: 'integer', minimum: 0 },
       out: { type: 'string' }, ...PACKAGE_INPUT,
     },
     required: ['action'],
@@ -2444,10 +2450,11 @@ const templateCommand: CommandDefinition = {
   requiresSession: true,
   examples: [
     'buckyos aiws template list',
+    'buckyos aiws template migrate conference.alice.bns.did#conference --workspace ws_abc',
     'buckyos aiws template create team-pack.alice.bns.did#team-board --title "Ops board" --param team_name=Ops',
-    'buckyos aiws template list --schema "https://ndn.buckyos.org/schemas/team-trip/v*"',
-    'buckyos aiws template schema team-trip.buckyos#team-trip',
-    'buckyos aiws template create team-trip.buckyos#team-trip --title "Kyoto in April" --data trip.json',
+    'buckyos aiws template list --schema "https://ndn.buckyos.org/schemas/conference/v*"',
+    'buckyos aiws template schema conference.alice.bns.did#conference',
+    'buckyos aiws template create conference.alice.bns.did#conference --title "Design conference" --data conference.json',
     'buckyos aiws template create paper.alice.bns.did#morning --workspace ws_abc --parent "/surfaces/AI 芯片/2026-11" --seed ai-chips-20261130-am --title "11 月 30 日早报" --param "topic=AI 芯片,date=2026-11-30"',
     'buckyos aiws template export --workspace ws_abc --surfaces sf_board --id team-board --title "Team task board" --param team_name:string:Team --reset tasks --out ./team-pack --install',
     'buckyos aiws template export --workspace ws_abc --surfaces sf_issue --id weekly --title "Weekly issue" --category canvas --meta \'{"kind":"reading"}\' --out ./weekly-pack --pikg',
@@ -2463,11 +2470,25 @@ const templateCommand: CommandDefinition = {
       return { ok: true, templates: schema ? rows.filter((t) => schemaMatches(schema, (t.data as { schema?: string } | null | undefined)?.schema)) : rows }
     }
     if (action === 'export') return exportTemplate(ctx, input)
-    if (!['create', 'schema'].includes(action)) throw new UsageError('AIWS_USAGE', 'template: list, schema <pkg_id>#<template_id>, create <pkg_id>#<template_id> or export --workspace <ws> --surfaces <ids> --id <id> --title <title> --out <dir>')
+    if (!['create', 'schema', 'migrate'].includes(action)) throw new UsageError('AIWS_USAGE', 'template: list, migrate <pkg_id>#<template_id>, schema <pkg_id>#<template_id>, create <pkg_id>#<template_id> or export --workspace <ws> --surfaces <ids> --id <id> --title <title> --out <dir>')
     const target = requiredInputString(input, 'target')
     const cut = target.indexOf('#')
     if (cut <= 0 || cut === target.length - 1) throw new UsageError('AIWS_USAGE', `${target}: <pkg_id>#<template_id>`)
     const [pkg_id, template_id] = [target.slice(0, cut), target.slice(cut + 1)]
+    if (action === 'migrate') {
+      const workspace_id = requiredInputString(input, 'workspace_id')
+      const expect_digest = inputString(input, 'expect_digest')
+      const expect_epoch = inputString(input, 'expect_epoch')
+      const expect_head_seq = input.expect_head_seq
+      const preview = expect_digest === undefined && expect_epoch === undefined && expect_head_seq === undefined
+      if (!preview && (!expect_digest || !expect_epoch || typeof expect_head_seq !== 'number' || !Number.isSafeInteger(expect_head_seq) || expect_head_seq < 0)) {
+        throw new UsageError('AIWS_USAGE', 'Confirm with --expect-digest, --expect-epoch and --expect-head-seq from one preview')
+      }
+      return aiws(ctx, 'ext.add_from_template', {
+        workspace_id, pkg_id, template_id, parent_id: 'data', migration: true, dry_run: preview,
+        ...(preview ? {} : { expect_digest, expect_epoch, expect_head_seq }),
+      })
+    }
     if (action === 'schema') {
       const r = await aiws(ctx, 'ext.template_schema', { pkg_id, template_id })
       const schema = r.schema as Record<string, unknown> | undefined

@@ -741,7 +741,8 @@ Deno.test('build and pull work on a local folder: files inline, the base kept in
     if (method === 'ext.export') return { ok: true, controls: [{ entity_id: params.entity_ids && 'def1', ident: 'did:bns:a#k', def_rev: 7, dir_rev: 7, files: [{ name: 'component.json', text: '{}' }] }] }
     throw new Error(method)
   })
-  await run('build', { workspace_id: 'ws_a', dir }, clients)
+  await run('build', { workspace_id: 'ws_a', dir, id_seed: 'conference' }, clients)
+  assertEquals(calls[0].params.id_seed, 'conference')
   const files = calls[0].params.files as { name: string; base64: string }[]
   assertEquals(files.map((f) => f.name), ['component.json', 'declarative.json'])
   assertEquals(atob(files[0].base64), '{"manifest_version":1}')
@@ -856,6 +857,23 @@ Deno.test('template list / create: the library templates, typed params, the new 
     await assertRejects(() => run('template', { action: 'create', ...bad }, clients))
   }
   await assertRejects(() => run('template', { action: 'apply' }, clients))
+})
+
+Deno.test('template migrate previews and requires the complete revision and digest to apply', async () => {
+  const cmd = createRegistry().get('aiws', 'template')
+  const args = ['migrate', 'event.alice.bns.did#talks', '--workspace', 'ws_a']
+  const calls: RecordedCall[] = []
+  const clients = clientsFor(calls, (method) => {
+    assertEquals(method, 'ext.add_from_template')
+    return { ok: true, changes: [], warnings: [], digest: 'hash', epoch: 'ep', head_seq: 6 }
+  })
+  const runMigration = (...flags: string[]) => run('template', parseCommandArgs(cmd, [...args, ...flags], undefined).input, clients)
+  const request = { workspace_id: 'ws_a', pkg_id: 'event.alice.bns.did', template_id: 'talks', parent_id: 'data', migration: true }
+  await runMigration()
+  assertEquals(calls[0].params, { ...request, dry_run: true })
+  await assertRejects(() => runMigration('--expect-digest', 'hash'), 'AIWS_USAGE')
+  await runMigration('--expect-digest', 'hash', '--expect-epoch', 'ep', '--expect-head-seq', '6')
+  assertEquals(calls[1].params, { ...request, dry_run: false, expect_digest: 'hash', expect_epoch: 'ep', expect_head_seq: 6 })
 })
 
 Deno.test('template create --workspace puts the canvases into a Workspace you have: parent by path, seed, typed params, path and page url', async () => {

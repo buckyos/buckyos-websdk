@@ -1,5 +1,6 @@
 import type { kRPCClient } from './krpc_client';
 import type { SceneDataDeclaration } from './aiws_scene';
+import type { AiwsPageSpec } from './aiws_ext';
 export declare const AIWORKSPACE_SERVICE_NAME = "aiworkspace";
 export interface AiwsAnnotationTimes {
     created_seq?: number;
@@ -199,6 +200,61 @@ export interface AiwsTextQueryResult {
     head_seq: number;
 }
 export type AiwsViewParams = Record<string, string | number | null>;
+export type AiwsSurfaceParameter = {
+    id: string;
+    title?: string;
+    type: 'text' | 'number' | 'select' | 'person' | 'record' | 'date';
+    options?: (string | number | {
+        value: string | number;
+        label?: string;
+    })[];
+    from?: {
+        entity_id?: string;
+        table?: string;
+        field: string;
+    };
+    default?: string | number | null | {
+        $viewer: true;
+    };
+    expose?: boolean;
+    all_value?: string;
+    empty_value?: string;
+};
+export interface AiwsSurfaceParams {
+    definitions: AiwsSurfaceParameter[];
+    embedded?: boolean;
+    defaults?: AiwsViewParams;
+}
+export type AiwsDirectoryOptions = {
+    names?: string[];
+    places?: string;
+    items?: string;
+    footprints?: string;
+    base_date?: unknown;
+    timezone?: string;
+    place_fields?: Partial<Record<'lat' | 'lon' | 'title' | 'day' | 'order' | 'radius_km', string>>;
+    footprint_fields?: Partial<Record<'added_by' | 'object_id' | 'place' | 'item', string>>;
+    item_fields?: Partial<Record<'place' | 'date' | 'time' | 'duration' | 'title' | 'timezone', string>>;
+};
+export type AiwsDirectoryListing = {
+    entity_id: string;
+    mount: string | null;
+    truncated: boolean;
+    places?: {
+        record_id: string;
+        values: Record<string, unknown>;
+    }[];
+    items?: {
+        record_id: string;
+        values: Record<string, unknown>;
+    }[];
+    members: Record<string, Record<string, unknown>>;
+    can: {
+        append: boolean;
+        update: boolean;
+    };
+    raters: number;
+};
 export type AiwsTableView = {
     cell_id: string;
     params?: AiwsViewParams;
@@ -368,6 +424,7 @@ export interface AiwsMigration {
     };
 }
 export interface AiwsExtBuildParams {
+    id_seed?: string;
     files: ({
         name: string;
         obj_id: string;
@@ -456,7 +513,39 @@ export interface AiwsTemplateItem {
     data?: SceneDataDeclaration;
 }
 export type AiwsTemplateCategory = 'workspace' | 'canvas' | 'paper';
+export type AiwsTemplateMigration = {
+    workspace_id: string;
+    pkg_id: string;
+    template_id: string;
+    parent_id: 'data';
+    migration: true;
+} & ({
+    dry_run: true;
+} | {
+    dry_run: false;
+    expect_digest: string;
+    expect_epoch: string;
+    expect_head_seq: number;
+});
+export type AiwsTemplateMigrationResult = {
+    changes: string[];
+    warnings: string[];
+    digest: string;
+    epoch: string;
+    head_seq: number;
+    workspace_id: string;
+    created: boolean;
+    commit_id?: string;
+};
+export type AiwsAddPage = {
+    workspace_id: string;
+    instance_id: string;
+    parent_id: 'surfaces';
+    id_seed: string;
+    page: AiwsPageSpec;
+};
 export type AiwsAddTemplate = {
+    migration?: false;
     workspace_id: string;
     pkg_id: string;
     template_id: string;
@@ -467,6 +556,7 @@ export type AiwsAddTemplate = {
     params?: Record<string, string | number | boolean>;
 };
 export type AiwsAddTheme = {
+    migration?: false;
     workspace_id: string;
     pkg_id: string;
     template_id: string;
@@ -843,30 +933,14 @@ export declare class AiWorkspaceClient {
         object_id?: string | undefined;
         already?: string | undefined;
     }>;
-    dirList(workspace_id: string, entity_id: string, options?: {
-        names?: string[];
-        places?: string;
-        items?: string;
-        base_date?: unknown;
-    }): Promise<{
-        members: Record<string, Record<string, unknown>>;
-        can: {
-            append: boolean;
-            update: boolean;
-        };
-        raters: number;
-    }>;
-    dirQuery(workspace_id: string, entity_ids: string[], options?: {
+    dirList(workspace_id: string, entity_id: string, options?: AiwsDirectoryOptions): Promise<AiwsDirectoryListing>;
+    dirQuery(workspace_id: string, entity_ids: string[], options?: Omit<AiwsDirectoryOptions, 'names'> & {
         filter?: unknown;
         sort?: unknown;
         group_by?: string;
         top_per_group?: number;
         limit?: number;
         params?: Record<string, unknown>;
-        places?: string;
-        items?: string;
-        footprints?: string;
-        base_date?: unknown;
     }): Promise<{
         items: (Record<string, unknown> & {
             entity_id: string;
@@ -963,6 +1037,8 @@ export declare class AiWorkspaceClient {
      * maps the template's entity ids to the new ones. */
     extAddFromTemplate(params: AiwsAddTemplate): Promise<AiwsAddTemplateResult>;
     extAddFromTemplate(params: AiwsAddTheme): Promise<AiwsAddThemeResult>;
+    extAddFromTemplate(params: AiwsTemplateMigration): Promise<AiwsTemplateMigrationResult>;
+    extAddFromTemplate(params: AiwsAddPage): Promise<AiwsAddTemplateResult>;
     extListLibrary(): Promise<{
         packages: AiwsLibraryPackage[];
     }>;

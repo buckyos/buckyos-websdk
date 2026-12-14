@@ -1,4 +1,4 @@
-import { AiwsFailure, AiWorkspaceClient } from '../src/aiworkspace_client'
+import { AiwsFailure, AiWorkspaceClient, type AiwsAddPage } from '../src/aiworkspace_client'
 import {
   blockCreate, canvasCreate, cellValue, commitOps, fieldAdd, tableBaseDate, tableTree, folderCreate, markdownToBlocks, move, placeViewport, optionAdd, rename, setProps, tableDelete, textReplaceAll,
   tableInsert, tableSet, textAppend, textDeleteBlocks, textReplaceBlock, type AiwsTableRead,
@@ -336,6 +336,25 @@ describe('commitOps', () => {
     expect(rpc.call).toHaveBeenLastCalledWith('ext.add_from_template', { workspace_id: 'ws_1', pkg_id: 'paper', template_id: 'morning', parent_id: 'month', id_seed: 'ai-1130', params: { topic: 'AI' } })
     await aiws.listAnnotations('ws_1', { target_ids: ['lead'], parent_id: 'issue-content' })
     expect(rpc.call).toHaveBeenLastCalledWith('doc.list_annotations', { workspace_id: 'ws_1', target_ids: ['lead'], parent_id: 'issue-content' })
+  })
+
+  it('reuses a session page from the same extension instance and seed', async () => {
+    const result = { ok: true, workspace_id: 'ws_1', root_id: 'show-late', roots: ['show-late'], ids: { '#block/agenda': 'show-late-agenda' }, head_seq: 7 }
+    const rpc = { call: jest.fn().mockResolvedValueOnce({ ...result, created: true, commit_id: 'cm7' }).mockResolvedValueOnce({ ...result, created: false }) }
+    const aiws = new AiWorkspaceClient(rpc as never)
+    const request: AiwsAddPage = {
+      workspace_id: 'ws_1', instance_id: 'seats', parent_id: 'surfaces', id_seed: 'show-late',
+      page: {
+        seed: 'show-late', title: '夜场', layout: 'flow',
+        blocks: [{ id: 'agenda', payload: { view: { type: 'table' }, source_ref: { entity_id: 'talks' },
+          filter: { op: 'cmp', field_id: 'slot', operator: 'eq', value: 'late' } } }],
+      },
+    }
+    const first = await aiws.extAddFromTemplate(request)
+    const again = await aiws.extAddFromTemplate(request)
+    expect(rpc.call.mock.calls).toEqual([['ext.add_from_template', request], ['ext.add_from_template', request]])
+    expect(first.ids['#block/agenda']).toBe('show-late-agenda')
+    expect([first.created, again.created, again.root_id, again.head_seq]).toEqual([true, false, first.root_id, first.head_seq])
   })
 
   it('works over an AiWorkspaceClient (a business failure is not an unknown result)', async () => {

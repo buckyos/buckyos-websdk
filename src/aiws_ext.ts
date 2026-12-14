@@ -7,7 +7,8 @@
  * carry.
  * Runs in browsers and Deno (fetch, crypto.subtle); no dependencies.
  */
-import type { AiWorkspaceClient, AiwsControlMigration, AiwsMigration, AiwsTemplateItem } from './aiworkspace_client'
+import type { AiwsPlacement } from './aiws_write'
+import type { AiwsViewParams, AiwsDirectoryOptions, AiwsDirectoryListing, AiWorkspaceClient, AiwsControlMigration, AiwsMigration, AiwsTemplateItem } from './aiworkspace_client'
 import type { NfspClient, WireRef } from './nfsp'
 import { checkBindSteps, type BindingDecl } from './aiws_bind'
 
@@ -36,12 +37,59 @@ export const AIWS_MANIFEST_VERSION = 7
  * before placing; v6: `aiws.query(sql, params?)` runs one SQL SELECT over the logical tables, answered as `doc.query
  * { sql }` (`{ columns, rows, truncated, read, head_seq }`) — 5 and older have no `aiws.query`; v7: `mediaUrl(binding,
  * member?, { purpose })` and `input(name).bytes({ purpose })` give the Preview Pipeline's still for a box or the inline
- * rendition instead of the original; hosts run every version from 2 on) and the declarative interpreter version. */
-export const AIWS_HTML_API_VERSION = 7
+ * rendition. v8 adds exposed Surface parameters, bound records, pages and context actions) and the declarative interpreter version. */
+export const AIWS_HTML_API_VERSION = 8
 export const AIWS_DECLARATIVE_API_VERSION = 1
 /** The `format` of a Workspace template's `snapshot.json` (Q32). */
 export const AIWS_TEMPLATE_FORMAT = 'aiws-template/1'
 export const AIWS_MAX_SOURCE_FILES = 64
+
+export type AiwsHtmlRecord = { record_id: string; values: Record<string, unknown>; rev: number; revs: Record<string, number> }
+export type AiwsHtmlBinding = { entity_id: string; capabilities: string[]; type_id: string | null; title: string | null; selector: unknown }
+export type AiwsPageSpec = {
+  seed: string; title: string; layout: 'free' | 'flow'; config?: Record<string, unknown>
+  blocks: { id: string; payload: Record<string, unknown>; text?: string; placement?: AiwsPlacement }[]
+}
+export type AiwsHtmlContextAction = {
+  kind: 'record' | 'calendar' | 'discussion'; source: string; record: string | null; date: string | null; note: string | null
+}
+export interface AiwsHtmlHostV8 {
+  readonly version: 8
+  readonly locale: string
+  readonly host: 'block'
+  readonly bindings: Record<string, AiwsHtmlBinding>
+  readonly context: {
+    workspace_id: string; cell_id: string; surface_id: string | null; principal: string | null; config: Record<string, unknown>
+    interactive: boolean; manage: boolean; create: boolean; phone: boolean; reading: boolean
+    fullscreen?: string | null; action?: AiwsHtmlContextAction | null; agent?: boolean
+  }
+  params: {
+    get(): Promise<AiwsViewParams>
+    set(patch: AiwsViewParams): Promise<AiwsViewParams>
+    reset(keys?: string[]): Promise<AiwsViewParams>
+    watch(callback: () => void): () => void
+  }
+  input(name: string): {
+    records(): Promise<AiwsHtmlRecord[]>
+    rows(options?: { fields?: string[]; filter?: Record<string, unknown> | ((row: Record<string, unknown>) => boolean); sort?: string | string[]; limit?: number }): Promise<Record<string, unknown>[]>
+    fields(): Promise<{ id: string; name: string; type: string; options: string[] | null }[]>
+    listing(options?: Omit<AiwsDirectoryOptions, 'base_date' | 'names'>): Promise<AiwsDirectoryListing>
+  }
+  read(entityId: string, selector?: object): Promise<Record<string, unknown>>
+  submit(operations: object[], label?: string): Promise<{ status: string; detail?: string }>
+  inputs(): string[]
+  serverNow(): number
+  userState: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<unknown> }
+  watch(name: string, callback: () => void): () => void
+  emit(name: string, params?: Record<string, unknown>): Promise<{ handled: boolean; event_id: string | null }>
+  page(spec: AiwsPageSpec, open?: boolean): Promise<string>
+  openPage(seed: string): Promise<boolean>
+  expand(height: number): Promise<null>
+  confirm(text: string): Promise<boolean>
+  copy(text: string, agent?: boolean): Promise<null>
+  chooseCover(): Promise<null>
+  ready(): void
+}
 
 /**
  * One file of a source folder. `obj_id` is set when the file service holds it as a named-store FileObject (`cyfile:`):
@@ -630,7 +678,7 @@ export function checkComponent(text: string, fileNames: string[], readText?: (na
     const e = c.entry as Record<string, unknown> | undefined
     if (!e || typeof e !== 'object' || typeof e.html !== 'string') error('entry must be { html, css?, js? }')
     else for (const [k, n] of Object.entries(e)) { if (!has(n)) error(`entry.${k} ${JSON.stringify(n)} is not in the directory`); else named.add(String(n)) }
-    if (c.host_api !== undefined && ![2, 3, 4, 5, 6, 7].includes(c.host_api as number)) error('host_api: the HTML Block host speaks API 2 to 7')
+    if (c.host_api !== undefined && (!Number.isInteger(c.host_api) || Number(c.host_api) < 2 || Number(c.host_api) > AIWS_HTML_API_VERSION)) error(`host_api: the HTML Block host speaks API 2 to ${AIWS_HTML_API_VERSION}`)
     else if (typeof c.host_api === 'number' && c.host_api >= 5 && version < 5) error(`host_api ${c.host_api} ${V5_HINT}`)
     else if (c.host_api === 4 && version < 4) error(`host_api 4 ${V4_HINT}`)
     else if (c.host_api === 3 && before3) error(`host_api 3 ${V3_HINT}`)
@@ -674,6 +722,10 @@ export function compatManifest(value: unknown): AiwsManifest {
   if (version > AIWS_MANIFEST_VERSION) throw new AiwsSourceError([{ file: AIWS_MANIFEST_FILE, severity: 'error', message: `manifest_version ${version} needs a newer client (this one reads ${AIWS_MANIFEST_VERSION})` }])
   if (m.purpose !== 'aiws') throw new AiwsSourceError([{ file: AIWS_MANIFEST_FILE, severity: 'error', message: 'purpose must be aiws' }])
   if (!Array.isArray(m.controls)) throw new AiwsSourceError([{ file: AIWS_MANIFEST_FILE, severity: 'error', message: 'controls must be an array' }])
+  for (const [kind, supported] of Object.entries({ html: AIWS_HTML_API_VERSION, declarative: AIWS_DECLARATIVE_API_VERSION })) {
+    const api = (m.host_api as Record<string, unknown> | undefined)?.[kind]
+    if (typeof api === 'number' && api > supported) throw new AiwsSourceError([{ file: AIWS_MANIFEST_FILE, severity: 'error', message: `${kind} host_api ${api} needs a newer client (this one reads ${supported})` }])
+  }
   return { manifest_version: version, purpose: 'aiws', host_api: (m.host_api as Record<string, number>) ?? {}, controls: m.controls as AiwsManifestControl[], workspace_templates: Array.isArray(m.workspace_templates) ? m.workspace_templates : [] }
 }
 
@@ -959,7 +1011,7 @@ export async function writeBuildState(nfsp: NfspClient, dir: string, state: Aiws
   await writeHomeFile(nfsp, dir, AIWS_BUILD_STATE_FILE, encoder.encode(`${JSON.stringify(state, null, 2)}\n`))
 }
 
-export interface AiwsBuildOptions { folderId?: string; force?: boolean; dryRun?: boolean; upload?: AiwsUploader; migration?: Record<string, AiwsMigration> }
+export interface AiwsBuildOptions { idSeed?: string; folderId?: string; force?: boolean; dryRun?: boolean; upload?: AiwsUploader; migration?: Record<string, AiwsMigration> }
 
 /**
  * Build the control in `dir` into a Workspace: collect the files, call `ext.build` with the base recorded in
@@ -972,6 +1024,7 @@ export async function buildControl(client: AiwsExtRpc, nfsp: NfspClient, workspa
   const base = state && state.workspace_id === workspaceId ? { def_rev: state.def_rev, dir_rev: state.dir_rev } : undefined
   const result = await client.extBuild(workspaceId, {
     files: await buildFiles(nfsp, files, opts.upload),
+    ...(opts.idSeed ? { id_seed: opts.idSeed } : {}),
     ...(opts.folderId ? { folder_id: opts.folderId } : {}),
     ...(base ? { expect: base } : {}),
     ...(opts.force ? { force: true } : {}),
