@@ -18,6 +18,7 @@ export type SessionScope =
   | 'account_self'
   | 'msg_group'
   | 'aiworkspace'
+  | 'aiworkspace_list'
   | 'homestation'
   | 'aicc'
   | 'msg_inbox'
