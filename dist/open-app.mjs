@@ -8,6 +8,8 @@ function readAppWindowDeclaration(value) {
     allow_maximize: v.allow_maximize !== false,
     mobile_header: v.mobile_header === "standard" ? "standard" : "immersive"
   };
+  if (v.mobile_browser_open === "desktop" || v.mobile_browser_open === "tab")
+    declaration.mobile_browser_open = v.mobile_browser_open;
   for (const key of ["width", "height", "min_width", "min_height"]) {
     const size = v[key];
     if (typeof size === "number" && Number.isFinite(size) && size >= 1)

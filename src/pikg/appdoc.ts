@@ -894,6 +894,7 @@ const APP_WINDOW_CHOICES: Record<string, readonly string[]> = {
   instance: ['single', 'multi'],
   default_mode: ['windowed', 'maximized'],
   mobile_header: ['immersive', 'standard'],
+  mobile_browser_open: ['desktop', 'tab'],
 }
 const APP_WINDOW_SIZES = ['width', 'height', 'min_width', 'min_height']
 const APP_WINDOW_FLAGS = ['resizable', 'allow_minimize', 'allow_maximize']

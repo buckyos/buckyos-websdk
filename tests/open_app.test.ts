@@ -15,6 +15,13 @@ describe('resolveOpenApp', () => {
 })
 
 describe('window declarations', () => {
+  it('preserves only explicit mobile browser choices, independently of the header', () => {
+    for (const choice of ['desktop', 'tab']) {
+      expect(readAppWindowDeclaration({ mobile_browser_open: choice }).mobile_browser_open).toBe(choice)
+    }
+    expect(readAppWindowDeclaration({ mobile_header: 'standard' })).not.toHaveProperty('mobile_browser_open')
+    expect(readAppWindowDeclaration({ mobile_browser_open: 'windowed' })).not.toHaveProperty('mobile_browser_open')
+  })
   it.each(vectors.declarations.map(v => [v.name, v] as const))('%s', (_name, v) => {
     expect(readAppWindowDeclaration(v.value)).toEqual(v.expected)
   })

@@ -29,6 +29,7 @@ export interface AppWindowDeclaration {
   allow_maximize: boolean
   /** The phone header: `immersive` (the default) floats over the App's page, which runs to the top of the screen; `standard` sits on its own ground above it. */
   mobile_header: 'immersive' | 'standard'
+  mobile_browser_open?: 'desktop' | 'tab'
 }
 
 /** Reads a declaration leniently: a missing or invalid field takes its default. */
@@ -42,6 +43,7 @@ export function readAppWindowDeclaration(value: unknown): AppWindowDeclaration {
     allow_maximize: v.allow_maximize !== false,
     mobile_header: v.mobile_header === 'standard' ? 'standard' : 'immersive',
   }
+  if (v.mobile_browser_open === 'desktop' || v.mobile_browser_open === 'tab') declaration.mobile_browser_open = v.mobile_browser_open
   for (const key of ['width', 'height', 'min_width', 'min_height'] as const) {
     const size = v[key]
     if (typeof size === 'number' && Number.isFinite(size) && size >= 1) declaration[key] = Math.round(size)

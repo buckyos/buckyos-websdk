@@ -32092,7 +32092,8 @@ function isUsageError(error) {
 const APP_WINDOW_CHOICES = {
   instance: ["single", "multi"],
   default_mode: ["windowed", "maximized"],
-  mobile_header: ["immersive", "standard"]
+  mobile_header: ["immersive", "standard"],
+  mobile_browser_open: ["desktop", "tab"]
 };
 const APP_WINDOW_SIZES = ["width", "height", "min_width", "min_height"];
 const APP_WINDOW_FLAGS = ["resizable", "allow_minimize", "allow_maximize"];
@@ -35951,4 +35952,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-c5eb58ae.mjs.map
+//# sourceMappingURL=aiws_write-49a5379e.mjs.map

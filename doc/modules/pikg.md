@@ -113,7 +113,7 @@ Agent 模板的骨架只有起步需要的几个文件；完整的 `agent.toml` 
 
 Desktop 使用 `links.app_icon_url`，支持 HTTPS 地址、小图片 data URL，或在应用有 Web 地址时使用相对路径。`./icon.svg` 相对于应用的 Web 地址，文件需要随应用提供；`/icon.svg` 则相对于 Desktop 所在站点。网页 favicon 不会自动成为应用图标。此元数据控制应用的展示图标，不会自动在 Desktop 创建快捷方式。
 
-`window` 声明 Desktop 和 BuckyOS 客户端怎样显示应用的窗口，字段都可以不写，缺省值如下：
+`window` 声明 Desktop 和 BuckyOS 客户端怎样显示应用的窗口。字段都可以省略。下面的应用选择在手机浏览器的桌面内打开。
 
 ```json
 "window": {
@@ -123,11 +123,14 @@ Desktop 使用 `links.app_icon_url`，支持 HTTPS 地址、小图片 data URL�
   "resizable": true,
   "allow_minimize": true,
   "allow_maximize": true,
-  "mobile_header": "immersive"
+  "mobile_header": "immersive",
+  "mobile_browser_open": "desktop"
 }
 ```
 
 `instance` 为 `single`（应用只有一个窗口）或 `multi`（按窗口路径多开）；`default_mode` 为 `windowed` 或 `maximized`；四个尺寸是 1 到 16384 的整数，没有缺省值，最小尺寸不能大于对应的尺寸；`resizable: false` 是固定大小；`mobile_header` 是手机上的标题行类型：`immersive`（全面屏，标题行浮在应用页面上，页面从屏幕顶边开始画）或 `standard`（标题行有整条底色，页面从它下方开始），见 [SDK 说明](../../SDK.md#移动端的-header)。未知字段和非法值会在 build 时拒绝。打开规则见 [SDK 说明](../../SDK.md#打开应用)。
+
+`mobile_browser_open` 只对手机浏览器里有独立站点的应用生效。`desktop` 使用 Desktop 的窗口和任务栏，站点须允许 Desktop 嵌入。用户可从标题栏菜单在新标签页打开站点。`tab` 或省略该字段时，点击应用会打开新标签页，无用户手势的链接在当前页跳转。省略的字段不会写入 AppDoc。
 
 ## 4. `dapp_meta/pikg.json`
 
