@@ -247,6 +247,16 @@ Deno.test('table verbs read the table and the records, then commit by field id, 
     { ref: { entity_id: 'sales', selector: { kind: 'table_cell', record_id: 'r1', field_id: 'f_c' } } })
   await assertRejects(() => run('table', { workspace_id: 'ws_a', action: 'base-date', table: 'sales' }, clients), 'AIWS_USAGE')
   await assertRejects(() => run('table', { workspace_id: 'ws_a', action: 'base-date', table: 'sales', date: 'tomorrow' }, clients), 'AIWS_USAGE')
+  // the view part and what the table says about itself are keys of the table too: printed without a definition, set with one
+  assertEquals(await run('table', { workspace_id: 'ws_a', action: 'view', table: 'sales' }, clients), { table: 'sales', data_mode: 'embedded', view: null, computed_fields: [], diagnostics: [] })
+  const view = { tables: { c: { entity_id: 'customers' } }, columns: { f_c: '(SELECT c.name FROM c WHERE c._id = self.f_s)' } }
+  await run('table', { workspace_id: 'ws_a', action: 'view', table: 'sales', json: JSON.stringify(view) }, clients)
+  assertEquals(calls.at(-1)?.params.operations, [{ op: 'entity.set_keys', entity_id: 'sales', keys: [{ key: 'view', value: view, expect: { rev: 0 } }] }])
+  await run('table', { workspace_id: 'ws_a', action: 'config', table: 'sales', json: '{"layout":"cards","card":{"mode":"summary","title":"f_c"}}' }, clients)
+  assertEquals(calls.at(-1)?.params.operations, [{ op: 'entity.set_keys', entity_id: 'sales', keys: [{ key: 'config', value: { layout: 'cards', card: { mode: 'summary', title: 'f_c' } }, expect: { rev: 0 } }] }])
+  await run('table', { workspace_id: 'ws_a', action: 'config', table: 'sales', off: true }, clients)
+  assertEquals(calls.at(-1)?.params.operations, [{ op: 'entity.unset_keys', entity_id: 'sales', keys: [{ key: 'config', expect: { rev: 0 } }] }])
+  await assertRejects(() => run('table', { workspace_id: 'ws_a', action: 'view', table: 'sales', json: '[]' }, clients), 'AIWS_USAGE')
   // a refusal of a helper (an unknown field) is the CLI's error, with its code
   await assertRejects(() => run('table', { workspace_id: 'ws_a', action: 'add', table: 'sales', values: '{"Nope":1}' }, clients), 'INVALID_SCHEMA')
   // a conflict carries the conflicting cells

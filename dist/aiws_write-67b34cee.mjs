@@ -34920,8 +34920,6 @@ function optionOf(field, value) {
 function cellValue(field, value) {
   if (value === null || value === void 0)
     return null;
-  if (isRecord(value) && "$formula" in value)
-    return value;
   const bad = (what) => failure(`field "${field.name}" (${field.type}) takes ${what}, not ${JSON.stringify(value)}`);
   switch (field.type) {
     case "text":
@@ -35134,6 +35132,12 @@ function tableBaseDate(table, base) {
   if (base && base.ref !== void 0 && base.date !== void 0)
     throw failure("a base date is { date } or { ref }, not both", "INVALID_OPERATION");
   return tableKey(table, "base_date", base ? { ...base.ref !== void 0 ? { ref: base.ref } : { date: base.date ?? null }, ...base.name ? { name: base.name } : {}, ...base.tz ? { tz: base.tz } : {} } : null);
+}
+function tableView(table, view) {
+  return tableKey(table, "view", view);
+}
+function tableConfig(table, config) {
+  return tableKey(table, "config", config);
 }
 function tableKey(table, key, value) {
   var _a2, _b2;
@@ -35886,22 +35890,24 @@ export {
   optionAdd as cB,
   tableTree as cC,
   tableBaseDate as cD,
-  textAppend as cE,
-  textReplaceBlock as cF,
-  textReplaceAll as cG,
-  textDeleteBlocks as cH,
-  rename as cI,
-  move as cJ,
-  placeViewport as cK,
-  setProps as cL,
-  folderCreate as cM,
-  canvasCreate as cN,
-  blockCreate as cO,
-  commitOps as cP,
-  markdownToBlocks as cQ,
-  importFiles as cR,
-  ensureUploaded as cS,
-  releaseImportSession as cT,
+  tableView as cE,
+  tableConfig as cF,
+  textAppend as cG,
+  textReplaceBlock as cH,
+  textReplaceAll as cI,
+  textDeleteBlocks as cJ,
+  rename as cK,
+  move as cL,
+  placeViewport as cM,
+  setProps as cN,
+  folderCreate as cO,
+  canvasCreate as cP,
+  blockCreate as cQ,
+  commitOps as cR,
+  markdownToBlocks as cS,
+  importFiles as cT,
+  ensureUploaded as cU,
+  releaseImportSession as cV,
   COMPUTER_ELEMENT_STATES as ca,
   COMPUTER_ELEMENT_ACTIONS as cb,
   ExecutorClient as cc,
@@ -35952,4 +35958,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-49a5379e.mjs.map
+//# sourceMappingURL=aiws_write-67b34cee.mjs.map

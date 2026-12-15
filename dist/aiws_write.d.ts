@@ -101,8 +101,7 @@ export declare function fieldNamed(table: AiwsTableRead, key: string): AiwsField
  * or `USD 12.50`, an object reference `{ entity_id }` or an entity id (a path must be resolved first), a record
  * reference (`ref_table`) the record's id, a person a principal id (several: an array or `a; b`), a json field an
  * object or its JSON text. A date or a datetime of a table with a base date also takes a relative value, loosely
- * written (`-3`, `-3d`, `D+2`, `D0 9:15`: stored as `D-3`, `D2`, `D0T09:15`). A `{ "$formula" }` object passes as it
- * is; `null` stays `null` (unset). */
+ * written (`-3`, `-3d`, `D+2`, `D0 9:15`: stored as `D-3`, `D2`, `D0T09:15`). `null` stays `null` (unset). */
 export declare function cellValue(field: AiwsFieldRead, value: unknown): Json;
 /** `table.insert_records` of rows keyed by field name (or field id), values in display form (`cellValue`). A row's
  * `_id` (when no field is named so) is its record id; one is generated otherwise. */
@@ -174,6 +173,16 @@ export declare function tableBaseDate(table: AiwsEntityRead, base: {
     name?: string;
     tz?: string;
 } | null): Op;
+/** A table's view part (`view`): `{ tables: { <alias>: { entity_id } }, columns: { <field_id>: "<expression>" } }` on
+ * a table with records — each named field (declared with `table.add_field` first) is computed per record, `self` is
+ * the record's own row, columns are read by field id — or `{ tables, sql, row_key }` on a table created with
+ * `data_mode: "view"`, whose rows are the SELECT's result. The service checks the SQL when it is saved and refuses
+ * what it cannot read; `null` removes the part. Needs the table's `structure`. */
+export declare function tableView(table: AiwsEntityRead, view: Json | null): Op;
+/** What a table says about how it is shown and filled in (`config`): `{ layout?, card?, form?, forms?, displays? }` —
+ * the display mode and card its Blocks start from, its form definitions and the named ways to show it. `null` removes
+ * it. Needs the table's `structure`. */
+export declare function tableConfig(table: AiwsEntityRead, config: Json | null): Op;
 /** `richtext.insert_blocks` of `markdown` (`markdownToBlocks`) at the end of the document. */
 export declare function textAppend(doc: AiwsRichTextRead | string, markdown: string, opts?: {
     prefix?: string;

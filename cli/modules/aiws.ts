@@ -28,7 +28,9 @@ import {
   tableDelete,
   tableInsert,
   tableSet,
+  tableConfig,
   tableTree,
+  tableView,
   templateDir,
   textAppend,
   textDeleteBlocks,
@@ -597,7 +599,7 @@ async function markdownInput(input: Record<string, unknown>): Promise<string> {
 
 const tableCommand: CommandDefinition = {
   verb: 'table',
-  summary: 'Write a table: `add <table> --values` (records), `set <table> <record_id> --values` (cells), `rm <table> <record_id>[,…]`, `field-add <table> --name --type`, `option-add <table> <field> <label>`, `tree <table> --parent <field>` (a tree of its records), `base-date <table> --date` (the day relative dates count from)',
+  summary: 'Write a table: `add <table> --values` (records), `set <table> <record_id> --values` (cells), `rm <table> <record_id>[,…]`, `field-add <table> --name --type`, `option-add <table> <field> <label>`, `tree <table> --parent <field>` (a tree of its records), `base-date <table> --date` (the day relative dates count from), `view <table> [--json]` (its view part: computed columns or the SELECT of a query table), `config <table> [--json]` (its forms, displays and card)',
   description: '--values is JSON keyed by field name with display values (a select takes its label, a multi-select labels, a reference an entity id, a record reference a record id, a person a principal id or several as an array; null clears a cell on set); add takes an object or an array of them, "_id" naming a record id. A date or datetime of a table with a base date also takes a day counted from it, written loosely: -3, -3d, D+2, "D0 9:15" are stored as D-3, D2, D0T09:15 (D0 is the base date itself). Each change is expected at the version just read: a concurrent change of the same cell is a REVISION_CONFLICT (read again). field-add --type: text, number, decimal, boolean, date, datetime, select, multi_select, object_ref, person, currency, json; --options gives a select its labels; --default is what new records get when they do not give the field (a display value, like --values: a select takes its label; not on object_ref); --record-of <table> makes an object_ref a record reference to that table\'s records ("." is this table: a parent field); --multiple lets a person field hold several people. tree declares the table a tree: --parent names the record reference to the table itself, --order a text field of order keys among siblings; --off removes the declaration. A tree table reads in tree order (cat indents its title column by level). base-date sets the day relative dates count from: --date YYYY-MM-DD (--date none: declared, not decided yet: relative values stay as written), or --ref-table / --ref-record / --ref-field to use a date cell kept in another table; --name says what the day is called, --tz (IANA) is the zone of relative times without an offset; --off removes it (refused while the table holds relative values). tree and base-date need the table\'s structure capability.',
   positionals: [
     { name: 'action', description: 'add | set | rm | field-add | option-add | tree | base-date', required: true },
@@ -621,13 +623,16 @@ const tableCommand: CommandDefinition = {
     { name: 'ref-record', property: 'ref_record', description: 'base-date: the record of --ref-table', type: 'string' },
     { name: 'ref-field', property: 'ref_field', description: 'base-date: the date field of --ref-table (name or id)', type: 'string' },
     { name: 'tz', property: 'tz', description: 'base-date: the IANA zone of relative times without an offset', type: 'string' },
-    { name: 'off', property: 'off', description: 'tree / base-date: remove the declaration', type: 'boolean' },
+    { name: 'off', property: 'off', description: 'tree / base-date / view / config: remove the declaration', type: 'boolean' },
+    { name: 'json', property: 'json', description: 'view / config: the definition as JSON (without it the current one is printed)', type: 'string' },
+    { name: 'json-file', property: 'json_file', description: 'view / config: the definition from a local JSON file', type: 'string' },
   ],
   inputSchema: workspaceInput({
-    action: { type: 'string', enum: ['add', 'set', 'rm', 'field-add', 'option-add', 'tree', 'base-date'] }, table: { type: 'string', minLength: 1 }, target: { type: 'string' }, label: { type: 'string' },
+    action: { type: 'string', enum: ['add', 'set', 'rm', 'field-add', 'option-add', 'tree', 'base-date', 'view', 'config'] }, table: { type: 'string', minLength: 1 }, target: { type: 'string' }, label: { type: 'string' },
     values: { type: 'string' }, name: { type: 'string' }, type: { type: 'string' }, options: { type: 'string' }, default: { type: 'string' },
     record_of: { type: 'string' }, multiple: { type: 'boolean' }, parent: { type: 'string' }, order: { type: 'string' }, date: { type: 'string' },
     ref_table: { type: 'string' }, ref_record: { type: 'string' }, ref_field: { type: 'string' }, tz: { type: 'string' }, off: { type: 'boolean' },
+    json: { type: 'string' }, json_file: { type: 'string' },
   }, ['action', 'table']),
   outputSchema: OBJECT_OUTPUT,
   resultSchemaVersion: 1,
@@ -645,6 +650,9 @@ const tableCommand: CommandDefinition = {
     'buckyos aiws table tree /data/筹备 --parent 上级 --order order --workspace ws_abc',
     'buckyos aiws table base-date /data/筹备 --date 2027-03-24 --name 出发日 --tz Asia/Tokyo --workspace ws_abc',
     'buckyos aiws table set /data/筹备 r123 --values \'{"截止":"-3"}\' --workspace ws_abc',
+    'buckyos aiws table view /data/行程 --workspace ws_abc',
+    'buckyos aiws table view /data/行程 --json \'{"tables":{"places":{"entity_id":"places"}},"columns":{"place_address":"(SELECT l.address FROM places AS l WHERE l._id = self.place)"}}\' --workspace ws_abc',
+    'buckyos aiws table config /data/地点 --json-file ./places-config.json --workspace ws_abc',
   ],
   handler: (ctx, input) => writing(async () => {
     const ws = requiredInputString(input, 'workspace_id')
@@ -719,8 +727,26 @@ const tableCommand: CommandDefinition = {
         const op = tableBaseDate(table as never, { ...base, ...(name ? { name } : {}), ...(tz ? { tz } : {}) })
         return { ...await commit(ctx, ws, [op], 'set the base date'), table: table.entity_id, base_date: (op.keys as { value: unknown }[])[0].value }
       }
+      case 'view':
+      case 'config': {
+        const payload = (table.content as { payload?: Record<string, unknown>; diagnostics?: unknown[] } | undefined)?.payload ?? {}
+        const shown = { table: table.entity_id, data_mode: payload.data_mode ?? 'embedded', [action]: payload[action] ?? null }
+        if (input.off === true) return { ...await commit(ctx, ws, [action === 'view' ? tableView(table as never, null) : tableConfig(table as never, null)], `remove the table's ${action}`), table: table.entity_id }
+        const text = inputString(input, 'json'), file = inputString(input, 'json_file')
+        if (text !== undefined && file !== undefined) throw new UsageError('AIWS_USAGE', '--json and --json-file are exclusive')
+        if (text === undefined && file === undefined) {
+          const diagnostics = (table.content as { diagnostics?: unknown[] } | undefined)?.diagnostics ?? []
+          const computed = new Set(Object.keys((payload.view as { columns?: Record<string, unknown> } | undefined)?.columns ?? {}))
+          const fields: { field_id: string; name: string; type: string }[] = table.content?.fields ?? []
+          return { ...shown, ...(action === 'view' ? { computed_fields: fields.filter((f) => computed.has(f.field_id)).map((f) => ({ field_id: f.field_id, name: f.name, type: f.type })), diagnostics } : {}) }
+        }
+        const value = jsonArg(text ?? await getHost().readTextFile(file!), text !== undefined ? '--json' : '--json-file')
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new UsageError('AIWS_USAGE', `${action}: a JSON object`)
+        const op = action === 'view' ? tableView(table as never, value as never) : tableConfig(table as never, value as never)
+        return { ...await commit(ctx, ws, [op], `set the table's ${action}`), table: table.entity_id, [action]: value }
+      }
       default:
-        throw new UsageError('AIWS_USAGE', `table: add, set, rm, field-add, option-add, tree or base-date, not ${action}`)
+        throw new UsageError('AIWS_USAGE', `table: add, set, rm, field-add, option-add, tree, base-date, view or config, not ${action}`)
     }
   }),
 }

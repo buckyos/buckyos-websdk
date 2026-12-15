@@ -115,11 +115,9 @@ function optionOf(field: AiwsFieldRead, value: string): string {
  * or `USD 12.50`, an object reference `{ entity_id }` or an entity id (a path must be resolved first), a record
  * reference (`ref_table`) the record's id, a person a principal id (several: an array or `a; b`), a json field an
  * object or its JSON text. A date or a datetime of a table with a base date also takes a relative value, loosely
- * written (`-3`, `-3d`, `D+2`, `D0 9:15`: stored as `D-3`, `D2`, `D0T09:15`). A `{ "$formula" }` object passes as it
- * is; `null` stays `null` (unset). */
+ * written (`-3`, `-3d`, `D+2`, `D0 9:15`: stored as `D-3`, `D2`, `D0T09:15`). `null` stays `null` (unset). */
 export function cellValue(field: AiwsFieldRead, value: unknown): Json {
   if (value === null || value === undefined) return null
-  if (isRecord(value) && '$formula' in value) return value as Json
   const bad = (what: string) => failure(`field "${field.name}" (${field.type}) takes ${what}, not ${JSON.stringify(value)}`)
   switch (field.type) {
     case 'text':
@@ -336,6 +334,22 @@ export function tableBaseDate(table: AiwsEntityRead, base: { date?: string | nul
   if (base && base.ref === undefined && base.date === undefined) throw failure('a base date is { date } (null: not decided yet) or { ref }', 'INVALID_OPERATION')
   if (base && base.ref !== undefined && base.date !== undefined) throw failure('a base date is { date } or { ref }, not both', 'INVALID_OPERATION')
   return tableKey(table, 'base_date', base ? { ...(base.ref !== undefined ? { ref: base.ref } : { date: base.date ?? null }), ...(base.name ? { name: base.name } : {}), ...(base.tz ? { tz: base.tz } : {}) } : null)
+}
+
+/** A table's view part (`view`): `{ tables: { <alias>: { entity_id } }, columns: { <field_id>: "<expression>" } }` on
+ * a table with records — each named field (declared with `table.add_field` first) is computed per record, `self` is
+ * the record's own row, columns are read by field id — or `{ tables, sql, row_key }` on a table created with
+ * `data_mode: "view"`, whose rows are the SELECT's result. The service checks the SQL when it is saved and refuses
+ * what it cannot read; `null` removes the part. Needs the table's `structure`. */
+export function tableView(table: AiwsEntityRead, view: Json | null): Op {
+  return tableKey(table, 'view', view)
+}
+
+/** What a table says about how it is shown and filled in (`config`): `{ layout?, card?, form?, forms?, displays? }` —
+ * the display mode and card its Blocks start from, its form definitions and the named ways to show it. `null` removes
+ * it. Needs the table's `structure`. */
+export function tableConfig(table: AiwsEntityRead, config: Json | null): Op {
+  return tableKey(table, 'config', config)
 }
 
 function tableKey(table: AiwsEntityRead, key: string, value: Json | null): Op {

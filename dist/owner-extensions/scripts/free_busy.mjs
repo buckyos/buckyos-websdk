@@ -618,6 +618,7 @@ obj([
   F("lang", str)
 ], true);
 const FOOTPRINT_FIELDS = [
+  F("origin", obj([F("url", str), F("app_id", str), F("workspace_id", str), F("source_id", str), F("record_id", str)])),
   F("v", u64, { req: true }),
   F("actor", str, { req: true }),
   F("visit_id", str, { req: true }),
