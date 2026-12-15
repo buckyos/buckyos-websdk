@@ -213,11 +213,12 @@ export type AiwsDirectoryOptions = {
   footprint_fields?: Partial<Record<'added_by' | 'object_id' | 'place' | 'item', string>>
   item_fields?: Partial<Record<'place' | 'date' | 'time' | 'duration' | 'title' | 'timezone', string>>
 }
+export type AiwsDirectoryMember = Record<string, unknown> & { object_id?: string; duration_ms?: number }
 export type AiwsDirectoryListing = {
-  entity_id: string; mount: string | null; truncated: boolean
+  entity_id: string; mount: string | null; truncated: boolean; photo_comments?: boolean
   places?: { record_id: string; values: Record<string, unknown> }[]
   items?: { record_id: string; values: Record<string, unknown> }[]
-  members: Record<string, Record<string, unknown>>; can: { append: boolean; update: boolean }; raters: number
+  members: Record<string, AiwsDirectoryMember>; can: { append: boolean; update: boolean }; raters: number
 }
 export type AiwsTableView = { cell_id: string; params?: AiwsViewParams }
 export type AiwsViewPage = {
@@ -725,7 +726,7 @@ export class AiWorkspaceClient {
     return this.call<AiwsDirectoryListing>('dir.list', { workspace_id, entity_id, ...options })
   }
   dirQuery(workspace_id: string, entity_ids: string[], options: Omit<AiwsDirectoryOptions, 'names'> & { filter?: unknown; sort?: unknown; group_by?: string; top_per_group?: number; limit?: number; params?: Record<string, unknown> } = {}) {
-    return this.call<{ items: (Record<string, unknown> & { entity_id: string; name: string; object_id?: string })[] }>('dir.query', { workspace_id, entity_ids, ...options })
+    return this.call<{ items: (AiwsDirectoryMember & { entity_id: string; name: string })[]; truncated?: boolean }>('dir.query', { workspace_id, entity_ids, ...options })
   }
 
   // ---- Block-controls (code-registered layouts such as the mind map)

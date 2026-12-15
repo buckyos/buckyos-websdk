@@ -236,10 +236,15 @@ export type AiwsDirectoryOptions = {
     footprint_fields?: Partial<Record<'added_by' | 'object_id' | 'place' | 'item', string>>;
     item_fields?: Partial<Record<'place' | 'date' | 'time' | 'duration' | 'title' | 'timezone', string>>;
 };
+export type AiwsDirectoryMember = Record<string, unknown> & {
+    object_id?: string;
+    duration_ms?: number;
+};
 export type AiwsDirectoryListing = {
     entity_id: string;
     mount: string | null;
     truncated: boolean;
+    photo_comments?: boolean;
     places?: {
         record_id: string;
         values: Record<string, unknown>;
@@ -248,7 +253,7 @@ export type AiwsDirectoryListing = {
         record_id: string;
         values: Record<string, unknown>;
     }[];
-    members: Record<string, Record<string, unknown>>;
+    members: Record<string, AiwsDirectoryMember>;
     can: {
         append: boolean;
         update: boolean;
@@ -942,11 +947,11 @@ export declare class AiWorkspaceClient {
         limit?: number;
         params?: Record<string, unknown>;
     }): Promise<{
-        items: (Record<string, unknown> & {
+        items: (AiwsDirectoryMember & {
             entity_id: string;
             name: string;
-            object_id?: string;
         })[];
+        truncated?: boolean | undefined;
     }>;
     controlsList(): Promise<Record<string, unknown>>;
     controlsDescribe(kind: string): Promise<Record<string, unknown>>;
