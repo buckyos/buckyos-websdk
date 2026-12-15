@@ -13,7 +13,8 @@
 import { base64UrlDecodeToBytes, decodeJwtHeaderWithoutVerify, verifyJwtEdDSA } from './namelib'
 import type { Ed25519Jwk } from './types'
 import { ObjId, OBJ_TYPE_FILE, buildNamedObjectByJson, sha256Utf8, bytesToHex } from './ndn_types'
-import { OBJ_TYPE_EVENT, OBJ_TYPE_MAIL, OBJ_TYPE_ORDER, OBJ_TYPE_PRODUCT } from './feed_object'
+import { OBJ_TYPE_EVENT, OBJ_TYPE_FOOTPRINT, OBJ_TYPE_MAIL, OBJ_TYPE_ORDER, OBJ_TYPE_PRODUCT } from './feed_object'
+export { OBJ_TYPE_FOOTPRINT } from './feed_object'
 import {
     MAX_SAFE, RUST_ANY_WHITESPACE, RUST_SURROUNDING_WHITESPACE, RUST_WHITESPACE, arr, bool, charCount, f64, fromJsonChecked, hasFloat,
     invalid, isHttpUrl, obj, str, strmap, u64, utf8Length, type FieldSpec, type Shape,
@@ -945,11 +946,9 @@ export function mailObjectFromJsonChecked(value: unknown): [MailObject, ObjId] {
     return fromJsonChecked(OBJ_TYPE_MAIL, value, MAIL_SHAPE, validateMailObject)
 }
 
-// ---- any of the four
-
-export type RecordObjType = typeof OBJ_TYPE_PRODUCT | typeof OBJ_TYPE_ORDER | typeof OBJ_TYPE_EVENT | typeof OBJ_TYPE_MAIL
-export type RecordObject = ProductObject | OrderObject | EventObject | MailObject
-export const RECORD_OBJ_TYPES: readonly RecordObjType[] = [OBJ_TYPE_PRODUCT, OBJ_TYPE_ORDER, OBJ_TYPE_EVENT, OBJ_TYPE_MAIL]
+export const RECORD_OBJ_TYPES = [OBJ_TYPE_PRODUCT, OBJ_TYPE_ORDER, OBJ_TYPE_EVENT, OBJ_TYPE_MAIL, OBJ_TYPE_FOOTPRINT] as const
+export type RecordObjType = typeof RECORD_OBJ_TYPES[number]
+export type RecordObject = ProductObject | OrderObject | EventObject | MailObject | FootprintObject
 
 /** The checked parse of a noun object of `objType`. */
 export function recordObjectFromJsonChecked(objType: RecordObjType, value: unknown): [RecordObject, ObjId] {
@@ -957,6 +956,7 @@ export function recordObjectFromJsonChecked(objType: RecordObjType, value: unkno
         case OBJ_TYPE_PRODUCT: return productObjectFromJsonChecked(value)
         case OBJ_TYPE_ORDER: return orderObjectFromJsonChecked(value)
         case OBJ_TYPE_EVENT: return eventObjectFromJsonChecked(value)
+        case OBJ_TYPE_FOOTPRINT: return footprintObjectFromJsonChecked(value)
         case OBJ_TYPE_MAIL: return mailObjectFromJsonChecked(value)
         default: throw invalid(`not a record type: ${String(objType)}`)
     }
@@ -968,6 +968,7 @@ export function validateRecordObject(objType: RecordObjType, record: RecordObjec
         case OBJ_TYPE_PRODUCT: return validateProductObject(record as ProductObject)
         case OBJ_TYPE_ORDER: return validateOrderObject(record as OrderObject)
         case OBJ_TYPE_EVENT: return validateEventObject(record as EventObject)
+        case OBJ_TYPE_FOOTPRINT: return validateFootprintObject(record as FootprintObject)
         case OBJ_TYPE_MAIL: return validateMailObject(record as MailObject)
         default: throw invalid(`not a record type: ${String(objType)}`)
     }
@@ -985,6 +986,7 @@ export function recordObjectId(objType: RecordObjType, record: RecordObject): Ob
  */
 export function recordKey(objType: RecordObjType, record: RecordObject): string {
     switch (objType) {
+        case OBJ_TYPE_FOOTPRINT: return footprintIdentityKey(record as FootprintObject)
         case OBJ_TYPE_PRODUCT: {
             const p = record as ProductObject
             return p.site_id !== undefined ? `prod:${p.site}/${p.site_id}` : `prod:${p.url}`
@@ -1012,6 +1014,7 @@ export function recordKey(objType: RecordObjType, record: RecordObject): string 
 /** The files a noun object holds (its children in the named store). */
 export function recordChildObjs(objType: RecordObjType, record: RecordObject): string[] {
     switch (objType) {
+        case OBJ_TYPE_FOOTPRINT: return footprintChildObjs(record as FootprintObject)
         case OBJ_TYPE_PRODUCT: return [...((record as ProductObject).images ?? [])]
         case OBJ_TYPE_ORDER: {
             const o = record as OrderObject
@@ -1030,11 +1033,16 @@ export function recordChildObjs(objType: RecordObjType, record: RecordObject): s
     }
 }
 
-export const OBJ_TYPE_FOOTPRINT = 'cyfoot'
 export type FootprintKind = 'arrive' | 'leave' | 'checkin'
+export type FootprintOrigin = ({ url: string; app_id?: string } | { app_id: string; url?: string }) & {
+    workspace_id?: string
+    source_id?: string
+    record_id?: string
+}
 export interface FootprintObject {
     v: 1
     actor: string
+    origin?: FootprintOrigin
     visit_id: string
     kind: FootprintKind
     occurred_at_ms: number
@@ -1047,6 +1055,7 @@ export interface FootprintObject {
     attachments?: string[]
 }
 const FOOTPRINT_FIELDS = [
+    F('origin', obj([F('url', str), F('app_id', str), F('workspace_id', str), F('source_id', str), F('record_id', str)])),
     F('v', u64, { req: true }), F('actor', str, { req: true }), F('visit_id', str, { req: true }),
     F('kind', str, { req: true }), F('occurred_at_ms', u64, { req: true }), F('place', PLACE, { req: true }),
     F('tz', str), F('companions', arr(obj([F('name', str, { req: true }), F('did', str)])), OPT_LIST),
@@ -1073,6 +1082,16 @@ function checkFootprintJson(v: unknown): void {
 function checkFootprint(f: FootprintObject): void {
     if (f.v !== 1) throw invalid('unsupported footprint version')
     checkDid(f.actor)
+    if (f.origin) {
+        const { url, app_id } = f.origin
+        if (url !== undefined) {
+            checkUrl('origin.url', url)
+            if (!/^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(url) || url.includes('\\') || RUST_ANY_WHITESPACE.test(url)) {
+                throw invalid('origin.url must be an absolute HTTP(S) URL without credentials')
+            }
+        } else if (app_id === undefined) throw invalid('origin requires url or app_id')
+        for (const k of ['app_id', 'workspace_id', 'source_id', 'record_id'] as const) checkOptLine('origin.' + k, f.origin[k], 256)
+    }
     if (!/^[0-9a-f]{32}$/.test(f.visit_id)) throw invalid('invalid visit_id')
     checkOneOf('kind', f.kind, ['arrive', 'leave', 'checkin'])
     if (f.occurred_at_ms > 253402300799999) throw invalid('invalid occurred_at_ms')
@@ -1171,6 +1190,8 @@ export function buildFootprint(input: FootprintInput, original?: FootprintObject
         title: line(input.title), note: input.note?.replace(/\r\n?/g, '\n').replace(CONTROL, '').replace(RUST_WS_EDGES, ''),
         stamp: input.stamp, attachments: input.attachments,
     })
+    const origin = original?.origin ?? input.origin
+    if (origin !== undefined) Object.assign(f, { origin })
     if (f.tz) new Intl.DateTimeFormat('en', { timeZone: f.tz })
     for (const [key, value] of Object.entries(original ?? {})) if (key.startsWith('x_')) Object.assign(f, { [key]: value })
     return footprintObjectFromJsonChecked(f)[0]

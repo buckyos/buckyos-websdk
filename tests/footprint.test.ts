@@ -24,6 +24,25 @@ test('Rust footprint vectors, reordered keys, raw JSON and JWT claims', () => {
 
 import { footprintToRecord, footprintDurations, footprintTimeChoices, redactFootprint, addFootprint, importFootprint } from '../src/aiws_footprint_record'
 
+test('origin stays with the original footprint across edits and imports, but not redacted copies', () => {
+    const original = vectors.valid[3].object
+    const { origin, ...input } = original
+    const edited = ndn.buildFootprint({ ...input, title: 'Updated' }, original)
+    const [f, id] = ndn.recordObjectFromJsonChecked('cyfoot', edited)
+    expect(edited.origin).toEqual(origin)
+    expect(ndn.recordKey('cyfoot', f)).toBe(vectors.valid[3].identity_key)
+    expect(ndn.recordChildObjs('cyfoot', f)).toEqual([])
+    expect(importFootprint('other', edited, id.toString()).object.origin).toEqual(origin)
+    expect(redactFootprint(edited).origin).toBeUndefined()
+    expect(ndn.buildFootprint({ ...input, origin: { app_id: 'maps' } }).origin).toEqual({ app_id: 'maps' })
+    const url = 'https://travel.example/visits/@me?day=7#note'
+    const web = ndn.buildFootprint({ ...input, origin: { url } })
+    expect(web.origin).toEqual({ url })
+    expect(ndn.buildFootprint({ ...input, title: 'Updated' }, web).origin).toEqual({ url })
+    expect(redactFootprint(web).origin).toBeUndefined()
+    expect(() => ndn.buildFootprint({ ...input, origin: {} })).toThrow()
+})
+
 test('record projection, pairing, hidden endpoints, DST and sharing', () => {
     const [a,b,c] = vectors.valid.map((v: { object: ndn.FootprintObject }) => footprintToRecord(v.object, 'alice', 'self'))
     expect(a.values.with_names).toBe('小禾、阿婆')

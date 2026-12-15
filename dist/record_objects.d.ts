@@ -1,6 +1,6 @@
 import type { Ed25519Jwk } from './types';
 import { ObjId } from './ndn_types';
-import { OBJ_TYPE_EVENT, OBJ_TYPE_MAIL, OBJ_TYPE_ORDER, OBJ_TYPE_PRODUCT } from './feed_object';
+export { OBJ_TYPE_FOOTPRINT } from './feed_object';
 export declare const RECORD_MAX_OBJECT_BYTES = 65536;
 export declare const RECORD_MAX_SAFE_INTEGER: number;
 export declare const RECORD_MAX_IMAGES = 9;
@@ -280,9 +280,9 @@ export interface MailObject {
 export declare const MAIL_OBJECT_RESERVED_KEYS: readonly string[];
 export declare function validateMailObject(m: MailObject): void;
 export declare function mailObjectFromJsonChecked(value: unknown): [MailObject, ObjId];
-export type RecordObjType = typeof OBJ_TYPE_PRODUCT | typeof OBJ_TYPE_ORDER | typeof OBJ_TYPE_EVENT | typeof OBJ_TYPE_MAIL;
-export type RecordObject = ProductObject | OrderObject | EventObject | MailObject;
-export declare const RECORD_OBJ_TYPES: readonly RecordObjType[];
+export declare const RECORD_OBJ_TYPES: readonly ["cyprod", "cyorder", "cyevent", "cymail", "cyfoot"];
+export type RecordObjType = typeof RECORD_OBJ_TYPES[number];
+export type RecordObject = ProductObject | OrderObject | EventObject | MailObject | FootprintObject;
 /** The checked parse of a noun object of `objType`. */
 export declare function recordObjectFromJsonChecked(objType: RecordObjType, value: unknown): [RecordObject, ObjId];
 /** Validate a noun object of `objType` built in code. */
@@ -297,11 +297,22 @@ export declare function recordObjectId(objType: RecordObjType, record: RecordObj
 export declare function recordKey(objType: RecordObjType, record: RecordObject): string;
 /** The files a noun object holds (its children in the named store). */
 export declare function recordChildObjs(objType: RecordObjType, record: RecordObject): string[];
-export declare const OBJ_TYPE_FOOTPRINT = "cyfoot";
 export type FootprintKind = 'arrive' | 'leave' | 'checkin';
+export type FootprintOrigin = ({
+    url: string;
+    app_id?: string;
+} | {
+    app_id: string;
+    url?: string;
+}) & {
+    workspace_id?: string;
+    source_id?: string;
+    record_id?: string;
+};
 export interface FootprintObject {
     v: 1;
     actor: string;
+    origin?: FootprintOrigin;
     visit_id: string;
     kind: FootprintKind;
     occurred_at_ms: number;
@@ -325,5 +336,4 @@ export declare function footprintChildObjs(f: FootprintObject): string[];
 export declare function newFootprintVisitId(): string;
 export type FootprintInput = Omit<FootprintObject, 'v' | 'visit_id' | 'occurred_at_ms'> & Partial<Pick<FootprintObject, 'visit_id' | 'occurred_at_ms'>>;
 export declare function buildFootprint(input: FootprintInput, original?: FootprintObject): FootprintObject;
-export {};
 //# sourceMappingURL=record_objects.d.ts.map

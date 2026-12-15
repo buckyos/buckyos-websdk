@@ -4,6 +4,7 @@ export declare const OBJ_TYPE_PRODUCT = "cyprod";
 export declare const OBJ_TYPE_ORDER = "cyorder";
 export declare const OBJ_TYPE_EVENT = "cyevent";
 export declare const OBJ_TYPE_MAIL = "cymail";
+export declare const OBJ_TYPE_FOOTPRINT = "cyfoot";
 /** The ObjTypes of the noun objects a FeedObject announces. */
 export declare const FEED_NOUN_TYPES: readonly string[];
 export declare const FEED_MAX_OBJECT_BYTES = 65536;
@@ -23,7 +24,7 @@ export declare const FEED_KINDS: readonly FeedKind[];
 export declare const FEED_COMMENT_TYPES: readonly FeedCommentType[];
 export declare const FEED_ACTS: readonly FeedAct[];
 /** Open value domains: unknown values are kept and shown through `content`. */
-export type FeedContentType = 'files' | 'text' | 'image' | 'video' | 'audio' | 'article' | 'link' | 'product' | 'order' | 'event' | 'email' | (string & {});
+export type FeedContentType = 'files' | 'text' | 'image' | 'video' | 'audio' | 'article' | 'link' | 'product' | 'order' | 'event' | 'email' | 'footprint' | (string & {});
 export type FeedSection = 'page' | 'search' | 'cart' | 'wishlist' | 'orders' | 'calendar' | 'listing' | 'inbox' | 'sent' | (string & {});
 export type FeedSourceKind = 'web' | 'rss' | 'platform' | (string & {});
 export type FeedPublicationCategory = 'work' | 'product' | (string & {});

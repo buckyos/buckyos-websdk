@@ -482,7 +482,8 @@ const OBJ_TYPE_PRODUCT = "cyprod";
 const OBJ_TYPE_ORDER = "cyorder";
 const OBJ_TYPE_EVENT = "cyevent";
 const OBJ_TYPE_MAIL = "cymail";
-const FEED_NOUN_TYPES = [OBJ_TYPE_PRODUCT, OBJ_TYPE_ORDER, OBJ_TYPE_EVENT, OBJ_TYPE_MAIL];
+const OBJ_TYPE_FOOTPRINT = "cyfoot";
+const FEED_NOUN_TYPES = [OBJ_TYPE_PRODUCT, OBJ_TYPE_ORDER, OBJ_TYPE_EVENT, OBJ_TYPE_MAIL, OBJ_TYPE_FOOTPRINT];
 const FEED_MAX_OBJECT_BYTES = 65536;
 const FEED_MAX_INLINE_TEXT = 8e3;
 const FEED_MAX_MEDIA_PARTS = 9;
@@ -495,11 +496,12 @@ const FEED_MAX_SOURCE_NAME = 120;
 const FEED_KINDS = ["post", "comment"];
 const FEED_COMMENT_TYPES = ["text", "like", "dislike", "bookmark", "repost", "quote"];
 const FEED_ACTS = ["added", "changed", "removed"];
-const KNOWN_CONTENT_TYPES = ["files", "text", "image", "video", "audio", "article", "link", "product", "order", "event", "email"];
+const KNOWN_CONTENT_TYPES = ["files", "text", "image", "video", "audio", "article", "link", "product", "order", "event", "email", "footprint"];
 const WRAPS_RULE = {
   product: [null, OBJ_TYPE_PRODUCT],
   order: [OBJ_TYPE_ORDER],
   event: [OBJ_TYPE_EVENT],
+  footprint: [OBJ_TYPE_FOOTPRINT],
   email: [OBJ_TYPE_MAIL],
   article: [null, OBJ_TYPE_FILE, OBJ_TYPE_DIR]
 };
@@ -1612,7 +1614,7 @@ function validateMailObject(m) {
 function mailObjectFromJsonChecked(value) {
   return fromJsonChecked(OBJ_TYPE_MAIL, value, MAIL_SHAPE, validateMailObject);
 }
-const RECORD_OBJ_TYPES = [OBJ_TYPE_PRODUCT, OBJ_TYPE_ORDER, OBJ_TYPE_EVENT, OBJ_TYPE_MAIL];
+const RECORD_OBJ_TYPES = [OBJ_TYPE_PRODUCT, OBJ_TYPE_ORDER, OBJ_TYPE_EVENT, OBJ_TYPE_MAIL, OBJ_TYPE_FOOTPRINT];
 function recordObjectFromJsonChecked(objType, value) {
   switch (objType) {
     case OBJ_TYPE_PRODUCT:
@@ -1621,6 +1623,8 @@ function recordObjectFromJsonChecked(objType, value) {
       return orderObjectFromJsonChecked(value);
     case OBJ_TYPE_EVENT:
       return eventObjectFromJsonChecked(value);
+    case OBJ_TYPE_FOOTPRINT:
+      return footprintObjectFromJsonChecked(value);
     case OBJ_TYPE_MAIL:
       return mailObjectFromJsonChecked(value);
     default:
@@ -1635,6 +1639,8 @@ function validateRecordObject(objType, record) {
       return validateOrderObject(record);
     case OBJ_TYPE_EVENT:
       return validateEventObject(record);
+    case OBJ_TYPE_FOOTPRINT:
+      return validateFootprintObject(record);
     case OBJ_TYPE_MAIL:
       return validateMailObject(record);
     default:
@@ -1646,6 +1652,8 @@ function recordObjectId(objType, record) {
 }
 function recordKey(objType, record) {
   switch (objType) {
+    case OBJ_TYPE_FOOTPRINT:
+      return footprintIdentityKey(record);
     case OBJ_TYPE_PRODUCT: {
       const p = record;
       return p.site_id !== void 0 ? `prod:${p.site}/${p.site_id}` : `prod:${p.url}`;
@@ -1673,6 +1681,8 @@ function recordKey(objType, record) {
 }
 function recordChildObjs(objType, record) {
   switch (objType) {
+    case OBJ_TYPE_FOOTPRINT:
+      return footprintChildObjs(record);
     case OBJ_TYPE_PRODUCT:
       return [...record.images ?? []];
     case OBJ_TYPE_ORDER: {
@@ -1691,8 +1701,8 @@ function recordChildObjs(objType, record) {
       return [];
   }
 }
-const OBJ_TYPE_FOOTPRINT = "cyfoot";
 const FOOTPRINT_FIELDS = [
+  F("origin", obj([F("url", str), F("app_id", str), F("workspace_id", str), F("source_id", str), F("record_id", str)])),
   F("v", u64, { req: true }),
   F("actor", str, { req: true }),
   F("visit_id", str, { req: true }),
@@ -1731,6 +1741,18 @@ function checkFootprint(f) {
   if (f.v !== 1)
     throw invalid("unsupported footprint version");
   checkDid(f.actor);
+  if (f.origin) {
+    const { url, app_id } = f.origin;
+    if (url !== void 0) {
+      checkUrl("origin.url", url);
+      if (!/^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(url) || url.includes("\\") || RUST_ANY_WHITESPACE.test(url)) {
+        throw invalid("origin.url must be an absolute HTTP(S) URL without credentials");
+      }
+    } else if (app_id === void 0)
+      throw invalid("origin requires url or app_id");
+    for (const k of ["app_id", "workspace_id", "source_id", "record_id"])
+      checkOptLine("origin." + k, f.origin[k], 256);
+  }
   if (!/^[0-9a-f]{32}$/.test(f.visit_id))
     throw invalid("invalid visit_id");
   checkOneOf("kind", f.kind, ["arrive", "leave", "checkin"]);
@@ -1849,6 +1871,9 @@ function buildFootprint(input, original) {
     stamp: input.stamp,
     attachments: input.attachments
   });
+  const origin = (original == null ? void 0 : original.origin) ?? input.origin;
+  if (origin !== void 0)
+    Object.assign(f, { origin });
   if (f.tz)
     new Intl.DateTimeFormat("en", { timeZone: f.tz });
   for (const [key, value] of Object.entries(original ?? {}))
@@ -2826,6 +2851,7 @@ function importFootprint(source_id, object, footprint_id, links = {}) {
 function redactFootprint(f, keep = {}) {
   return buildFootprint({
     ...f,
+    origin: void 0,
     place: { ...f.place, geo: keep.geo ? f.place.geo : void 0 },
     companions: keep.companions ? f.companions : void 0,
     note: keep.note ? f.note : void 0,
@@ -6806,4 +6832,4 @@ export {
   ymdOf as y,
   zonedToUtc as z
 };
-//# sourceMappingURL=aiws_ext-db3c3946.mjs.map
+//# sourceMappingURL=aiws_ext-49fa19ae.mjs.map

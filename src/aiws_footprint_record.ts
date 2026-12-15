@@ -72,7 +72,7 @@ export function importFootprint(source_id: string, object: FootprintObject, foot
 }
 
 export function redactFootprint(f: FootprintObject, keep: { companions?: boolean; geo?: boolean; note?: boolean } = {}): FootprintObject {
-  return buildFootprint({ ...f, place: { ...f.place, geo: keep.geo ? f.place.geo : undefined },
+  return buildFootprint({ ...f, origin: undefined, place: { ...f.place, geo: keep.geo ? f.place.geo : undefined },
     companions: keep.companions ? f.companions : undefined, note: keep.note ? f.note : undefined, stamp: undefined, attachments: undefined })
 }
 

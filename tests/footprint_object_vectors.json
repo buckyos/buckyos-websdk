@@ -282,6 +282,476 @@
       }
     },
     {
+      "error": "invalid data: origin requires url or app_id",
+      "name": "origin_no_locator",
+      "object": {
+        "actor": "did:bns:alice",
+        "attachments": [
+          "cyfile:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cyfile:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "companions": [
+          {
+            "did": "did:bns:he",
+            "name": "小禾"
+          },
+          {
+            "name": "阿婆"
+          }
+        ],
+        "kind": "arrive",
+        "note": "桥边第一棵开了。",
+        "occurred_at_ms": 1774658400000,
+        "origin": {
+          "workspace_id": "ws"
+        },
+        "place": {
+          "country": "JP",
+          "geo": {
+            "lat": 35.123456,
+            "lon": 139.654321
+          },
+          "name": "樱花园"
+        },
+        "stamp": "cyfile:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "title": "雨停了",
+        "tz": "Asia/Tokyo",
+        "v": 1,
+        "visit_id": "b7c3e1d8426f4a59941763bc0a5d128f"
+      }
+    },
+    {
+      "error": "invalid data: origin requires url or app_id",
+      "name": "origin_empty",
+      "object": {
+        "actor": "did:bns:alice",
+        "attachments": [
+          "cyfile:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cyfile:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "companions": [
+          {
+            "did": "did:bns:he",
+            "name": "小禾"
+          },
+          {
+            "name": "阿婆"
+          }
+        ],
+        "kind": "arrive",
+        "note": "桥边第一棵开了。",
+        "occurred_at_ms": 1774658400000,
+        "origin": {},
+        "place": {
+          "country": "JP",
+          "geo": {
+            "lat": 35.123456,
+            "lon": 139.654321
+          },
+          "name": "樱花园"
+        },
+        "stamp": "cyfile:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "title": "雨停了",
+        "tz": "Asia/Tokyo",
+        "v": 1,
+        "visit_id": "b7c3e1d8426f4a59941763bc0a5d128f"
+      }
+    },
+    {
+      "error": "invalid data: origin.url must be an http(s) URL",
+      "name": "origin_relative_url",
+      "object": {
+        "actor": "did:bns:alice",
+        "attachments": [
+          "cyfile:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cyfile:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "companions": [
+          {
+            "did": "did:bns:he",
+            "name": "小禾"
+          },
+          {
+            "name": "阿婆"
+          }
+        ],
+        "kind": "arrive",
+        "note": "桥边第一棵开了。",
+        "occurred_at_ms": 1774658400000,
+        "origin": {
+          "app_id": "maps",
+          "url": "/trip/1"
+        },
+        "place": {
+          "country": "JP",
+          "geo": {
+            "lat": 35.123456,
+            "lon": 139.654321
+          },
+          "name": "樱花园"
+        },
+        "stamp": "cyfile:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "title": "雨停了",
+        "tz": "Asia/Tokyo",
+        "v": 1,
+        "visit_id": "b7c3e1d8426f4a59941763bc0a5d128f"
+      }
+    },
+    {
+      "error": "invalid data: origin.url must be an http(s) URL",
+      "name": "origin_bad_scheme",
+      "object": {
+        "actor": "did:bns:alice",
+        "attachments": [
+          "cyfile:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cyfile:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "companions": [
+          {
+            "did": "did:bns:he",
+            "name": "小禾"
+          },
+          {
+            "name": "阿婆"
+          }
+        ],
+        "kind": "arrive",
+        "note": "桥边第一棵开了。",
+        "occurred_at_ms": 1774658400000,
+        "origin": {
+          "url": "javascript:alert(1)"
+        },
+        "place": {
+          "country": "JP",
+          "geo": {
+            "lat": 35.123456,
+            "lon": 139.654321
+          },
+          "name": "樱花园"
+        },
+        "stamp": "cyfile:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "title": "雨停了",
+        "tz": "Asia/Tokyo",
+        "v": 1,
+        "visit_id": "b7c3e1d8426f4a59941763bc0a5d128f"
+      }
+    },
+    {
+      "error": "invalid data: origin.url must be an absolute HTTP(S) URL without credentials",
+      "name": "origin_bad_authority",
+      "object": {
+        "actor": "did:bns:alice",
+        "attachments": [
+          "cyfile:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cyfile:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "companions": [
+          {
+            "did": "did:bns:he",
+            "name": "小禾"
+          },
+          {
+            "name": "阿婆"
+          }
+        ],
+        "kind": "arrive",
+        "note": "桥边第一棵开了。",
+        "occurred_at_ms": 1774658400000,
+        "origin": {
+          "url": "https:///trip"
+        },
+        "place": {
+          "country": "JP",
+          "geo": {
+            "lat": 35.123456,
+            "lon": 139.654321
+          },
+          "name": "樱花园"
+        },
+        "stamp": "cyfile:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "title": "雨停了",
+        "tz": "Asia/Tokyo",
+        "v": 1,
+        "visit_id": "b7c3e1d8426f4a59941763bc0a5d128f"
+      }
+    },
+    {
+      "error": "invalid data: origin.url must be an absolute HTTP(S) URL without credentials",
+      "name": "origin_credentials",
+      "object": {
+        "actor": "did:bns:alice",
+        "attachments": [
+          "cyfile:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cyfile:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "companions": [
+          {
+            "did": "did:bns:he",
+            "name": "小禾"
+          },
+          {
+            "name": "阿婆"
+          }
+        ],
+        "kind": "arrive",
+        "note": "桥边第一棵开了。",
+        "occurred_at_ms": 1774658400000,
+        "origin": {
+          "url": "https://user:pass@example.org/"
+        },
+        "place": {
+          "country": "JP",
+          "geo": {
+            "lat": 35.123456,
+            "lon": 139.654321
+          },
+          "name": "樱花园"
+        },
+        "stamp": "cyfile:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "title": "雨停了",
+        "tz": "Asia/Tokyo",
+        "v": 1,
+        "visit_id": "b7c3e1d8426f4a59941763bc0a5d128f"
+      }
+    },
+    {
+      "error": "invalid data: origin.url must be an absolute HTTP(S) URL without credentials",
+      "name": "origin_spaces",
+      "object": {
+        "actor": "did:bns:alice",
+        "attachments": [
+          "cyfile:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cyfile:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "companions": [
+          {
+            "did": "did:bns:he",
+            "name": "小禾"
+          },
+          {
+            "name": "阿婆"
+          }
+        ],
+        "kind": "arrive",
+        "note": "桥边第一棵开了。",
+        "occurred_at_ms": 1774658400000,
+        "origin": {
+          "url": "https://example.org/a b"
+        },
+        "place": {
+          "country": "JP",
+          "geo": {
+            "lat": 35.123456,
+            "lon": 139.654321
+          },
+          "name": "樱花园"
+        },
+        "stamp": "cyfile:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "title": "雨停了",
+        "tz": "Asia/Tokyo",
+        "v": 1,
+        "visit_id": "b7c3e1d8426f4a59941763bc0a5d128f"
+      }
+    },
+    {
+      "error": "invalid data: origin.url exceeds 2048 characters",
+      "name": "origin_long_url",
+      "object": {
+        "actor": "did:bns:alice",
+        "attachments": [
+          "cyfile:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cyfile:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "companions": [
+          {
+            "did": "did:bns:he",
+            "name": "小禾"
+          },
+          {
+            "name": "阿婆"
+          }
+        ],
+        "kind": "arrive",
+        "note": "桥边第一棵开了。",
+        "occurred_at_ms": 1774658400000,
+        "origin": {
+          "url": "https://example.org/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "place": {
+          "country": "JP",
+          "geo": {
+            "lat": 35.123456,
+            "lon": 139.654321
+          },
+          "name": "樱花园"
+        },
+        "stamp": "cyfile:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "title": "雨停了",
+        "tz": "Asia/Tokyo",
+        "v": 1,
+        "visit_id": "b7c3e1d8426f4a59941763bc0a5d128f"
+      }
+    },
+    {
+      "error": "invalid data: origin.app_id has surrounding whitespace",
+      "name": "origin_blank",
+      "object": {
+        "actor": "did:bns:alice",
+        "attachments": [
+          "cyfile:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cyfile:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "companions": [
+          {
+            "did": "did:bns:he",
+            "name": "小禾"
+          },
+          {
+            "name": "阿婆"
+          }
+        ],
+        "kind": "arrive",
+        "note": "桥边第一棵开了。",
+        "occurred_at_ms": 1774658400000,
+        "origin": {
+          "app_id": " "
+        },
+        "place": {
+          "country": "JP",
+          "geo": {
+            "lat": 35.123456,
+            "lon": 139.654321
+          },
+          "name": "樱花园"
+        },
+        "stamp": "cyfile:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "title": "雨停了",
+        "tz": "Asia/Tokyo",
+        "v": 1,
+        "visit_id": "b7c3e1d8426f4a59941763bc0a5d128f"
+      }
+    },
+    {
+      "error": "invalid data: omit null and empty arrays",
+      "name": "origin_null",
+      "object": {
+        "actor": "did:bns:alice",
+        "attachments": [
+          "cyfile:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cyfile:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "companions": [
+          {
+            "did": "did:bns:he",
+            "name": "小禾"
+          },
+          {
+            "name": "阿婆"
+          }
+        ],
+        "kind": "arrive",
+        "note": "桥边第一棵开了。",
+        "occurred_at_ms": 1774658400000,
+        "origin": {
+          "app_id": "maps",
+          "record_id": null
+        },
+        "place": {
+          "country": "JP",
+          "geo": {
+            "lat": 35.123456,
+            "lon": 139.654321
+          },
+          "name": "樱花园"
+        },
+        "stamp": "cyfile:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "title": "雨停了",
+        "tz": "Asia/Tokyo",
+        "v": 1,
+        "visit_id": "b7c3e1d8426f4a59941763bc0a5d128f"
+      }
+    },
+    {
+      "error": "invalid data: origin.source_id exceeds 256 characters",
+      "name": "origin_long",
+      "object": {
+        "actor": "did:bns:alice",
+        "attachments": [
+          "cyfile:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cyfile:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "companions": [
+          {
+            "did": "did:bns:he",
+            "name": "小禾"
+          },
+          {
+            "name": "阿婆"
+          }
+        ],
+        "kind": "arrive",
+        "note": "桥边第一棵开了。",
+        "occurred_at_ms": 1774658400000,
+        "origin": {
+          "app_id": "maps",
+          "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "place": {
+          "country": "JP",
+          "geo": {
+            "lat": 35.123456,
+            "lon": 139.654321
+          },
+          "name": "樱花园"
+        },
+        "stamp": "cyfile:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "title": "雨停了",
+        "tz": "Asia/Tokyo",
+        "v": 1,
+        "visit_id": "b7c3e1d8426f4a59941763bc0a5d128f"
+      }
+    },
+    {
+      "error": "decode error: invalid cyfoot: unknown field `other`, expected one of `url`, `app_id`, `workspace_id`, `source_id`, `record_id`",
+      "name": "origin_extra",
+      "object": {
+        "actor": "did:bns:alice",
+        "attachments": [
+          "cyfile:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "cyfile:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "companions": [
+          {
+            "did": "did:bns:he",
+            "name": "小禾"
+          },
+          {
+            "name": "阿婆"
+          }
+        ],
+        "kind": "arrive",
+        "note": "桥边第一棵开了。",
+        "occurred_at_ms": 1774658400000,
+        "origin": {
+          "app_id": "maps",
+          "other": "x"
+        },
+        "place": {
+          "country": "JP",
+          "geo": {
+            "lat": 35.123456,
+            "lon": 139.654321
+          },
+          "name": "樱花园"
+        },
+        "stamp": "cyfile:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "title": "雨停了",
+        "tz": "Asia/Tokyo",
+        "v": 1,
+        "visit_id": "b7c3e1d8426f4a59941763bc0a5d128f"
+      }
+    },
+    {
       "error": "invalid data: note is empty",
       "name": "empty",
       "object": {
@@ -725,13 +1195,20 @@
       "object_id": "cyfoot:7cbf56e2909136be546d3f6ee8a25d13dbd2a5d2f3a314b8584b89cbb03460b5"
     },
     {
-      "canonical": "{\"actor\":\"did:bns:a\",\"kind\":\"leave\",\"occurred_at_ms\":0,\"place\":{\"address\":\"A\"},\"v\":1,\"visit_id\":\"ffffffffffffffffffffffffffffffff\",\"x_test\":{\"a\":1}}",
+      "canonical": "{\"actor\":\"did:bns:a\",\"kind\":\"leave\",\"occurred_at_ms\":0,\"origin\":{\"app_id\":\"aiworkspace\",\"record_id\":\"r1\",\"source_id\":\"visits\",\"url\":\"https://aiws-trip.example/trip/day?id=day&block=passport&record=r1\",\"workspace_id\":\"trip\"},\"place\":{\"address\":\"A\"},\"v\":1,\"visit_id\":\"ffffffffffffffffffffffffffffffff\",\"x_test\":{\"a\":1}}",
       "children": [],
       "identity_key": "footprint:58d1193705224ebb1bb64aa7dac44c34b23d00a2f3885bbbbafe8ce1678ca2ad",
       "object": {
         "actor": "did:bns:a",
         "kind": "leave",
         "occurred_at_ms": 0,
+        "origin": {
+          "app_id": "aiworkspace",
+          "record_id": "r1",
+          "source_id": "visits",
+          "url": "https://aiws-trip.example/trip/day?id=day&block=passport&record=r1",
+          "workspace_id": "trip"
+        },
         "place": {
           "address": "A"
         },
@@ -741,7 +1218,27 @@
           "a": 1
         }
       },
-      "object_id": "cyfoot:cff0d4e3eef6809ffc4cede97f4b4fdf71e96c6f43d5ad7d0fd90b101f39bcd5"
+      "object_id": "cyfoot:1fbfb051c95224936f00731f90479e55feab39a51fcdaa3019ddccb415079436"
+    },
+    {
+      "canonical": "{\"actor\":\"did:bns:alice\",\"kind\":\"checkin\",\"occurred_at_ms\":1774677600000,\"origin\":{\"url\":\"https://example.org/trips/42?day=2#visit-7\"},\"place\":{\"name\":\"樱花园\"},\"tz\":\"Asia/Tokyo\",\"v\":1,\"visit_id\":\"70dab85336524c06aaf3b740ef3d012c\"}",
+      "children": [],
+      "identity_key": "footprint:20c8ff0d77751b0106ba6e5d59625b5e5c195ab58ff659f76b7aa27135459bc2",
+      "object": {
+        "actor": "did:bns:alice",
+        "kind": "checkin",
+        "occurred_at_ms": 1774677600000,
+        "origin": {
+          "url": "https://example.org/trips/42?day=2#visit-7"
+        },
+        "place": {
+          "name": "樱花园"
+        },
+        "tz": "Asia/Tokyo",
+        "v": 1,
+        "visit_id": "70dab85336524c06aaf3b740ef3d012c"
+      },
+      "object_id": "cyfoot:3fca8a815fb353223740b0783925865019ca7ac49c3da6c34dbc6f8d14c9efce"
     }
   ]
 }

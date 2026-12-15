@@ -18,8 +18,9 @@ export const OBJ_TYPE_PRODUCT = 'cyprod'
 export const OBJ_TYPE_ORDER = 'cyorder'
 export const OBJ_TYPE_EVENT = 'cyevent'
 export const OBJ_TYPE_MAIL = 'cymail'
+export const OBJ_TYPE_FOOTPRINT = 'cyfoot'
 /** The ObjTypes of the noun objects a FeedObject announces. */
-export const FEED_NOUN_TYPES: readonly string[] = [OBJ_TYPE_PRODUCT, OBJ_TYPE_ORDER, OBJ_TYPE_EVENT, OBJ_TYPE_MAIL]
+export const FEED_NOUN_TYPES: readonly string[] = [OBJ_TYPE_PRODUCT, OBJ_TYPE_ORDER, OBJ_TYPE_EVENT, OBJ_TYPE_MAIL, OBJ_TYPE_FOOTPRINT]
 
 export const FEED_MAX_OBJECT_BYTES = 65536
 export const FEED_MAX_INLINE_TEXT = 8000
@@ -41,7 +42,7 @@ export const FEED_ACTS: readonly FeedAct[] = ['added', 'changed', 'removed']
 
 /** Open value domains: unknown values are kept and shown through `content`. */
 export type FeedContentType =
-    | 'files' | 'text' | 'image' | 'video' | 'audio' | 'article' | 'link' | 'product' | 'order' | 'event' | 'email'
+    | 'files' | 'text' | 'image' | 'video' | 'audio' | 'article' | 'link' | 'product' | 'order' | 'event' | 'email' | 'footprint'
     | (string & {})
 export type FeedSection =
     | 'page' | 'search' | 'cart' | 'wishlist' | 'orders' | 'calendar' | 'listing' | 'inbox' | 'sent'
@@ -49,13 +50,14 @@ export type FeedSection =
 export type FeedSourceKind = 'web' | 'rss' | 'platform' | (string & {})
 export type FeedPublicationCategory = 'work' | 'product' | (string & {})
 
-const KNOWN_CONTENT_TYPES: readonly string[] = ['files', 'text', 'image', 'video', 'audio', 'article', 'link', 'product', 'order', 'event', 'email']
+const KNOWN_CONTENT_TYPES: readonly string[] = ['files', 'text', 'image', 'video', 'audio', 'article', 'link', 'product', 'order', 'event', 'email', 'footprint']
 
 /** The `wraps` a known content type requires (`null` allows no `wraps`). */
 const WRAPS_RULE: Record<string, readonly (string | null)[]> = {
     product: [null, OBJ_TYPE_PRODUCT],
     order: [OBJ_TYPE_ORDER],
     event: [OBJ_TYPE_EVENT],
+    footprint: [OBJ_TYPE_FOOTPRINT],
     email: [OBJ_TYPE_MAIL],
     article: [null, OBJ_TYPE_FILE, OBJ_TYPE_DIR],
 }

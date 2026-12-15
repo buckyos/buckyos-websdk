@@ -1,6 +1,63 @@
 {
   "invalid": [
     {
+      "name": "footprint_without_wraps",
+      "object": {
+        "content": {
+          "type": "footprint"
+        },
+        "iat": 1,
+        "kind": "post",
+        "publisher": "did:bns:alice"
+      },
+      "problem": "content.type footprint does not match wraps (none)"
+    },
+    {
+      "name": "footprint_wraps_product",
+      "object": {
+        "act": "added",
+        "content": {
+          "cover": "cyfile:2121212121212121212121212121212121212121212121212121212121212121",
+          "summary": "$159 → $129",
+          "title": "Trail Jacket",
+          "type": "footprint"
+        },
+        "iat": 1796300000,
+        "kind": "post",
+        "link": "https://shop.example.com/products/trail-jacket?variant=48213",
+        "publisher": "did:bns:alice",
+        "source": {
+          "captured_at_ms": 1796300000000,
+          "kind": "web",
+          "name": "Northpeak",
+          "original_url": "https://shop.example.com/products/trail-jacket?variant=48213",
+          "section": "cart"
+        },
+        "wraps": "cyprod:4545454545454545454545454545454545454545454545454545454545454545"
+      },
+      "problem": "content.type footprint does not match wraps cyprod"
+    },
+    {
+      "name": "link_wraps_footprint",
+      "object": {
+        "content": {
+          "title": "半导体出口新规下月生效，日本设备厂商受影响",
+          "type": "link"
+        },
+        "iat": 1764001700,
+        "kind": "post",
+        "link": "https://news.yahoo.co.jp/articles/0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+        "publisher": "did:bns:alice",
+        "source": {
+          "captured_at_ms": 1764001700000,
+          "kind": "web",
+          "original_url": "https://news.yahoo.co.jp/articles/0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
+        },
+        "wraps": "cyfoot:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "problem": "content.type link does not match wraps cyfoot"
+    },
+    {
       "name": "wraps_is_url",
       "object": {
         "content": {
@@ -1123,6 +1180,19 @@
         "wraps": "cyprod:4545454545454545454545454545454545454545454545454545454545454545"
       },
       "object_id": "cyfeed:0d30de8773380602980d65b2ac5b789b3b09d28d23ce95c0f3c8dee83d3a6429"
+    },
+    {
+      "name": "footprint",
+      "object": {
+        "content": {
+          "type": "footprint"
+        },
+        "iat": 1,
+        "kind": "post",
+        "publisher": "did:bns:alice",
+        "wraps": "cyfoot:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "object_id": "cyfeed:33fd99633be5393d9f819faef4c3b833d1fae24341cc1c02e77eb92b146d7205"
     },
     {
       "name": "record_changed",
