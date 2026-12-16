@@ -469,7 +469,7 @@ export function todoOverdue(item: { due: string | null; closed: boolean }, today
 // ---- how a status looks (待办与日历 TODO T2)
 
 /** The built-in icons of a status (an option's `icon`), drawn where the check box is. */
-export const STATUS_ICONS = ['circle', 'half', 'check', 'dash', 'star', 'flag', 'clock', 'pause', 'question'] as const
+export const STATUS_ICONS = ['circle', 'half', 'check', 'dash', 'star', 'flag', 'clock', 'pause', 'question', 'bed', 'plane', 'ticket', 'utensils'] as const
 /** The theme colours of an option's `color` (besides `#rrggbb`): they follow light and dark. */
 export const OPTION_COLORS = ['accent', 'green', 'amber', 'red', 'blue', 'purple', 'gray'] as const
 /** How the title of a to-do in a status is written. */

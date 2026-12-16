@@ -167,7 +167,7 @@ export declare function todoOverdue(item: {
     closed: boolean;
 }, today: string, reader: RelReader): boolean;
 /** The built-in icons of a status (an option's `icon`), drawn where the check box is. */
-export declare const STATUS_ICONS: readonly ["circle", "half", "check", "dash", "star", "flag", "clock", "pause", "question"];
+export declare const STATUS_ICONS: readonly ["circle", "half", "check", "dash", "star", "flag", "clock", "pause", "question", "bed", "plane", "ticket", "utensils"];
 /** The theme colours of an option's `color` (besides `#rrggbb`): they follow light and dark. */
 export declare const OPTION_COLORS: readonly ["accent", "green", "amber", "red", "blue", "purple", "gray"];
 /** How the title of a to-do in a status is written. */

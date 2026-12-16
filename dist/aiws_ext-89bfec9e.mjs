@@ -3942,7 +3942,7 @@ function todoOverdue(item, today, reader) {
   const due = todoDueDate(item, reader);
   return due !== null && due < today;
 }
-const STATUS_ICONS = ["circle", "half", "check", "dash", "star", "flag", "clock", "pause", "question"];
+const STATUS_ICONS = ["circle", "half", "check", "dash", "star", "flag", "clock", "pause", "question", "bed", "plane", "ticket", "utensils"];
 const OPTION_COLORS = ["accent", "green", "amber", "red", "blue", "purple", "gray"];
 const DEFAULT_LOOKS = {
   todo: { icon: "circle", color: null, title: "plain" },
@@ -6832,4 +6832,4 @@ export {
   ymdOf as y,
   zonedToUtc as z
 };
-//# sourceMappingURL=aiws_ext-49fa19ae.mjs.map
+//# sourceMappingURL=aiws_ext-89bfec9e.mjs.map

@@ -309,9 +309,38 @@ onRecordingState(status => { /* idle | recording | paused | interrupted */ })
 
 > 这里的状态数据特指“由内核提供，不依赖特定服务“的状态存储
 
-## 使用Named Data Netowrk
+## 使用 Named Data Network
 
-这是一个目前只有rust才可以使用的能力，type-script完全确实。
+### 关联已有 CYFS 订单
+
+在直接连接并支持 `ws.get_info.order_version === 1` 的工作区中，创建独立的 `buckyos.order@1` 来源表。
+把 `title_field_id` 设为 `title`，以 `orderSourceFields(target.entity_id)` 生成字段。读取来源表需要独立授权。
+
+```ts
+import { orderToSourceRecord, readOrderSource } from 'buckyos'
+
+const target = { entity_id: 'reservations', record_id: 'row-a' }
+const preview = orderToSourceRecord({
+    site: 'example.com', order_id: 'J-1234', placed_on: '2026-01-01', status: 'placed',
+    items: [{ name: 'Sample', quantity: 1 }],
+    total: { currency: 'CNY', amount: 848000 },
+}, { target, history: [], accounting: true })
+
+const original = readOrderSource(preview.values)
+```
+
+首次绑定时 `history` 为空数组，换版时传入该目标全部来源记录的 `values`。预览使用
+`ndn.orderObjectFromJsonChecked` 验证原件并计算版本号，使用 `ndn.recordKey` 判断商家订单身份。
+`duplicate` 为真时跳过写入。检查 `changes` 和 `review`，由用户确认拟共享的标题、总额和币种。
+仅开启记账且原单提供 `total` 时返回精确十进制字符串 `paid` 和 `currency`，示例金额为 `8480.00`。
+原件引用的文件应先上传或取得读取权，私有目录与原单分别授权。
+
+将 `preview.values` 通过 `table.insert_records` 追加到受限来源表，在同一个提交中按版本检查更新用户确认的协作字段。
+保留协作行 ID 和其他字段。提交后回读新来源记录并用 `readOrderSource` 复核。服务端拒绝历史版本重放和过期前驱。
+原单未提供商家版本序号，首次见到的内容仍需用户核对。
+
+### 底层存储
+
 - NamedDataNetwork(CYFS)是一个协议，虽然复杂，但是绝对应该支持多种语言实现
 - 本地的高效IO的核心是：无Daemon进程的直接读写
     - Named Cache永远有需求

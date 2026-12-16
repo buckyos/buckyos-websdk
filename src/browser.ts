@@ -69,6 +69,7 @@ export type { AiwsHtmlRecord, AiwsHtmlBinding, AiwsPageSpec, AiwsHtmlContextActi
 export * from './aiws_rrule'
 export * from './aiws_schedule'
 export * from './aiws_footprint_record'
+export * from './aiws_order_record'
 export * from './aiws_reldate'
 export * from './aiws_tree'
 export * from './aiws_write'

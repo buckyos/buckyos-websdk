@@ -37,7 +37,7 @@ var __privateMethod = (obj, member, method) => {
 var _listener, _listeners, _cancelled, _allowInsecure, _gzip, _headers, _method, _timeout, _url, _body, _bodyType, _creds, _preflight, _process, _retry, _signal, _throttle, _getUrlFunc, _send, send_fn, _statusCode, _statusMessage, _headers2, _body2, _request, _error, _names, _data, _dataLength, _writeData, writeData_fn, _data2, _offset, _bytesRead, _parent, _maxInflation, _incrementBytesRead, incrementBytesRead_fn, _peekBytes, peekBytes_fn, _a, _r, _s, _v, _networkV, _privateKey, _options, _type, _to, _data3, _nonce, _gasLimit, _gasPrice, _maxPriorityFeePerGas, _maxFeePerGas, _value, _chainId, _sig, _accessList, _maxFeePerBlobGas, _blobVersionedHashes, _kzg, _blobs, _auths, _blobWrapperVersion, _getSerialized, getSerialized_fn, _types, _fullTypes, _encoderCache, _getEncoder, getEncoder_fn, _offset2, _tokens, _subTokenString, subTokenString_fn, _walkAsync, walkAsync_fn, _getCoder, getCoder_fn, _errors, _events, _functions, _abiCoder, _getFunction, getFunction_fn, _getEvent, getEvent_fn, _transactions, _logs, _startBlock, _iface, _iface2, _filter, _b, _supports2544, _resolver, _fetch, fetch_fn, _getResolver, getResolver_fn, _url2, _processFunc, _name, _chainId2, _plugins, _provider, _poller, _interval, _blockNumber, _poll, poll_fn, _provider2, _poll2, _running, _tag, _lastBlock, _filter2, _hash, _provider3, _filter3, _poller2, _running2, _blockNumber2, _poll3, poll_fn2, _subs, _plugins2, _pausedState, _destroyed, _networkPromise, _anyNetwork, _performCache, _lastBlockNumber, _nextTimer, _timers, _disableCcipRead, _requestRate, _requestTimes, _options2, _getDelay, getDelay_fn, _perform, perform_fn, _call, call_fn, _checkNetwork, checkNetwork_fn, _getAccountValue, getAccountValue_fn, _getBlock, getBlock_fn, _hasSub, hasSub_fn, _getSub, getSub_fn, _throwUnsupported, throwUnsupported_fn, _provider4, _filterIdPromise, _poller3, _running3, _network, _hault, _poll4, poll_fn3, _teardown, teardown_fn, _event, _options3, _nextId, _payloads, _drainTimer, _notReady, _network2, _pendingDetectNetwork, _scheduleDrain, scheduleDrain_fn, _pollingInterval, _connect, _signingKey, _data4, _checksum, _words, _loadWords, loadWords_fn, _account, account_fn, _fromSeed, fromSeed_fn, _fromAccount, fromAccount_fn;
 import { R as RPCError, I as kRPCClient, y as AiccClient } from "./aicc_client-c43e5f3e.mjs";
 import { s as DID$1, N as NODE_IDENTITY_SCHEMA_V2, e as isBuckyOSLocalNodeIdentityConfig, l as parseBuckyOSOwnerDocument, t as canonicalize, u as signJwtEdDSA, F as FileObject, A as ACTION_TYPE_DOWNLOAD, v as ACTION_TYPE_INSTALLED, w as ACTION_TYPE_LIKED, x as ACTION_TYPE_PURCHASED, y as ACTION_TYPE_SHARED, z as ACTION_TYPE_UNLIKED, B as ACTION_TYPE_VIEWED, C as BaseContentObject, E as CYFS_CONTENT_TYPE_NAMED_OBJECT_JSON, G as CYFS_CONTENT_TYPE_NAMED_OBJECT_JWT, H as ChunkId, I as ChunkType, J as DEFAULT_HASH_METHOD, K as DirObject, L as HashMethod, M as InclusionProof, O as KnownStandardObject, P as MSG_OBJECT_RESERVED_KEYS, Q as MSG_REACTION_KEY_MAX_BYTES, R as MSG_SESSION_ID_MAX_CHARS, S as NamedObjectBase, T as NdnError, U as OBJ_TYPE_ACTION, V as OBJ_TYPE_CHUNK_LIST, W as OBJ_TYPE_DIR, X as OBJ_TYPE_FILE, Y as OBJ_TYPE_INCLUSION_PROOF, Z as OBJ_TYPE_LIST, _ as OBJ_TYPE_MSG, $ as OBJ_TYPE_OBJMAP, a0 as OBJ_TYPE_PACK, a1 as OBJ_TYPE_PATH, a2 as OBJ_TYPE_PKG, a3 as OBJ_TYPE_RECEIPT, a4 as OBJ_TYPE_RELATION, a5 as ObjId, a6 as PathObject, a7 as RELATION_TYPE_PART_OF, a8 as RELATION_TYPE_SAME, a9 as RelationObject, aa as SimpleChunkList, ab as SimpleMapItem, ac as SimpleObjectMap, ad as actionObjectFromJson, ae as base32Decode, af as base32Encode, ag as buildNamedObjectByJson, ah as buildNamedObjectByJwt, ai as buildObjId, aj as bytesToHex$3, ak as calcPkgMetaObjId, al as canonicalizeJson, am as decodeMsgObjectJwt, an as extractObjIdByPath, ao as hexToBytes$1, ap as isCyfsNamedObjectContentType, aq as isValidMsgSessionId, ar as loadNamedObj, as as loadNamedObjAndVerify, at as loadNamedObjectFromObjStr, au as msgJwtKidDid, av as msgObjectFromJsonChecked, aw as namedObjectEncodingFromContentType, ax as normalizePackageMetaForObjId, ay as randomMsgNonce, az as receiptObjFromJson, aA as sha256Bytes, aB as sha256Utf8, aC as toCanonicalJsonString, aD as validateMsgObject, aE as varintDecode, aF as varintEncode, aG as verifyMsgObjectJwt, aH as verifyNamedObject, aI as verifyNamedObjectFromJwt, aJ as verifyNamedObjectFromStr, aK as getPublicKeyXFromPrivatePem, aL as base64UrlDecodeToBytes, aM as verifyJwtEdDSA, aN as base64UrlDecodeToString } from "./ndn_types-7befa10c.mjs";
-import { m as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, c7 as EVENT_ATTENDANCE, c8 as EVENT_MAX_EXDATE, c9 as EVENT_OBJECT_RESERVED_KEYS, ca as EVENT_STATUS, cb as FEED_ACTS, cc as FEED_COMMENT_TYPES, cd as FEED_KINDS, ce as FEED_MAX_INLINE_TEXT, cf as FEED_MAX_MEDIA_PARTS, cg as FEED_MAX_MENTIONS, ch as FEED_MAX_OBJECT_BYTES, ci as FEED_MAX_SOURCE_NAME, cj as FEED_MAX_STATUS_PRESET, ck as FEED_MAX_STATUS_TEXT, cl as FEED_MAX_TAG_CHARS, cm as FEED_NOUN_TYPES, cn as FEED_OBJECT_RESERVED_KEYS, co as FEED_TAG_LIMITS, cp as MAIL_MAX_ATTACHMENTS, cq as MAIL_MAX_HEADER, cr as MAIL_MAX_RECIPIENTS, cs as MAIL_MAX_REFERENCES, ct as MAIL_MAX_TEXT, cu as MAIL_OBJECT_RESERVED_KEYS, cv as OBJ_TYPE_EVENT, cw as OBJ_TYPE_FEED, cx as OBJ_TYPE_FOOTPRINT, cy as OBJ_TYPE_MAIL, cz as OBJ_TYPE_ORDER, cA as OBJ_TYPE_PRODUCT, cB as ORDER_CHARGE_KIND, cC as ORDER_DOCUMENT_KIND, cD as ORDER_FINAL_STATUS, cE as ORDER_MAX_ITEMS, cF as ORDER_MAX_QUANTITY, cG as ORDER_OBJECT_RESERVED_KEYS, cH as ORDER_SHIPMENT_STATUS, cI as ORDER_STATUS, cJ as PARTY_RSVP, cK as PRODUCT_AVAILABILITY, cL as PRODUCT_CONDITION, cM as PRODUCT_OBJECT_RESERVED_KEYS, cN as RECORD_MAX_IMAGES, cO as RECORD_MAX_OBJECT_BYTES, cP as RECORD_MAX_SAFE_INTEGER, cQ as RECORD_MAX_URL_CHARS, cR as RECORD_MAX_VARIANT_ITEMS, cS as RECORD_OBJ_TYPES, cT as buildFootprint, cU as cleanLine, cV as cleanPara, cW as currencyMinorUnits, cX as eventObjectFromJsonChecked, cY as feedChildObjs, cZ as feedCommentTarget, c_ as feedObjectFromJsonChecked, c$ as feedObjectId, d0 as feedTagDimension, d1 as feedTagValue, d2 as footprintChildObjs, d3 as footprintFromObjDataChecked, d4 as footprintIdentityKey, d5 as footprintObjectFromJsonChecked, d6 as gtinCheckDigitOk, d7 as isFileRef, d8 as isLocalDatetime, d9 as isRecordDate, da as isRecordSite, db as mailObjectFromJsonChecked, dc as moneyFromDecimal, dd as newFootprintVisitId, de as normalizeGtin, df as orderObjectFromJsonChecked, dg as productObjectFromJsonChecked, dh as pruneEmpty, di as recordChildObjs, dj as recordKey, dk as recordObjectFromJsonChecked, dl as recordObjectId, dm as recordSiteOf, dn as validateEventObject, dp as validateFeedMentions, dq as validateFeedObject, dr as validateFeedTags, ds as validateFeedUserStatus, dt as validateFootprintObject, du as validateMailObject, dv as validateOrderObject, dw as validateProductObject, dx as validateRecordObject, dy as verifyFootprintJwt, bS as verifyBundle, a9 as recordRefId, a5 as orderKeyBetween, a8 as recordRef, ab as setValuesOps, a4 as isOrderKey, a_ as parseRelativeInput, a7 as newRecordId, ac as insertRecordOp, ad as deleteRecordsOp, k as commitOverLimit, V as AIWS_PROTOCOL_VERSION, a as AiwsFailure, l as commitWithParts } from "./aiws_ext-49fa19ae.mjs";
+import { m as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, c7 as EVENT_ATTENDANCE, c8 as EVENT_MAX_EXDATE, c9 as EVENT_OBJECT_RESERVED_KEYS, ca as EVENT_STATUS, cb as FEED_ACTS, cc as FEED_COMMENT_TYPES, cd as FEED_KINDS, ce as FEED_MAX_INLINE_TEXT, cf as FEED_MAX_MEDIA_PARTS, cg as FEED_MAX_MENTIONS, ch as FEED_MAX_OBJECT_BYTES, ci as FEED_MAX_SOURCE_NAME, cj as FEED_MAX_STATUS_PRESET, ck as FEED_MAX_STATUS_TEXT, cl as FEED_MAX_TAG_CHARS, cm as FEED_NOUN_TYPES, cn as FEED_OBJECT_RESERVED_KEYS, co as FEED_TAG_LIMITS, cp as MAIL_MAX_ATTACHMENTS, cq as MAIL_MAX_HEADER, cr as MAIL_MAX_RECIPIENTS, cs as MAIL_MAX_REFERENCES, ct as MAIL_MAX_TEXT, cu as MAIL_OBJECT_RESERVED_KEYS, cv as OBJ_TYPE_EVENT, cw as OBJ_TYPE_FEED, cx as OBJ_TYPE_FOOTPRINT, cy as OBJ_TYPE_MAIL, cz as OBJ_TYPE_ORDER, cA as OBJ_TYPE_PRODUCT, cB as ORDER_CHARGE_KIND, cC as ORDER_DOCUMENT_KIND, cD as ORDER_FINAL_STATUS, cE as ORDER_MAX_ITEMS, cF as ORDER_MAX_QUANTITY, cG as ORDER_OBJECT_RESERVED_KEYS, cH as ORDER_SHIPMENT_STATUS, cI as ORDER_STATUS, cJ as PARTY_RSVP, cK as PRODUCT_AVAILABILITY, cL as PRODUCT_CONDITION, cM as PRODUCT_OBJECT_RESERVED_KEYS, cN as RECORD_MAX_IMAGES, cO as RECORD_MAX_OBJECT_BYTES, cP as RECORD_MAX_SAFE_INTEGER, cQ as RECORD_MAX_URL_CHARS, cR as RECORD_MAX_VARIANT_ITEMS, cS as RECORD_OBJ_TYPES, cT as buildFootprint, cU as cleanLine, cV as cleanPara, cW as currencyMinorUnits, cX as eventObjectFromJsonChecked, cY as feedChildObjs, cZ as feedCommentTarget, c_ as feedObjectFromJsonChecked, c$ as feedObjectId, d0 as feedTagDimension, d1 as feedTagValue, d2 as footprintChildObjs, d3 as footprintFromObjDataChecked, d4 as footprintIdentityKey, d5 as footprintObjectFromJsonChecked, d6 as gtinCheckDigitOk, d7 as isFileRef, d8 as isLocalDatetime, d9 as isRecordDate, da as isRecordSite, db as mailObjectFromJsonChecked, dc as moneyFromDecimal, dd as newFootprintVisitId, de as normalizeGtin, df as orderObjectFromJsonChecked, dg as productObjectFromJsonChecked, dh as pruneEmpty, di as recordChildObjs, dj as recordKey, dk as recordObjectFromJsonChecked, dl as recordObjectId, dm as recordSiteOf, dn as validateEventObject, dp as validateFeedMentions, dq as validateFeedObject, dr as validateFeedTags, ds as validateFeedUserStatus, dt as validateFootprintObject, du as validateMailObject, dv as validateOrderObject, dw as validateProductObject, dx as validateRecordObject, dy as verifyFootprintJwt, bS as verifyBundle, a9 as recordRefId, a5 as orderKeyBetween, a8 as recordRef, ab as setValuesOps, a4 as isOrderKey, a_ as parseRelativeInput, a7 as newRecordId, ac as insertRecordOp, ad as deleteRecordsOp, k as commitOverLimit, V as AIWS_PROTOCOL_VERSION, a as AiwsFailure, l as commitWithParts } from "./aiws_ext-89bfec9e.mjs";
 import { sniffMagic, mediaTypeFromExtension, extensionOf, stripMediaTypeParams, heifImageSize, isoBoxes, ContentRegistryClient } from "./content.mjs";
 import { c as createHasher, o as oidNist, S as SHA256_IV, H as HashMD, C as Chi$1, a as clean, r as rotr$1, M as Maj$1, b as bytesToHex$4 } from "./_md-9f003b9a.mjs";
 import "./invoke.mjs";
@@ -34641,6 +34641,96 @@ class ExecutorCommandStream {
     return this.request("cancel", { store_id: locator.store_id, op_id: locator.op_id });
   }
 }
+const ORDER_SCHEMA_ID = "buckyos.order@1";
+function orderSourceFields(ref_table, locale = "zh") {
+  const labels = {
+    title: "商品",
+    identity: "商家订单",
+    object_id: "订单版本",
+    object: "原单",
+    previous: "上版",
+    target: "关联记录"
+  };
+  return Object.entries(labels).map(([field_id, label]) => ({
+    field_id,
+    name: locale === "zh" ? label : field_id,
+    type: field_id === "target" ? "object_ref" : "text",
+    ...field_id === "target" ? { ref_purpose: "record", ref_table } : {},
+    ...field_id === "previous" ? { nullable: true } : { required: true }
+  }));
+}
+function decimal({ amount, currency }) {
+  const scale = currencyMinorUnits(currency);
+  const digits2 = String(amount).padStart(scale + 1, "0");
+  return scale ? digits2.slice(0, -scale) + "." + digits2.slice(-scale) : digits2;
+}
+function readOrderSource(values) {
+  if (typeof values.object !== "string")
+    throw new Error("Missing order object");
+  const [order, id2] = orderObjectFromJsonChecked(JSON.parse(values.object));
+  if (values.object_id !== id2.toString() || values.identity !== recordKey(OBJ_TYPE_ORDER, order)) {
+    throw new Error("Order identity or version mismatch");
+  }
+  return order;
+}
+function orderToSourceRecord(raw, { target, history, accounting }) {
+  var _a2, _b2;
+  const [order, id2] = orderObjectFromJsonChecked(raw);
+  const identity = recordKey(OBJ_TYPE_ORDER, order);
+  const objectId = id2.toString();
+  const title = order.items[0].name;
+  const { entity_id, record_id } = target;
+  if (!entity_id || !record_id)
+    throw new Error("Missing target record");
+  const versions = /* @__PURE__ */ new Map();
+  const next = /* @__PURE__ */ new Map();
+  for (const row of history) {
+    const link = row.target;
+    const same = (link == null ? void 0 : link.entity_id) === entity_id && ((_a2 = link.selector) == null ? void 0 : _a2.record_id) === record_id;
+    if (same !== (row.identity === identity))
+      throw new Error("Order or record already linked");
+    if (!same)
+      continue;
+    const previous2 = String(row.previous ?? "");
+    if (typeof row.object_id !== "string" || versions.has(row.object_id) || next.has(previous2))
+      throw new Error("Conflicting order history");
+    versions.set(row.object_id, row);
+    next.set(previous2, row.object_id);
+  }
+  let head = "";
+  for (let i = 0; i < versions.size; i++) {
+    const version2 = next.get(head);
+    if (!version2)
+      throw new Error("Incomplete order history");
+    head = version2;
+  }
+  if (versions.has(objectId) && head !== objectId)
+    throw new Error("Order version superseded");
+  const prior = versions.get(head);
+  const before = prior && readOrderSource(prior);
+  const changes = before ? Array.from(/* @__PURE__ */ new Set([...Object.keys(before), ...Object.keys(order)])).filter((key) => toCanonicalJsonString([before[key] ?? null]) !== toCanonicalJsonString([order[key] ?? null])) : [];
+  const values = {
+    title,
+    identity,
+    object_id: objectId,
+    object: toCanonicalJsonString(order),
+    target: { entity_id, version: { mode: "live_head" }, selector: { kind: "table_record", record_id } }
+  };
+  const previous = head === objectId ? prior == null ? void 0 : prior.previous : head;
+  if (previous)
+    values.previous = String(previous);
+  const review = ["cancelled", "returned", "refunded"].includes(order.status) || !!((_b2 = order.refunds) == null ? void 0 : _b2.length) || order.items.some((item) => item.status && ["cancelled", "returned", "refunded"].includes(item.status));
+  return {
+    values,
+    order,
+    objectId,
+    title,
+    duplicate: head === objectId,
+    review,
+    changes,
+    ...accounting && order.total ? { paid: decimal(order.total), currency: order.total.currency } : {}
+  };
+}
 const TREE_MAX_LEVELS = 32;
 function treeDeclOf(payload) {
   const t = payload == null ? void 0 : payload.tree;
@@ -35886,54 +35976,58 @@ export {
   onRecordingState as c7,
   COMPUTER_SEMANTIC_FORMAT as c8,
   COMPUTER_ROLES as c9,
-  fieldAdd as cA,
-  optionAdd as cB,
-  tableTree as cC,
-  tableBaseDate as cD,
-  tableView as cE,
-  tableConfig as cF,
-  textAppend as cG,
-  textReplaceBlock as cH,
-  textReplaceAll as cI,
-  textDeleteBlocks as cJ,
-  rename as cK,
-  move as cL,
-  placeViewport as cM,
-  setProps as cN,
-  folderCreate as cO,
-  canvasCreate as cP,
-  blockCreate as cQ,
-  commitOps as cR,
-  markdownToBlocks as cS,
-  importFiles as cT,
-  ensureUploaded as cU,
-  releaseImportSession as cV,
+  cellValue as cA,
+  tableInsert as cB,
+  tableSet as cC,
+  tableDelete as cD,
+  fieldAdd as cE,
+  optionAdd as cF,
+  tableTree as cG,
+  tableBaseDate as cH,
+  tableView as cI,
+  tableConfig as cJ,
+  textAppend as cK,
+  textReplaceBlock as cL,
+  textReplaceAll as cM,
+  textDeleteBlocks as cN,
+  rename as cO,
+  move as cP,
+  placeViewport as cQ,
+  setProps as cR,
+  folderCreate as cS,
+  canvasCreate as cT,
+  blockCreate as cU,
+  commitOps as cV,
+  markdownToBlocks as cW,
+  importFiles as cX,
+  ensureUploaded as cY,
+  releaseImportSession as cZ,
   COMPUTER_ELEMENT_STATES as ca,
   COMPUTER_ELEMENT_ACTIONS as cb,
   ExecutorClient as cc,
   ExecutorStreamError as cd,
   encodeExecutorControl as ce,
   ExecutorCommandStream as cf,
-  TREE_MAX_LEVELS as cg,
-  treeDeclOf as ch,
-  arrangeTree as ci,
-  treeOf as cj,
-  treePath as ck,
-  subtreeOf as cl,
-  topmostOf as cm,
-  subtreeLevels as cn,
-  canPlaceUnder as co,
-  indentPlace as cp,
-  outdentPlace as cq,
-  orderKeyAt as cr,
-  treeMoveOps as cs,
-  liftChildrenOps as ct,
-  outlineText as cu,
-  fieldNamed as cv,
-  cellValue as cw,
-  tableInsert as cx,
-  tableSet as cy,
-  tableDelete as cz,
+  ORDER_SCHEMA_ID as cg,
+  orderSourceFields as ch,
+  readOrderSource as ci,
+  orderToSourceRecord as cj,
+  TREE_MAX_LEVELS as ck,
+  treeDeclOf as cl,
+  arrangeTree as cm,
+  treeOf as cn,
+  treePath as co,
+  subtreeOf as cp,
+  topmostOf as cq,
+  subtreeLevels as cr,
+  canPlaceUnder as cs,
+  indentPlace as ct,
+  outdentPlace as cu,
+  orderKeyAt as cv,
+  treeMoveOps as cw,
+  liftChildrenOps as cx,
+  outlineText as cy,
+  fieldNamed as cz,
   ndm_proxy as d,
   createZoneClients as e,
   bucket_client as f,
@@ -35958,4 +36052,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-67b34cee.mjs.map
+//# sourceMappingURL=aiws_write-f3a75479.mjs.map
