@@ -1,4 +1,4 @@
-import { isOpenRequest, isTransferableRef, isTransferableSession, readContentHints, readSelectDialogResult, readZoneContent, systemOpenUrl, SELECT_DIALOG_PATH, SystemDialogError, SYSTEM_DIALOG_ERROR_CODES, type ContentHints, type ContentOpenTarget, type OpenRequest, type SelectDialogParams, type SelectDialogResult, type SystemDialogErrorCode, type TransferableContentRef, type TransferableSessionContext, type ZoneContent } from './content'
+import { isOpenRequest, isTransferableRef, isTransferableSession, readContentHints, readSelectDialogResult, readShareMessage, readZoneContent, ShareError, systemOpenUrl, SELECT_DIALOG_PATH, SystemDialogError, SYSTEM_DIALOG_ERROR_CODES, type ContentHints, type ContentOpenTarget, type OpenRequest, type SelectDialogParams, type SelectDialogResult, type ShareMessage, type ShareRequest, type ShareStatus, type SystemDialogErrorCode, type TransferableContentRef, type TransferableSessionContext, type ZoneContent } from './content'
 import { appWindowId, readAppOpenRequest, systemAppUrl, type AppOpenRequest } from './open_app'
 import { getBuckyApi, type BuckyApi, type RuntimeContainer } from './runtime_env'
 import { CONTENT_REFS_FORMAT, MAX_CONTENT_REFS, newOfferId, readContentRefs } from './transfer'
@@ -16,6 +16,8 @@ export interface FrameInit {
   theme: { mode: 'light' | 'dark'; accent?: string }
   locale: string
   launch?: OpenRequest
+  /** What the user shared with this App before it was open. Only an App that lists `share` gets it. */
+  share?: ShareMessage
   shellCapabilities: string[]
   /** `tab`: the App fills a tab of the host, which has its own navigation, so the App leaves out its outer one. */
   presentation?: 'window' | 'tab'
@@ -168,6 +170,40 @@ const isMessage = (value: unknown): value is AppFrameMessage => {
   if (!value || typeof value !== 'object') return false
   const v = value as AppFrameMessage
   return v.protocol === 'buckyos.app-frame' && v.version === 1 && typeof v.type === 'string' && !!v.payload && typeof v.payload === 'object'
+}
+
+// ─── share: content the user shares with an App from outside BuckyOS ───
+//
+// The client asks the user where the content goes and gives it to that App: in `frame.init.share` when it opens the App,
+// with `frame.share` when the App is open already. The App shows it filled in, the user confirms there, and the App says
+// `share.result` once everything is sent or written, uploads included: the client then goes back to where the user was.
+
+/** The capability of an App that takes shares. */
+export const SHARE_CAPABILITY = 'share'
+export interface ShareResult { requestId: string; status: ShareStatus }
+/** The files of a message are read from the client, under the page's own origin. */
+function receivedShare(message: ShareMessage): ShareRequest {
+  return {
+    ...message,
+    items: message.items.map(item => {
+      if (item.kind !== 'file') return item
+      const { url, ...file } = item
+      const read = async (): Promise<File> => {
+        let content: Blob
+        try {
+          const response = await fetch(new URL(url, window.location.origin).href, { cache: 'no-store', credentials: 'omit' })
+          if (response.status === 404) throw new ShareError('expired', `${file.name}: the share has ended`)
+          if (!response.ok) throw new ShareError('failed', `${file.name}: HTTP ${response.status}`)
+          content = await response.blob()
+        } catch (error) {
+          throw error instanceof ShareError ? error : new ShareError('failed', `${file.name}: ${error instanceof Error ? error.message : String(error)}`)
+        }
+        if (content.size !== file.size) throw new ShareError('failed', `${file.name}: ${content.size} of ${file.size} bytes`)
+        return new File([content], file.name, { type: file.mime })
+      }
+      return { ...file, read }
+    }),
+  }
 }
 
 // ─── transfer.v1: content delivered through the Shell (剪贴板规范 §5) ───
@@ -443,6 +479,10 @@ export interface AppFrameHostCallbacks {
   onScroll?: (scroll: FrameScroll) => void
   /** Shows a system dialog the App asked for (`sysdlg.open`). `params` is untrusted input: validate it. */
   onSystemDialog?: (path: string, params: unknown) => Promise<SystemDialogReply>
+  /** The App is finished with a share: `done` when its content was sent or written. */
+  onShareResult?: (result: ShareResult) => void
+  /** The App opened for `frame.init.share` does not take shares; it did not get the content. */
+  onShareUnsupported?: (requestId: string) => void
   /** `transfer.v1`: a document of the App connected its transfer link (after each handshake of a new document). */
   onTransferConnect?: (documentId: string) => void
   /** The link of that document is gone (reload, navigation, a new connect, dispose): its offers and requests are void. */
@@ -530,7 +570,10 @@ export class AppFrameHost {
       if (this.transferLink && this.transferLink.documentId !== p.documentId) this.dropTransfer()
       this.ready = true
       this.capabilities = p.appCapabilities.filter((c): c is string => typeof c === 'string')
-      this.send('frame.init', this.init)
+      const { share, ...rest } = this.init
+      const takesShare = this.capabilities.includes(SHARE_CAPABILITY)
+      this.send('frame.init', share && !takesShare ? rest : this.init)
+      if (share && !takesShare) this.callbacks.onShareUnsupported?.(share.requestId)
       if (this.focused !== undefined) this.send('frame.focusChanged', { focused: this.focused })
       if (Object.keys(this.header).length) { this.header = {}; this.callbacks.onHeader?.({}) }
       this.callbacks.onReady?.()
@@ -554,6 +597,10 @@ export class AppFrameHost {
     if (m.type === 'window.requestClose') this.callbacks.onRequestClose?.()
     if (m.type === 'header.set') { this.header = { ...this.header, ...readHeader(p) }; this.callbacks.onHeader?.(this.header) }
     if (m.type === 'frame.scroll' && typeof p.top === 'number' && Number.isFinite(p.top)) this.callbacks.onScroll?.({ top: Math.max(p.top, 0), end: p.end === true })
+    if (m.type === 'share.result' && typeof p.requestId === 'string' && (p.status === 'done' || p.status === 'canceled')) {
+      if (this.init.share?.requestId === p.requestId) this.init = { ...this.init, share: undefined }
+      this.callbacks.onShareResult?.({ requestId: p.requestId, status: p.status })
+    }
     if (m.type === 'app.open' && typeof m.id === 'string') void this.appOpen(m.id, p)
     if (m.type === 'sysdlg.open' && typeof m.id === 'string') void this.systemDialog(m.id, p.path, p.params)
     if (m.type === 'content.open' && (p.target === 'default' || p.target === 'preview' || p.target === 'chooser')) {
@@ -593,6 +640,11 @@ export class AppFrameHost {
   async open(request: OpenRequest): Promise<{ accepted: boolean; fallback?: 'preview' }> {
     if (!this.capabilities.includes('open')) return { accepted: false }
     return await this.request('frame.open', { request }) as { accepted: boolean; fallback?: 'preview' }
+  }
+  /** Gives a share to the open App; false when it refuses this one. Rejects with a `ShareError` when the App takes none. */
+  async share(share: ShareMessage): Promise<boolean> {
+    if (!this.ready || !this.capabilities.includes(SHARE_CAPABILITY)) throw new ShareError('unsupported', 'The App does not take shares')
+    return (await this.request('frame.share', { share }) as { accepted?: boolean }).accepted === true
   }
   async beforeClose(reason: 'user' | 'logout' | 'shell' = 'user'): Promise<CloseDecision> {
     if (!this.ready || !this.capabilities.includes('beforeClose')) return 'allow'
@@ -780,6 +832,7 @@ export class AppFrameClient {
   private transferPending = new Map<string, { resolve: (v: unknown) => void; timer: ReturnType<typeof setTimeout> }>()
   private deliveries = new Map<string, Promise<TransferDeliveryResult>>()
   private generation = 0
+  private shares = new Set<string>()
   constructor(private options: {
     shellOrigin: string
     /** The Zone's system entry (its root origin): where content is opened when this page is not embedded in the shell. */
@@ -788,6 +841,9 @@ export class AppFrameClient {
     appId?: string
     onInit?: (init: FrameInit) => void
     onOpen?: (request: OpenRequest) => Promise<{ accepted: boolean; fallback?: 'preview' }> | { accepted: boolean; fallback?: 'preview' }
+    /** The user shares something with this App. Show it filled in and let the user confirm; then call `shareResult`.
+     * Return false to refuse it. */
+    onShare?: (share: ShareRequest) => Promise<boolean | void> | boolean | void
     onBeforeClose?: (reason: 'user' | 'logout' | 'shell') => Promise<CloseDecision> | CloseDecision
     onBack?: () => Promise<boolean> | boolean
     onTheme?: (theme: FrameInit['theme']) => void
@@ -813,7 +869,7 @@ export class AppFrameClient {
     if ((bridge || window.parent !== window) && this.nonce) {
       const hello = () => this.channel.post(envelope('frame.hello', { nonce: this.nonce, appCapabilities: [
         ...options.onOpen ? ['open'] : [], ...options.onBeforeClose ? ['beforeClose'] : [], ...options.onBack ? ['back'] : [],
-        ...options.transfer ? [TRANSFER_CAPABILITY] : [],
+        ...options.transfer ? [TRANSFER_CAPABILITY] : [], ...options.onShare ? [SHARE_CAPABILITY] : [],
       ], ...options.transfer ? { documentId: this.documentId } : {} }))
       hello()
       this.helloTimer = setInterval(hello, 250)
@@ -835,6 +891,7 @@ export class AppFrameClient {
       this.options.onInit?.(this.init)
       this.connectTransfer()
       this.scrollSample?.()
+      if (p.share) void this.receiveShare(p.share).then(accepted => { if (!accepted) this.refuseShare(p.share) })
       return
     }
     if (m.type.startsWith('transfer.')) {
@@ -870,6 +927,7 @@ export class AppFrameClient {
     const reply = (payload: unknown) => this.channel.post(envelope(m.type + 'Result', payload, { replyTo: m.id }))
     try {
       if (m.type === 'frame.open' && isOpenRequest(p.request)) reply(await this.options.onOpen?.(p.request) ?? { accepted: false })
+      if (m.type === 'frame.share') reply({ accepted: await this.receiveShare(p.share) })
       if (m.type === 'frame.beforeClose') reply({ decision: await this.options.onBeforeClose?.(p.reason as 'user') ?? 'allow' })
       if (m.type === 'frame.back') reply({ handled: await this.options.onBack?.() ?? false })
       if (m.type === 'frame.themeChanged' && (p.mode === 'dark' || p.mode === 'light')) {
@@ -886,9 +944,25 @@ export class AppFrameClient {
       if (m.type === 'frame.beforeClose') reply({ decision: 'deny' })
     }
   }
+  /** A share comes once, however often the host says so (a handshake may be answered twice). */
+  private async receiveShare(value: unknown): Promise<boolean> {
+    const share = readShareMessage(value)
+    if (!share || !this.options.onShare) return false
+    if (this.shares.has(share.requestId)) return true
+    this.shares.add(share.requestId)
+    try { return await this.options.onShare(receivedShare(share)) !== false } catch { return false }
+  }
+  private refuseShare(value: unknown): void {
+    const requestId = (value as { requestId?: unknown }).requestId
+    if (typeof requestId === 'string') this.shareResult(requestId, 'canceled')
+  }
   send(type: string, payload: unknown): void {
     if (this.init) this.channel.post(envelope(type, payload))
   }
+  /** This App is finished with a share. `done`: its content was sent or written, with every file uploaded; the client
+   * then takes the user back to the App it came from. `canceled`: the user decided against it. The files cannot be read
+   * any more after this. */
+  shareResult(requestId: string, status: ShareStatus): void { this.send('share.result', { requestId, status }) }
   setTitle(title: string, dirty = false): void {
     const key = JSON.stringify([title, dirty])
     if (!this.init || key === this.title) return

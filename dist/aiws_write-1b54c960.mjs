@@ -32150,27 +32150,30 @@ function validateContentHandlers(value, permissions) {
         throw invalid("appdoc", "invalid maxSize");
     }
     const intents = expectObject(h.intents, "intents");
-    if (Object.keys(intents).length !== 1 || !intents.open)
-      throw invalid("appdoc", "only open intent is supported");
-    const open = expectObject(intents.open, "open");
-    const entry = expectObject(open.entry, "entry");
-    const path = expectNonEmptyString(entry.path, "entry.path");
-    let decoded2;
-    try {
-      decoded2 = decodeURIComponent(path);
-    } catch {
-      throw invalid("appdoc", "invalid entry path");
+    const names = Object.keys(intents);
+    if (!names.length || names.some((name) => name !== "open" && name !== "share"))
+      throw invalid("appdoc", "intents must be open, share or both");
+    for (const name of names) {
+      const binding = expectObject(intents[name], name);
+      const entry = expectObject(binding.entry, "entry");
+      const path = expectNonEmptyString(entry.path, "entry.path");
+      let decoded2;
+      try {
+        decoded2 = decodeURIComponent(path);
+      } catch {
+        throw invalid("appdoc", "invalid entry path");
+      }
+      if (entry.type !== "web" || !decoded2.startsWith("/") || decoded2.startsWith("//") || decoded2.includes("..") || decoded2.includes("\\") || decoded2.includes("://") || decoded2.includes("#") || /[\r\n]/.test(decoded2))
+        throw invalid("appdoc", "unsafe Web entry");
+      if (binding.priority !== void 0 && (!Number.isSafeInteger(binding.priority) || Number(binding.priority) < 0 || Number(binding.priority) > 80))
+        throw invalid("appdoc", "priority must be 0..80");
+      if (binding.window !== void 0 && binding.window !== "new" && binding.window !== "reuse")
+        throw invalid("appdoc", "invalid window policy");
+      if (binding.multiSource !== void 0 && typeof binding.multiSource !== "boolean")
+        throw invalid("appdoc", "invalid multiSource");
+      if (binding.modes !== void 0 && (!Array.isArray(binding.modes) || !binding.modes.length || binding.modes.some((m) => m !== "view" && m !== "edit")))
+        throw invalid("appdoc", "invalid modes");
     }
-    if (entry.type !== "web" || !decoded2.startsWith("/") || decoded2.startsWith("//") || decoded2.includes("..") || decoded2.includes("\\") || decoded2.includes("://") || decoded2.includes("#") || /[\r\n]/.test(decoded2))
-      throw invalid("appdoc", "unsafe Web entry");
-    if (open.priority !== void 0 && (!Number.isSafeInteger(open.priority) || Number(open.priority) < 0 || Number(open.priority) > 80))
-      throw invalid("appdoc", "priority must be 0..80");
-    if (open.window !== void 0 && open.window !== "new" && open.window !== "reuse")
-      throw invalid("appdoc", "invalid window policy");
-    if (open.multiSource !== void 0 && typeof open.multiSource !== "boolean")
-      throw invalid("appdoc", "invalid multiSource");
-    if (open.modes !== void 0 && (!Array.isArray(open.modes) || !open.modes.length || open.modes.some((m) => m !== "view" && m !== "edit")))
-      throw invalid("appdoc", "invalid modes");
     if (h.permissions !== void 0 && (!Array.isArray(h.permissions) || h.permissions.some((scope) => !permissions.some((p) => p && typeof p === "object" && p.scope_path === scope))))
       throw invalid("appdoc", "handler permissions exceed App permissions");
   }
@@ -36052,4 +36055,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-f3a75479.mjs.map
+//# sourceMappingURL=aiws_write-1b54c960.mjs.map

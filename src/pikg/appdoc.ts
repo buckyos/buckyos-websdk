@@ -946,17 +946,20 @@ export function validateContentHandlers(value: unknown, permissions: unknown[]):
       if (s.maxSize !== undefined && (!Number.isSafeInteger(s.maxSize) || Number(s.maxSize) < 0)) throw invalid('appdoc', 'invalid maxSize')
     }
     const intents = expectObject(h.intents, 'intents')
-    if (Object.keys(intents).length !== 1 || !intents.open) throw invalid('appdoc', 'only open intent is supported')
-    const open = expectObject(intents.open, 'open')
-    const entry = expectObject(open.entry, 'entry')
-    const path = expectNonEmptyString(entry.path, 'entry.path')
-    let decoded: string
-    try { decoded = decodeURIComponent(path) } catch { throw invalid('appdoc', 'invalid entry path') }
-    if (entry.type !== 'web' || !decoded.startsWith('/') || decoded.startsWith('//') || decoded.includes('..') || decoded.includes('\\') || decoded.includes('://') || decoded.includes('#') || /[\r\n]/.test(decoded)) throw invalid('appdoc', 'unsafe Web entry')
-    if (open.priority !== undefined && (!Number.isSafeInteger(open.priority) || Number(open.priority) < 0 || Number(open.priority) > 80)) throw invalid('appdoc', 'priority must be 0..80')
-    if (open.window !== undefined && open.window !== 'new' && open.window !== 'reuse') throw invalid('appdoc', 'invalid window policy')
-    if (open.multiSource !== undefined && typeof open.multiSource !== 'boolean') throw invalid('appdoc', 'invalid multiSource')
-    if (open.modes !== undefined && (!Array.isArray(open.modes) || !open.modes.length || open.modes.some(m => m !== 'view' && m !== 'edit'))) throw invalid('appdoc', 'invalid modes')
+    const names = Object.keys(intents)
+    if (!names.length || names.some(name => name !== 'open' && name !== 'share')) throw invalid('appdoc', 'intents must be open, share or both')
+    for (const name of names) {
+      const binding = expectObject(intents[name], name)
+      const entry = expectObject(binding.entry, 'entry')
+      const path = expectNonEmptyString(entry.path, 'entry.path')
+      let decoded: string
+      try { decoded = decodeURIComponent(path) } catch { throw invalid('appdoc', 'invalid entry path') }
+      if (entry.type !== 'web' || !decoded.startsWith('/') || decoded.startsWith('//') || decoded.includes('..') || decoded.includes('\\') || decoded.includes('://') || decoded.includes('#') || /[\r\n]/.test(decoded)) throw invalid('appdoc', 'unsafe Web entry')
+      if (binding.priority !== undefined && (!Number.isSafeInteger(binding.priority) || Number(binding.priority) < 0 || Number(binding.priority) > 80)) throw invalid('appdoc', 'priority must be 0..80')
+      if (binding.window !== undefined && binding.window !== 'new' && binding.window !== 'reuse') throw invalid('appdoc', 'invalid window policy')
+      if (binding.multiSource !== undefined && typeof binding.multiSource !== 'boolean') throw invalid('appdoc', 'invalid multiSource')
+      if (binding.modes !== undefined && (!Array.isArray(binding.modes) || !binding.modes.length || binding.modes.some(m => m !== 'view' && m !== 'edit'))) throw invalid('appdoc', 'invalid modes')
+    }
     if (h.permissions !== undefined && (!Array.isArray(h.permissions) || h.permissions.some(scope => !permissions.some(p => p && typeof p === 'object' && (p as Record<string, unknown>).scope_path === scope)))) throw invalid('appdoc', 'handler permissions exceed App permissions')
   }
   return value

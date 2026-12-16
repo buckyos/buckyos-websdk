@@ -1,5 +1,6 @@
 export { extensionOf, heifImageSize, isoBoxes, mediaTypeFromExtension, sniffMagic, stripMediaTypeParams, TEXT_CODE_EXTENSIONS } from './content_mime';
 export type { IsoBox } from './content_mime';
+export { googleMapsPoint, isGoogleMapsUrl, PLACE_SCHEMA, recognizeShare, type SharedText } from './share_recognize';
 /**
  * A content reference that may cross App boundaries. An `object-id` with `innerPath` names a member of an archive
  * object (`/archive/<member path>`): it is as fixed as the object itself.
@@ -72,6 +73,8 @@ export interface ContentDescriptor {
     name?: string;
     size?: number;
 }
+/** What a selector looks at. Shared text and links have no source, only these. */
+export type ContentTraits = Omit<ContentDescriptor, 'source'>;
 export interface OpenBinding {
     entry: {
         type: 'web';
@@ -86,6 +89,8 @@ export interface OpenBinding {
     multiSource?: boolean;
     priority?: number;
 }
+/** What a handler does with content. `open` shows one item, `share` takes what the user shares with it. */
+export type ContentIntent = 'open' | 'share';
 export interface ContentHandlerEntry {
     provider: 'app' | 'system';
     app_instance_id?: string;
@@ -94,9 +99,7 @@ export interface ContentHandlerEntry {
     handler_id: string;
     handler_version: number;
     selectors: ContentSelector[];
-    intents: {
-        open?: OpenBinding;
-    };
+    intents: Partial<Record<ContentIntent, OpenBinding>>;
     permissions?: string[];
     enabled: boolean;
     registered_at?: number;
@@ -119,7 +122,7 @@ export interface HandlerPlan {
     appInstanceId?: string;
     appDocObjectId?: string;
     handlerVersion: number;
-    intent: 'open';
+    intent: ContentIntent;
     binding: OpenBinding;
     matched: {
         selector: ContentSelector;
@@ -138,8 +141,14 @@ export declare function contentDescriptor(source: TransferableContentRef, hints?
     mime?: string;
     size?: number;
 }): ContentDescriptor;
-export declare function matchSelector(s: ContentSelector, d: ContentDescriptor): number;
-export declare function resolveContentHandlers(registry: ContentRegistry, defaults: ContentDefaults, descriptor: ContentDescriptor, intent?: 'open', _host?: unknown, availableApps?: Iterable<string>): HandlerPlan[];
+export declare function matchSelector(s: ContentSelector, d: ContentTraits): number;
+/** The best selector for each of `items`, and of those the one that fits worst; undefined when an item has none. */
+export declare function matchSelectors(selectors: ContentSelector[], items: ContentTraits[]): HandlerPlan['matched'] | undefined;
+/**
+ * The handlers that can take the content, best first. For `share`, `descriptor` is what `shareTraits` says about each
+ * item: a handler has to take all of them, and several only with `multiSource`. Users set no default for `share`.
+ */
+export declare function resolveContentHandlers(registry: ContentRegistry, defaults: ContentDefaults, descriptor: ContentDescriptor | ContentTraits | ContentTraits[], intent?: ContentIntent, _host?: unknown, availableApps?: Iterable<string>): HandlerPlan[];
 export declare function parentSource(source: TransferableContentRef): TransferableContentRef | undefined;
 export declare function encodeSession(session: TransferableSessionContext | undefined, source: TransferableContentRef): string;
 export declare function expandOpenPath(path: string, request: OpenRequest, modes?: Array<'view' | 'edit'>): string;
@@ -252,4 +261,73 @@ export declare function readZoneContent(value: unknown): ZoneContent | undefined
 export declare function readSelectDialogResult(value: unknown, options?: {
     allowLocal?: boolean;
 }): SelectDialogResult | undefined;
+/** Structured data that was recognized in an item, by its schema. */
+export interface TypedData {
+    schema: string;
+    value: Record<string, unknown>;
+}
+export type ShareText = {
+    kind: 'text';
+    text: string;
+    data?: TypedData;
+};
+/** `text`: what was shared with the link, besides its title. */
+export type ShareLink = {
+    kind: 'link';
+    url: string;
+    title?: string;
+    text?: string;
+    data?: TypedData;
+};
+export interface ShareFileInfo {
+    kind: 'file';
+    name: string;
+    mime: string;
+    size: number;
+    data?: TypedData;
+}
+/** `read` gives the file as if the user had picked it. It fails with a `ShareError` once the share has ended. */
+export type ShareItem = ShareText | ShareLink | (ShareFileInfo & {
+    read(): Promise<File>;
+});
+/** What an App gets (`AppFrameClient`'s `onShare`): the content, for the user to confirm in the App. */
+export interface ShareRequest {
+    requestId: string;
+    /** The handler the user chose (its `handler_id`), or the entry of a workspace's `share_targets`. */
+    handlerId: string;
+    items: ShareItem[];
+    /** The name of the App it came from, to show only: nothing vouches for it. */
+    origin?: {
+        app?: string;
+    };
+}
+/** A shared file on its way to the App: `url` is an address of the App's own origin that the client answers itself. */
+export type ShareMessageItem = ShareText | ShareLink | (ShareFileInfo & {
+    url: string;
+});
+/** A `ShareRequest` as it travels in `frame.init.share` and `frame.share`. */
+export interface ShareMessage extends Omit<ShareRequest, 'items'> {
+    items: ShareMessageItem[];
+}
+export type ShareStatus = 'done' | 'canceled';
+export declare const SHARE_LIMITS: {
+    readonly items: 20;
+    readonly textBytes: number;
+    readonly url: 4096;
+    readonly title: 300;
+    readonly dataBytes: number;
+};
+/** Where the client serves the files of a share, on the origin of the page it gave them to: `<prefix><id>/<index>`. */
+export declare const SHARE_FILE_PREFIX = "/.buckyos/share/";
+/** `unsupported`: the App does not take shares; `expired`: the share has ended; `failed`: the file could not be read. */
+export type ShareErrorCode = 'unsupported' | 'expired' | 'failed';
+export declare class ShareError extends Error {
+    code: ShareErrorCode;
+    constructor(code: ShareErrorCode, message?: string);
+}
+export declare function isShareUrl(value: unknown): value is string;
+/** Checks a share that crossed a window or App boundary and returns a clean copy, or undefined when it is not valid. */
+export declare function readShareMessage(value: unknown): ShareMessage | undefined;
+/** What selectors see of a shared item: text is `text/plain`, a link `text/uri-list`, a file its own type and `cyfile`. */
+export declare function shareTraits(item: ShareText | ShareLink | ShareFileInfo): ContentTraits;
 //# sourceMappingURL=content.d.ts.map

@@ -2,6 +2,7 @@ import { extensionOf, mediaTypeFromExtension } from './content_mime'
 import { encodeObjSegment } from './object_url'
 export { extensionOf, heifImageSize, isoBoxes, mediaTypeFromExtension, sniffMagic, stripMediaTypeParams, TEXT_CODE_EXTENSIONS } from './content_mime'
 export type { IsoBox } from './content_mime'
+export { googleMapsPoint, isGoogleMapsUrl, PLACE_SCHEMA, recognizeShare, type SharedText } from './share_recognize'
 
 /**
  * A content reference that may cross App boundaries. An `object-id` with `innerPath` names a member of an archive
@@ -69,6 +70,8 @@ export interface ContentDescriptor {
   name?: string
   size?: number
 }
+/** What a selector looks at. Shared text and links have no source, only these. */
+export type ContentTraits = Omit<ContentDescriptor, 'source'>
 export interface OpenBinding {
   entry: { type: 'web'; path: string } | { type: 'builtin'; target: string }
   modes?: Array<'view' | 'edit'>
@@ -77,6 +80,8 @@ export interface OpenBinding {
   multiSource?: boolean
   priority?: number
 }
+/** What a handler does with content. `open` shows one item, `share` takes what the user shares with it. */
+export type ContentIntent = 'open' | 'share'
 export interface ContentHandlerEntry {
   provider: 'app' | 'system'
   app_instance_id?: string
@@ -85,7 +90,7 @@ export interface ContentHandlerEntry {
   handler_id: string
   handler_version: number
   selectors: ContentSelector[]
-  intents: { open?: OpenBinding }
+  intents: Partial<Record<ContentIntent, OpenBinding>>
   permissions?: string[]
   enabled: boolean
   registered_at?: number
@@ -98,7 +103,7 @@ export interface HandlerPlan {
   appInstanceId?: string
   appDocObjectId?: string
   handlerVersion: number
-  intent: 'open'
+  intent: ContentIntent
   binding: OpenBinding
   matched: { selector: ContentSelector; specificity: number }
   reason: 'user-default' | 'system-default' | 'ranked'
@@ -141,7 +146,7 @@ export function contentDescriptor(source: TransferableContentRef, hints: { name?
     mime: hints.mime || mediaTypeFromExtension(ext) || 'application/octet-stream' }
 }
 const values = (v?: string | string[]) => v === undefined ? [] : Array.isArray(v) ? v : [v]
-export function matchSelector(s: ContentSelector, d: ContentDescriptor): number {
+export function matchSelector(s: ContentSelector, d: ContentTraits): number {
   if (s.maxSize !== undefined && d.size !== undefined && d.size > s.maxSize) return 0
   if (s.objType && !values(s.objType).includes(d.objType ?? '')) return 0
   let score = s.objType ? 2 : 1
@@ -179,21 +184,36 @@ function compactSelector(value: string): ContentSelector {
   }
   return out
 }
-export function resolveContentHandlers(registry: ContentRegistry, defaults: ContentDefaults, descriptor: ContentDescriptor,
-  intent: 'open' = 'open', _host: unknown = {}, availableApps: Iterable<string> = []): HandlerPlan[] {
+/** The best selector for each of `items`, and of those the one that fits worst; undefined when an item has none. */
+export function matchSelectors(selectors: ContentSelector[], items: ContentTraits[]): HandlerPlan['matched'] | undefined {
+  let worst: HandlerPlan['matched'] | undefined
+  for (const item of items) {
+    const best = selectors.map(selector => ({ selector, specificity: matchSelector(selector, item) }))
+      .sort((a, b) => b.specificity - a.specificity)[0]
+    if (!best?.specificity) return undefined
+    if (!worst || best.specificity < worst.specificity) worst = best
+  }
+  return worst
+}
+/**
+ * The handlers that can take the content, best first. For `share`, `descriptor` is what `shareTraits` says about each
+ * item: a handler has to take all of them, and several only with `multiSource`. Users set no default for `share`.
+ */
+export function resolveContentHandlers(registry: ContentRegistry, defaults: ContentDefaults, descriptor: ContentDescriptor | ContentTraits | ContentTraits[],
+  intent: ContentIntent = 'open', _host: unknown = {}, availableApps: Iterable<string> = []): HandlerPlan[] {
   const visible = new Set(availableApps)
+  const items = Array.isArray(descriptor) ? descriptor : [descriptor]
   const handlers = { ...registry.handlers, 'system#preview': previewHandler }
-  const preferred = Object.entries(defaults.defaults.open ?? {})
-    .map(([s, key]) => ({ key, score: matchSelector(compactSelector(s), descriptor) }))
+  const preferred = Object.entries(intent === 'open' ? defaults.defaults.open ?? {} : {})
+    .map(([s, key]) => ({ key, score: matchSelectors([compactSelector(s)], items)?.specificity ?? 0 }))
     .filter(v => v.score > 0).sort((a, b) => b.score - a.score || a.key.localeCompare(b.key))
   const matches = Object.entries(handlers).flatMap(([key, h]) => {
     const binding = h.intents[intent]
     if (!binding || !h.enabled || (key !== 'system#preview' && defaults.disabled.includes(key))) return []
     if (h.provider === 'app' && (!h.app_instance_id || !visible.has(h.app_instance_id) || binding.entry.type !== 'web')) return []
-    const selectors = h.selectors.map(selector => ({ selector, specificity: matchSelector(selector, descriptor) }))
-      .filter(s => s.specificity > 0).sort((a, b) => b.specificity - a.specificity)
-    if (!selectors.length) return []
-    return [{ key, h, binding, matched: selectors[0] }]
+    if (items.length > 1 && !binding.multiSource) return []
+    const matched = matchSelectors(h.selectors, items)
+    return matched ? [{ key, h, binding, matched }] : []
   })
   const preferredKey = preferred.find(p => matches.some(m => m.key === p.key))?.key
   matches.sort((a, b) => Number(b.key === preferredKey) - Number(a.key === preferredKey) ||
@@ -412,4 +432,86 @@ export function readSelectDialogResult(value: unknown, options: { allowLocal?: b
     items.push(item)
   }
   return { action: 'selected', items }
+}
+
+// ─── share: what the user shares with BuckyOS from another App of the device ───
+
+/** Structured data that was recognized in an item, by its schema. */
+export interface TypedData { schema: string; value: Record<string, unknown> }
+export type ShareText = { kind: 'text'; text: string; data?: TypedData }
+/** `text`: what was shared with the link, besides its title. */
+export type ShareLink = { kind: 'link'; url: string; title?: string; text?: string; data?: TypedData }
+export interface ShareFileInfo { kind: 'file'; name: string; mime: string; size: number; data?: TypedData }
+/** `read` gives the file as if the user had picked it. It fails with a `ShareError` once the share has ended. */
+export type ShareItem = ShareText | ShareLink | (ShareFileInfo & { read(): Promise<File> })
+/** What an App gets (`AppFrameClient`'s `onShare`): the content, for the user to confirm in the App. */
+export interface ShareRequest {
+  requestId: string
+  /** The handler the user chose (its `handler_id`), or the entry of a workspace's `share_targets`. */
+  handlerId: string
+  items: ShareItem[]
+  /** The name of the App it came from, to show only: nothing vouches for it. */
+  origin?: { app?: string }
+}
+/** A shared file on its way to the App: `url` is an address of the App's own origin that the client answers itself. */
+export type ShareMessageItem = ShareText | ShareLink | (ShareFileInfo & { url: string })
+/** A `ShareRequest` as it travels in `frame.init.share` and `frame.share`. */
+export interface ShareMessage extends Omit<ShareRequest, 'items'> { items: ShareMessageItem[] }
+export type ShareStatus = 'done' | 'canceled'
+export const SHARE_LIMITS = { items: 20, textBytes: 64 * 1024, url: 4096, title: 300, dataBytes: 16 * 1024 } as const
+/** Where the client serves the files of a share, on the origin of the page it gave them to: `<prefix><id>/<index>`. */
+export const SHARE_FILE_PREFIX = '/.buckyos/share/'
+/** `unsupported`: the App does not take shares; `expired`: the share has ended; `failed`: the file could not be read. */
+export type ShareErrorCode = 'unsupported' | 'expired' | 'failed'
+export class ShareError extends Error {
+  constructor(public code: ShareErrorCode, message?: string) { super(message ?? `Share: ${code}`); this.name = 'ShareError' }
+}
+const SHARE_FILE_PATH = /^\/\.buckyos\/share\/[A-Za-z0-9_-]{16,128}\/\d{1,2}$/
+const SHARE_PROTOCOLS = ['http:', 'https:', 'buckyos:']
+const byteLength = (value: string) => new TextEncoder().encode(value).length
+const isText = (value: unknown): value is string => typeof value === 'string' && !!value && byteLength(value) <= SHARE_LIMITS.textBytes
+export function isShareUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > SHARE_LIMITS.url) return false
+  try { return SHARE_PROTOCOLS.includes(new URL(value).protocol) } catch { return false }
+}
+function readTypedData(value: unknown): TypedData | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const v = value as Record<string, unknown>
+  if (typeof v.schema !== 'string' || !v.schema || v.schema.length > 512 || !v.value || typeof v.value !== 'object' || Array.isArray(v.value)) return undefined
+  const text = JSON.stringify(v.value)
+  return byteLength(text) <= SHARE_LIMITS.dataBytes ? { schema: v.schema, value: JSON.parse(text) as Record<string, unknown> } : undefined
+}
+function readShareItem(value: unknown): ShareMessageItem | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const v = value as Record<string, unknown>
+  const data = v.data === undefined ? undefined : readTypedData(v.data)
+  if (v.data !== undefined && !data) return undefined
+  const extra = data ? { data } : {}
+  if (v.kind === 'text') return isText(v.text) ? { kind: 'text', text: v.text, ...extra } : undefined
+  if (v.kind === 'link') {
+    if (!isShareUrl(v.url) || (v.text !== undefined && !isText(v.text))) return undefined
+    if (v.title !== undefined && (typeof v.title !== 'string' || !v.title || v.title.length > SHARE_LIMITS.title)) return undefined
+    return { kind: 'link', url: v.url, ...(v.title ? { title: v.title as string } : {}), ...(v.text ? { text: v.text as string } : {}), ...extra }
+  }
+  const { name, mime, size } = readContentHints(v)
+  if (v.kind !== 'file' || !validName(name) || !mime || size === undefined || typeof v.url !== 'string' || !SHARE_FILE_PATH.test(v.url)) return undefined
+  return { kind: 'file', name, mime, size, url: v.url, ...extra }
+}
+/** Checks a share that crossed a window or App boundary and returns a clean copy, or undefined when it is not valid. */
+export function readShareMessage(value: unknown): ShareMessage | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const v = value as Record<string, unknown>
+  if (typeof v.requestId !== 'string' || !/^[\w-]{8,128}$/.test(v.requestId) || typeof v.handlerId !== 'string' || !/^[\w-]{1,128}$/.test(v.handlerId)) return undefined
+  if (!Array.isArray(v.items) || !v.items.length || v.items.length > SHARE_LIMITS.items) return undefined
+  const items = v.items.map(readShareItem)
+  if (!items.every((item): item is ShareMessageItem => !!item)) return undefined
+  const app = (v.origin as { app?: unknown } | undefined)?.app
+  return { requestId: v.requestId, handlerId: v.handlerId, items, ...(typeof app === 'string' && app ? { origin: { app: app.slice(0, 200) } } : {}) }
+}
+/** What selectors see of a shared item: text is `text/plain`, a link `text/uri-list`, a file its own type and `cyfile`. */
+export function shareTraits(item: ShareText | ShareLink | ShareFileInfo): ContentTraits {
+  const schema = item.data ? { schema: item.data.schema } : {}
+  if (item.kind !== 'file') return { mime: item.kind === 'text' ? 'text/plain' : 'text/uri-list', ...schema }
+  const ext = extensionOf(item.name)
+  return { objType: 'cyfile', mime: item.mime, name: item.name, size: item.size, ...(ext ? { ext: `.${ext}` } : {}), ...schema }
 }

@@ -326,6 +326,85 @@ function heifImageSize(bytes) {
     return null;
   }
 }
+const PLACE_SCHEMA = "https://ndn.buckyos.org/schemas/place/v0.json";
+const MAX_URL = 4096;
+const MAX_TITLE = 300;
+const MAX_NAME = 256;
+const MAX_ADDRESS = 512;
+const AROUND_LINK = 300;
+const LINK = /\b(?:https?|buckyos):\/\/[^\s<>"'`\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]+/gi;
+const AFTER_LINK = /[.,;:!?)\]}*_~]+$/;
+const COUNTRY = "(?:com|[a-z]{2}|com?\\.[a-z]{2})";
+const GOOGLE = new RegExp(`^(?:www\\.)?google\\.${COUNTRY}$`);
+const GOOGLE_MAPS = new RegExp(`^maps\\.google\\.${COUNTRY}$`);
+const parse = (value) => {
+  try {
+    return new URL(value);
+  } catch {
+    return void 0;
+  }
+};
+function isGoogleMapsUrl(value) {
+  const url = parse(value);
+  if (!url || url.protocol !== "https:" && url.protocol !== "http:")
+    return false;
+  const inMaps = /^\/maps(?:\/|$)/.test(url.pathname);
+  return url.hostname === "maps.app.goo.gl" || url.hostname === "goo.gl" && inMaps || GOOGLE_MAPS.test(url.hostname) || GOOGLE.test(url.hostname) && inMaps;
+}
+function googleMapsPoint(value) {
+  if (!isGoogleMapsUrl(value))
+    return void 0;
+  const found = [...value.replace(/%21/g, "!").matchAll(/!3d(-?\d{1,3}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/g)].pop();
+  if (!found)
+    return void 0;
+  const lat = Number(found[1]), lon = Number(found[2]);
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : void 0;
+}
+function nameInAddress(url) {
+  var _a;
+  const segment = (_a = /^\/maps\/place\/([^/@]+)/.exec(new URL(url).pathname)) == null ? void 0 : _a[1];
+  if (!segment)
+    return void 0;
+  try {
+    const name = decodeURIComponent(segment.replace(/\+/g, " ")).trim();
+    return /^[-\d.,\s°'"NSEW]+$/.test(name) ? void 0 : name || void 0;
+  } catch {
+    return void 0;
+  }
+}
+function place(url, title, text) {
+  if (!isGoogleMapsUrl(url) || /^\/maps\/dir(?:\/|$)/.test(new URL(url).pathname))
+    return void 0;
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines.some((line) => line !== url && line.includes(url)))
+    return void 0;
+  const about = lines.filter((line) => line !== url);
+  const name = title ?? about[0] ?? nameInAddress(url);
+  if (!name)
+    return void 0;
+  const address = about.filter((line) => line !== name && !/^[+\d][\d\s().-]{5,}$/.test(line)).join(", ").slice(0, MAX_ADDRESS);
+  const geo = googleMapsPoint(url);
+  return { schema: PLACE_SCHEMA, value: { name: name.slice(0, MAX_NAME), ...address ? { address } : {}, ...geo ? { geo } : {} } };
+}
+function recognizeShare(shared) {
+  var _a, _b;
+  const title = ((_a = shared.title) == null ? void 0 : _a.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE)) || void 0;
+  const text = ((_b = shared.text) == null ? void 0 : _b.trim()) || title;
+  if (!text)
+    return void 0;
+  const links = new Set([...text.matchAll(LINK)].map((match) => match[0].replace(AFTER_LINK, "")).filter((link) => link.length <= MAX_URL && parse(link)));
+  const [url] = links;
+  if (links.size !== 1)
+    return { kind: "text", text };
+  const at = text.indexOf(url);
+  const before = text.slice(0, at).trim(), after = text.slice(at + url.length).replace(/^[.,;:!?)\]}*_~]+(?=\s|$)/, "").trim();
+  const around = [before, after].filter(Boolean).join("\n");
+  if (before && after && around.length > AROUND_LINK)
+    return { kind: "text", text };
+  const data = place(url, title, text);
+  const name = title ?? (data == null ? void 0 : data.value.name) ?? (around && around.length <= MAX_TITLE && !around.includes("\n") ? around : void 0);
+  return { kind: "link", url, ...name ? { title: name } : {}, ...around && around !== name ? { text: around } : {}, ...data ? { data } : {} };
+}
 function isArchiveInnerPath(value) {
   if (typeof value !== "string" || value !== "/archive" && !value.startsWith("/archive/"))
     return false;
@@ -460,21 +539,36 @@ function compactSelector(value) {
   }
   return out;
 }
+function matchSelectors(selectors, items) {
+  let worst;
+  for (const item of items) {
+    const best = selectors.map((selector) => ({ selector, specificity: matchSelector(selector, item) })).sort((a, b) => b.specificity - a.specificity)[0];
+    if (!(best == null ? void 0 : best.specificity))
+      return void 0;
+    if (!worst || best.specificity < worst.specificity)
+      worst = best;
+  }
+  return worst;
+}
 function resolveContentHandlers(registry, defaults, descriptor, intent = "open", _host = {}, availableApps = []) {
   var _a;
   const visible = new Set(availableApps);
+  const items = Array.isArray(descriptor) ? descriptor : [descriptor];
   const handlers = { ...registry.handlers, "system#preview": previewHandler };
-  const preferred = Object.entries(defaults.defaults.open ?? {}).map(([s, key]) => ({ key, score: matchSelector(compactSelector(s), descriptor) })).filter((v) => v.score > 0).sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
+  const preferred = Object.entries(intent === "open" ? defaults.defaults.open ?? {} : {}).map(([s, key]) => {
+    var _a2;
+    return { key, score: ((_a2 = matchSelectors([compactSelector(s)], items)) == null ? void 0 : _a2.specificity) ?? 0 };
+  }).filter((v) => v.score > 0).sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
   const matches = Object.entries(handlers).flatMap(([key, h]) => {
     const binding = h.intents[intent];
     if (!binding || !h.enabled || key !== "system#preview" && defaults.disabled.includes(key))
       return [];
     if (h.provider === "app" && (!h.app_instance_id || !visible.has(h.app_instance_id) || binding.entry.type !== "web"))
       return [];
-    const selectors = h.selectors.map((selector) => ({ selector, specificity: matchSelector(selector, descriptor) })).filter((s) => s.specificity > 0).sort((a, b) => b.specificity - a.specificity);
-    if (!selectors.length)
+    if (items.length > 1 && !binding.multiSource)
       return [];
-    return [{ key, h, binding, matched: selectors[0] }];
+    const matched = matchSelectors(h.selectors, items);
+    return matched ? [{ key, h, binding, matched }] : [];
   });
   const preferredKey = (_a = preferred.find((p) => matches.some((m) => m.key === p.key))) == null ? void 0 : _a.key;
   matches.sort((a, b) => Number(b.key === preferredKey) - Number(a.key === preferredKey) || Number(b.matched.specificity > 1 || b.h.provider === "system") - Number(a.matched.specificity > 1 || a.h.provider === "system") || b.matched.specificity - a.matched.specificity || (b.binding.priority ?? 0) - (a.binding.priority ?? 0) || Number(b.h.provider === "system") - Number(a.h.provider === "system") || (a.h.registered_at ?? 0) - (b.h.registered_at ?? 0) || a.key.localeCompare(b.key));
@@ -682,10 +776,89 @@ function readSelectDialogResult(value, options = {}) {
   }
   return { action: "selected", items };
 }
+const SHARE_LIMITS = { items: 20, textBytes: 64 * 1024, url: 4096, title: 300, dataBytes: 16 * 1024 };
+const SHARE_FILE_PREFIX = "/.buckyos/share/";
+class ShareError extends Error {
+  constructor(code, message) {
+    super(message ?? `Share: ${code}`);
+    this.code = code;
+    this.name = "ShareError";
+  }
+}
+const SHARE_FILE_PATH = /^\/\.buckyos\/share\/[A-Za-z0-9_-]{16,128}\/\d{1,2}$/;
+const SHARE_PROTOCOLS = ["http:", "https:", "buckyos:"];
+const byteLength = (value) => new TextEncoder().encode(value).length;
+const isText = (value) => typeof value === "string" && !!value && byteLength(value) <= SHARE_LIMITS.textBytes;
+function isShareUrl(value) {
+  if (typeof value !== "string" || value.length > SHARE_LIMITS.url)
+    return false;
+  try {
+    return SHARE_PROTOCOLS.includes(new URL(value).protocol);
+  } catch {
+    return false;
+  }
+}
+function readTypedData(value) {
+  if (!value || typeof value !== "object")
+    return void 0;
+  const v = value;
+  if (typeof v.schema !== "string" || !v.schema || v.schema.length > 512 || !v.value || typeof v.value !== "object" || Array.isArray(v.value))
+    return void 0;
+  const text = JSON.stringify(v.value);
+  return byteLength(text) <= SHARE_LIMITS.dataBytes ? { schema: v.schema, value: JSON.parse(text) } : void 0;
+}
+function readShareItem(value) {
+  if (!value || typeof value !== "object")
+    return void 0;
+  const v = value;
+  const data = v.data === void 0 ? void 0 : readTypedData(v.data);
+  if (v.data !== void 0 && !data)
+    return void 0;
+  const extra = data ? { data } : {};
+  if (v.kind === "text")
+    return isText(v.text) ? { kind: "text", text: v.text, ...extra } : void 0;
+  if (v.kind === "link") {
+    if (!isShareUrl(v.url) || v.text !== void 0 && !isText(v.text))
+      return void 0;
+    if (v.title !== void 0 && (typeof v.title !== "string" || !v.title || v.title.length > SHARE_LIMITS.title))
+      return void 0;
+    return { kind: "link", url: v.url, ...v.title ? { title: v.title } : {}, ...v.text ? { text: v.text } : {}, ...extra };
+  }
+  const { name, mime, size } = readContentHints(v);
+  if (v.kind !== "file" || !validName(name) || !mime || size === void 0 || typeof v.url !== "string" || !SHARE_FILE_PATH.test(v.url))
+    return void 0;
+  return { kind: "file", name, mime, size, url: v.url, ...extra };
+}
+function readShareMessage(value) {
+  var _a;
+  if (!value || typeof value !== "object")
+    return void 0;
+  const v = value;
+  if (typeof v.requestId !== "string" || !/^[\w-]{8,128}$/.test(v.requestId) || typeof v.handlerId !== "string" || !/^[\w-]{1,128}$/.test(v.handlerId))
+    return void 0;
+  if (!Array.isArray(v.items) || !v.items.length || v.items.length > SHARE_LIMITS.items)
+    return void 0;
+  const items = v.items.map(readShareItem);
+  if (!items.every((item) => !!item))
+    return void 0;
+  const app = (_a = v.origin) == null ? void 0 : _a.app;
+  return { requestId: v.requestId, handlerId: v.handlerId, items, ...typeof app === "string" && app ? { origin: { app: app.slice(0, 200) } } : {} };
+}
+function shareTraits(item) {
+  const schema = item.data ? { schema: item.data.schema } : {};
+  if (item.kind !== "file")
+    return { mime: item.kind === "text" ? "text/plain" : "text/uri-list", ...schema };
+  const ext = extensionOf(item.name);
+  return { objType: "cyfile", mime: item.mime, name: item.name, size: item.size, ...ext ? { ext: `.${ext}` } : {}, ...schema };
+}
 export {
   ContentRegistryClient,
+  PLACE_SCHEMA,
   SELECT_DIALOG_PATH,
+  SHARE_FILE_PREFIX,
+  SHARE_LIMITS,
   SYSTEM_DIALOG_ERROR_CODES,
+  ShareError,
   SystemDialogError,
   TEXT_CODE_EXTENSIONS,
   contentDescriptor,
@@ -694,14 +867,18 @@ export {
   encodeSession,
   expandOpenPath,
   extensionOf,
+  googleMapsPoint,
   handlerOfApp,
   heifImageSize,
   isArchiveInnerPath,
+  isGoogleMapsUrl,
   isOpenRequest,
+  isShareUrl,
   isTransferableRef,
   isTransferableSession,
   isoBoxes,
   matchSelector,
+  matchSelectors,
   mediaTypeFromExtension,
   parentSource,
   parseObjRefString,
@@ -709,8 +886,11 @@ export {
   previewHandler,
   readContentHints,
   readSelectDialogResult,
+  readShareMessage,
   readZoneContent,
+  recognizeShare,
   resolveContentHandlers,
+  shareTraits,
   sniffMagic,
   stripMediaTypeParams,
   systemOpenUrl

@@ -514,6 +514,18 @@ Deno.test('content handler declarations reject unsafe entries and preserve norma
   assert(rejected)
 })
 
+// The same file as buckyos src/kernel/buckyos-api/tests/content_handler_vectors.json.
+Deno.test('content handler declarations follow the vectors shared with buckyos', async () => {
+  const { validateContentHandlers } = await import('../modules/pikg_protocol.ts')
+  const vectors = JSON.parse(await Deno.readTextFile(new URL('../../tests/content_handler_vectors.json', import.meta.url)))
+  const permissions = vectors.permissions.map((scope_path: string) => ({ scope_path }))
+  for (const item of vectors.cases) {
+    let valid = true
+    try { validateContentHandlers(item.content_handlers, permissions) } catch { valid = false }
+    assertEquals(valid, item.valid, item.name)
+  }
+})
+
 Deno.test('aiws-controls packages: init writes a control skeleton, pack checks the bundle, info reports it', async () => {
   const root = await Deno.makeTempDir()
   try {

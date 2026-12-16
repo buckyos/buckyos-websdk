@@ -187,6 +187,46 @@ const reply = await frame.offerTransfer({ purpose: 'drag', items: [{ kind: 'text
 - 格式用剪贴板规范 §2.1 登记的名字。值：文本和 JSON 格式是字符串，`application/vnd.buckyos.content-refs+json` 是该项的 `ZoneContent`，`files` 是 `File`。
 - 同一个 `operationId` 的投递 SDK 只交给 `onDeliver` 一次，重发和 `transfer.status` 都得到第一次的结果。错误码 `unsupported`、`stale`、`denied`（`TransferError`）。
 
+### 接收其他 App 的分享（`share`）
+
+用户在手机上的其他 App 里分享到 BuckyOS 后，客户端列出能接收的应用；用户选中你的应用时，内容经 App Frame 交过来。应用要做两件事。
+
+第一，在 `dapp_meta/app.json` 的 `content_handlers` 里声明接收什么：
+
+```json
+{ "handler_id": "share-text", "version": 1,
+  "selectors": [{ "mime": "text/plain" }, { "objType": "cyfile", "mime": "text/*", "maxSize": 16777216 }],
+  "intents": { "share": { "entry": { "type": "web", "path": "/" }, "window": "reuse", "multiSource": true, "priority": 60 } } }
+```
+
+文字按 `text/plain` 匹配，链接按 `text/uri-list`，文件按 `objType: cyfile` 加自己的 MIME；识别出结构化数据时还有 `schema`（例如 Google Maps 的地点 `PLACE_SCHEMA`）。每一项都要匹配上才会列出你的应用，没写 `multiSource: true` 的只接收一项。
+
+第二，给 `AppFrameClient` 传 `onShare`：
+
+```ts
+const frame = new AppFrameClient({ shellOrigin, systemOrigin,
+  onShare: async share => {
+    // share.items：{kind:'text',text} | {kind:'link',url,title?,text?} | {kind:'file',name,mime,size,read()}，都可能带 data
+    for (const item of share.items) if (item.kind === 'file') addDraftFile(await item.read())
+    showDraft(share)          // 预填，等用户确认
+    // 返回 false 表示不收这一次
+  },
+})
+// 用户确认，内容已经发送或写入，文件也传完之后：
+frame.shareResult(share.requestId, 'done')
+// 用户放弃：
+frame.shareResult(share.requestId, 'canceled')
+```
+
+- 只预填，不要收到就发送或写入；应用已经开着时，保留用户没提交的输入。
+- 页面刚打开和已经打开时都走 `onShare`，同一个 `requestId` 只来一次。
+- `read()` 得到的 `File` 与用户从本机选的一样。报告 `shareResult` 之后就不能再读；失败时抛出 `ShareError`，`code` 为 `expired`（分享已结束）或 `failed`。
+- 报告 `done` 后客户端退到后台，用户回到原来的 App。
+- 页面有 service worker 时，不要缓存或改写 `/.buckyos/share/` 下的请求。
+- 目前只有 Android 客户端接收系统分享。
+
+`buckyos/content` 里有客户端用的另一半：`recognizeShare`（从文字里认出链接和地点）、`shareTraits`、`resolveContentHandlers(registry, defaults, traits, 'share')`、`readShareMessage`。
+
 ### 打开应用
 
 ```ts

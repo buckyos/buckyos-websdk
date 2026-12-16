@@ -1,4 +1,4 @@
-import { readZoneContent, SystemDialogError, isOpenRequest, readContentHints, systemOpenUrl, SELECT_DIALOG_PATH, readSelectDialogResult, isTransferableRef, isTransferableSession, SYSTEM_DIALOG_ERROR_CODES } from "./content.mjs";
+import { readZoneContent, SystemDialogError, isOpenRequest, readContentHints, ShareError, readShareMessage, systemOpenUrl, SELECT_DIALOG_PATH, readSelectDialogResult, isTransferableRef, isTransferableSession, SYSTEM_DIALOG_ERROR_CODES } from "./content.mjs";
 import { readAppOpenRequest, systemAppUrl, appWindowId } from "./open-app.mjs";
 import { g as getBuckyApi, s as setFrameAppearance } from "./user_preferences-1d49850a.mjs";
 import { MAX_CONTENT_REFS, CONTENT_REFS_FORMAT, readContentRefs, newOfferId } from "./transfer.mjs";
@@ -126,6 +126,34 @@ const isMessage = (value) => {
   const v = value;
   return v.protocol === "buckyos.app-frame" && v.version === 1 && typeof v.type === "string" && !!v.payload && typeof v.payload === "object";
 };
+const SHARE_CAPABILITY = "share";
+function receivedShare(message) {
+  return {
+    ...message,
+    items: message.items.map((item) => {
+      if (item.kind !== "file")
+        return item;
+      const { url, ...file } = item;
+      const read = async () => {
+        let content;
+        try {
+          const response = await fetch(new URL(url, window.location.origin).href, { cache: "no-store", credentials: "omit" });
+          if (response.status === 404)
+            throw new ShareError("expired", `${file.name}: the share has ended`);
+          if (!response.ok)
+            throw new ShareError("failed", `${file.name}: HTTP ${response.status}`);
+          content = await response.blob();
+        } catch (error) {
+          throw error instanceof ShareError ? error : new ShareError("failed", `${file.name}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        if (content.size !== file.size)
+          throw new ShareError("failed", `${file.name}: ${content.size} of ${file.size} bytes`);
+        return new File([content], file.name, { type: file.mime });
+      };
+      return { ...file, read };
+    })
+  };
+}
 const TRANSFER_CAPABILITY = "transfer.v1";
 const TRANSFER_ERROR_CODES = ["unsupported", "stale", "denied"];
 class TransferError extends Error {
@@ -407,7 +435,7 @@ class AppFrameHost {
     }
   }
   receive(m, ports) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s;
     if (!isMessage(m))
       return;
     const p = m.payload;
@@ -430,14 +458,18 @@ class AppFrameHost {
         this.dropTransfer();
       this.ready = true;
       this.capabilities = p.appCapabilities.filter((c) => typeof c === "string");
-      this.send("frame.init", this.init);
+      const { share, ...rest } = this.init;
+      const takesShare = this.capabilities.includes(SHARE_CAPABILITY);
+      this.send("frame.init", share && !takesShare ? rest : this.init);
+      if (share && !takesShare)
+        (_b = (_a = this.callbacks).onShareUnsupported) == null ? void 0 : _b.call(_a, share.requestId);
       if (this.focused !== void 0)
         this.send("frame.focusChanged", { focused: this.focused });
       if (Object.keys(this.header).length) {
         this.header = {};
-        (_b = (_a = this.callbacks).onHeader) == null ? void 0 : _b.call(_a, {});
+        (_d = (_c = this.callbacks).onHeader) == null ? void 0 : _d.call(_c, {});
       }
-      (_d = (_c = this.callbacks).onReady) == null ? void 0 : _d.call(_c);
+      (_f = (_e = this.callbacks).onReady) == null ? void 0 : _f.call(_e);
       return;
     }
     if (!this.ready)
@@ -461,15 +493,20 @@ class AppFrameHost {
       return;
     }
     if (m.type === "window.setTitle" && typeof p.title === "string")
-      (_f = (_e = this.callbacks).onTitle) == null ? void 0 : _f.call(_e, p.title.slice(0, 256), p.dirty === true);
+      (_h = (_g = this.callbacks).onTitle) == null ? void 0 : _h.call(_g, p.title.slice(0, 256), p.dirty === true);
     if (m.type === "window.requestClose")
-      (_h = (_g = this.callbacks).onRequestClose) == null ? void 0 : _h.call(_g);
+      (_j = (_i = this.callbacks).onRequestClose) == null ? void 0 : _j.call(_i);
     if (m.type === "header.set") {
       this.header = { ...this.header, ...readHeader(p) };
-      (_j = (_i = this.callbacks).onHeader) == null ? void 0 : _j.call(_i, this.header);
+      (_l = (_k = this.callbacks).onHeader) == null ? void 0 : _l.call(_k, this.header);
     }
     if (m.type === "frame.scroll" && typeof p.top === "number" && Number.isFinite(p.top))
-      (_l = (_k = this.callbacks).onScroll) == null ? void 0 : _l.call(_k, { top: Math.max(p.top, 0), end: p.end === true });
+      (_n = (_m = this.callbacks).onScroll) == null ? void 0 : _n.call(_m, { top: Math.max(p.top, 0), end: p.end === true });
+    if (m.type === "share.result" && typeof p.requestId === "string" && (p.status === "done" || p.status === "canceled")) {
+      if (((_o = this.init.share) == null ? void 0 : _o.requestId) === p.requestId)
+        this.init = { ...this.init, share: void 0 };
+      (_q = (_p = this.callbacks).onShareResult) == null ? void 0 : _q.call(_p, { requestId: p.requestId, status: p.status });
+    }
     if (m.type === "app.open" && typeof m.id === "string")
       void this.appOpen(m.id, p);
     if (m.type === "sysdlg.open" && typeof m.id === "string")
@@ -478,7 +515,7 @@ class AppFrameHost {
       const request = { ...p.request, requestId: crypto.randomUUID() };
       if (!isOpenRequest(request) || this.limited("content.open"))
         return;
-      (_n = (_m = this.callbacks).onContentOpen) == null ? void 0 : _n.call(_m, request, p.target, { newWindow: p.newWindow === true, hints: readContentHints(p.hints) });
+      (_s = (_r = this.callbacks).onContentOpen) == null ? void 0 : _s.call(_r, request, p.target, { newWindow: p.newWindow === true, hints: readContentHints(p.hints) });
     }
   }
   update(init) {
@@ -525,6 +562,12 @@ class AppFrameHost {
     if (!this.capabilities.includes("open"))
       return { accepted: false };
     return await this.request("frame.open", { request });
+  }
+  /** Gives a share to the open App; false when it refuses this one. Rejects with a `ShareError` when the App takes none. */
+  async share(share) {
+    if (!this.ready || !this.capabilities.includes(SHARE_CAPABILITY))
+      throw new ShareError("unsupported", "The App does not take shares");
+    return (await this.request("frame.share", { share })).accepted === true;
   }
   async beforeClose(reason = "user") {
     if (!this.ready || !this.capabilities.includes("beforeClose"))
@@ -726,6 +769,7 @@ class AppFrameClient {
     this.transferPending = /* @__PURE__ */ new Map();
     this.deliveries = /* @__PURE__ */ new Map();
     this.generation = 0;
+    this.shares = /* @__PURE__ */ new Set();
     const origin = new URL(options.shellOrigin).origin;
     const bridge = window.parent === window ? getBuckyApi() : void 0;
     this.native = !!bridge;
@@ -741,7 +785,8 @@ class AppFrameClient {
         ...options.onOpen ? ["open"] : [],
         ...options.onBeforeClose ? ["beforeClose"] : [],
         ...options.onBack ? ["back"] : [],
-        ...options.transfer ? [TRANSFER_CAPABILITY] : []
+        ...options.transfer ? [TRANSFER_CAPABILITY] : [],
+        ...options.onShare ? [SHARE_CAPABILITY] : []
       ], ...options.transfer ? { documentId: this.documentId } : {} }));
       hello();
       this.helloTimer = setInterval(hello, 250);
@@ -769,6 +814,11 @@ class AppFrameClient {
       (_b = (_a = this.options).onInit) == null ? void 0 : _b.call(_a, this.init);
       this.connectTransfer();
       (_c = this.scrollSample) == null ? void 0 : _c.call(this);
+      if (p.share)
+        void this.receiveShare(p.share).then((accepted) => {
+          if (!accepted)
+            this.refuseShare(p.share);
+        });
       return;
     }
     if (m.type.startsWith("transfer.")) {
@@ -816,6 +866,8 @@ class AppFrameClient {
     try {
       if (m.type === "frame.open" && isOpenRequest(p.request))
         reply(await ((_h = (_g = this.options).onOpen) == null ? void 0 : _h.call(_g, p.request)) ?? { accepted: false });
+      if (m.type === "frame.share")
+        reply({ accepted: await this.receiveShare(p.share) });
       if (m.type === "frame.beforeClose")
         reply({ decision: await ((_j = (_i = this.options).onBeforeClose) == null ? void 0 : _j.call(_i, p.reason)) ?? "allow" });
       if (m.type === "frame.back")
@@ -839,9 +891,34 @@ class AppFrameClient {
         reply({ decision: "deny" });
     }
   }
+  /** A share comes once, however often the host says so (a handshake may be answered twice). */
+  async receiveShare(value) {
+    const share = readShareMessage(value);
+    if (!share || !this.options.onShare)
+      return false;
+    if (this.shares.has(share.requestId))
+      return true;
+    this.shares.add(share.requestId);
+    try {
+      return await this.options.onShare(receivedShare(share)) !== false;
+    } catch {
+      return false;
+    }
+  }
+  refuseShare(value) {
+    const requestId = value.requestId;
+    if (typeof requestId === "string")
+      this.shareResult(requestId, "canceled");
+  }
   send(type, payload) {
     if (this.init)
       this.channel.post(envelope(type, payload));
+  }
+  /** This App is finished with a share. `done`: its content was sent or written, with every file uploaded; the client
+   * then takes the user back to the App it came from. `canceled`: the user decided against it. The files cannot be read
+   * any more after this. */
+  shareResult(requestId, status) {
+    this.send("share.result", { requestId, status });
   }
   setTitle(title, dirty = false) {
     const key = JSON.stringify([title, dirty]);
@@ -1708,6 +1785,7 @@ export {
   PreviewEmbed,
   PreviewEmbedHost,
   SELECT_EMBED_PATH,
+  SHARE_CAPABILITY,
   SelectEmbedHost,
   TRANSFER_CAPABILITY,
   TRANSFER_ERROR_CODES,

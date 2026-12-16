@@ -1,4 +1,4 @@
-import { type ContentHints, type ContentOpenTarget, type OpenRequest, type SelectDialogParams, type SelectDialogResult, type SystemDialogErrorCode, type TransferableContentRef, type TransferableSessionContext } from './content';
+import { type ContentHints, type ContentOpenTarget, type OpenRequest, type SelectDialogParams, type SelectDialogResult, type ShareMessage, type ShareRequest, type ShareStatus, type SystemDialogErrorCode, type TransferableContentRef, type TransferableSessionContext } from './content';
 import { type AppOpenRequest } from './open_app';
 import { type RuntimeContainer } from './runtime_env';
 export type SystemDialogReply = {
@@ -26,6 +26,8 @@ export interface FrameInit {
     };
     locale: string;
     launch?: OpenRequest;
+    /** What the user shared with this App before it was open. Only an App that lists `share` gets it. */
+    share?: ShareMessage;
     shellCapabilities: string[];
     /** `tab`: the App fills a tab of the host, which has its own navigation, so the App leaves out its outer one. */
     presentation?: 'window' | 'tab';
@@ -138,6 +140,12 @@ export interface AppFrameTransport {
     post(message: AppFrameMessage, transfer?: Transferable[]): void;
     /** `ports`: the ports that came with the message (a window transport only). */
     onMessage(cb: (message: unknown, ports?: readonly MessagePort[]) => void): () => void;
+}
+/** The capability of an App that takes shares. */
+export declare const SHARE_CAPABILITY = "share";
+export interface ShareResult {
+    requestId: string;
+    status: ShareStatus;
 }
 /** The capability both sides list to deliver content through the Shell. */
 export declare const TRANSFER_CAPABILITY = "transfer.v1";
@@ -283,6 +291,10 @@ export interface AppFrameHostCallbacks {
     onScroll?: (scroll: FrameScroll) => void;
     /** Shows a system dialog the App asked for (`sysdlg.open`). `params` is untrusted input: validate it. */
     onSystemDialog?: (path: string, params: unknown) => Promise<SystemDialogReply>;
+    /** The App is finished with a share: `done` when its content was sent or written. */
+    onShareResult?: (result: ShareResult) => void;
+    /** The App opened for `frame.init.share` does not take shares; it did not get the content. */
+    onShareUnsupported?: (requestId: string) => void;
     /** `transfer.v1`: a document of the App connected its transfer link (after each handshake of a new document). */
     onTransferConnect?: (documentId: string) => void;
     /** The link of that document is gone (reload, navigation, a new connect, dispose): its offers and requests are void. */
@@ -354,6 +366,8 @@ export declare class AppFrameHost {
         accepted: boolean;
         fallback?: 'preview';
     }>;
+    /** Gives a share to the open App; false when it refuses this one. Rejects with a `ShareError` when the App takes none. */
+    share(share: ShareMessage): Promise<boolean>;
     beforeClose(reason?: 'user' | 'logout' | 'shell'): Promise<CloseDecision>;
     back(): Promise<boolean>;
     private failPending;
@@ -424,6 +438,7 @@ export declare class AppFrameClient {
     private transferPending;
     private deliveries;
     private generation;
+    private shares;
     constructor(options: {
         shellOrigin: string;
         /** The Zone's system entry (its root origin): where content is opened when this page is not embedded in the shell. */
@@ -438,6 +453,9 @@ export declare class AppFrameClient {
             accepted: boolean;
             fallback?: 'preview';
         };
+        /** The user shares something with this App. Show it filled in and let the user confirm; then call `shareResult`.
+         * Return false to refuse it. */
+        onShare?: (share: ShareRequest) => Promise<boolean | void> | boolean | void;
         onBeforeClose?: (reason: 'user' | 'logout' | 'shell') => Promise<CloseDecision> | CloseDecision;
         onBack?: () => Promise<boolean> | boolean;
         onTheme?: (theme: FrameInit['theme']) => void;
@@ -452,7 +470,14 @@ export declare class AppFrameClient {
         transfer?: AppFrameTransferHandlers;
     });
     private receive;
+    /** A share comes once, however often the host says so (a handshake may be answered twice). */
+    private receiveShare;
+    private refuseShare;
     send(type: string, payload: unknown): void;
+    /** This App is finished with a share. `done`: its content was sent or written, with every file uploaded; the client
+     * then takes the user back to the App it came from. `canceled`: the user decided against it. The files cannot be read
+     * any more after this. */
+    shareResult(requestId: string, status: ShareStatus): void;
     setTitle(title: string, dirty?: boolean): void;
     requestClose(): void;
     /** Sets what the host shows in the header above this App. It may be called before the handshake. */
