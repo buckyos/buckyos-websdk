@@ -998,7 +998,34 @@ Deno.test('notes follows a shared Block and counts only the latest vote of each 
   const { notes } = await run('notes', { workspace_id: 'ws_a', path: 'issue' }, clients)
   const rows = notes as Record<string, unknown>[]
   const root = rows.find((r) => r.entity_id === 'n2')!
-  assertEquals([root.block, root.replies, root.resolution], ['sticky', 2, { text: 'Tue', by: 'bob', at: 500 }])
+  assertEquals([root.block, root.replies, root.resolution], ['sticky', 0, { text: 'Tue', by: 'bob', at: 500 }])
   assertEquals(root.poll, { options: [{ id: 'x', text: 'Mon', count: 0 }, { id: 'y', text: 'Tue', count: 1 }], votes: { alice: ['y'] } })
   assertEquals(rows.filter((r) => r.reply_to === 'n2').length, 2)
+})
+
+Deno.test('notes resolves photo and checklist reactions without counting them as text replies', async () => {
+  const reactions = [
+    { author: 'alice', like: true },
+    { author: 'alice', like: false },
+    { author: 'bob', like: true },
+    { author: 'alice', check: { id: 's', checked: true } },
+    { author: 'bob', check: { id: 's', checked: false } },
+    { author: 'alice', check: { id: 't', checked: true } },
+    { author: 'alice', body: 'done' },
+  ]
+  const clients = clientsFor([], (method) => {
+    if (method === 'doc.outline') return OUTLINE
+    if (method === 'doc.resolve') return { ok: true, reference: { entity_id: 'issue' } }
+    if (method === 'doc.list_annotations') return { annotations: reactions.map((p, i) => ({
+      entity_id: 'r' + (10 - i), created_seq: 1, content_rev: 1, content: { payload: { ...p, reaction_order: i + 1, target: { entity_id: 'n2' } } },
+    })).reverse() }
+    if (method === 'doc.read') return { results: [{ entity_id: 'n2', type_id: 'buckyos.annotation', created_seq: 1, content_rev: 2,
+      content: { payload: { author: 'alice', image_ref: { entity_id: 'photo' }, checklist: [{ id: 's', text: 'one' }, { id: 't', text: 'two' }] } } }] }
+    if (method === 'doc.get_changes') return { changes: [], more: false }
+    throw new Error(method)
+  })
+  const { notes } = await run('notes', { workspace_id: 'ws_a', path: 'issue' }, clients)
+  const root = (notes as Record<string, unknown>[]).find(n => n.entity_id === 'n2')!
+  assertEquals([root.body, root.image_ref, root.replies, root.likes], ['', { entity_id: 'photo' }, 1, 1])
+  assertEquals(root.checklist, [{ id: 's', text: 'one', checked: false }, { id: 't', text: 'two', checked: true }])
 })

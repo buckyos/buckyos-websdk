@@ -54,7 +54,7 @@ export type AiwsViewport = {
   role?: 'toolbar' | 'block'
 }
 export type AiwsPlacement =
-  | { x: number | 'auto'; y: number | 'auto'; w: number | 'auto'; h: number | 'auto'; rotation?: number; viewport?: AiwsViewport }
+  | { x: number | 'auto'; y: number | 'auto'; w: number | 'auto'; h: number | 'auto'; rotation?: number; slot_hint?: string; viewport?: AiwsViewport }
   | { viewport: AiwsViewport }
 
 /** An entity as `doc.read` answers it (the envelope: `meta_rev`, `struct_rev`, `content.key_revs`), or as

@@ -1173,7 +1173,7 @@ async function commitTimes(ctx: CommandContext, ws: string, epoch: string, seqs:
 const notesCommand: CommandDefinition = {
   verb: 'notes',
   summary: 'The comments and sticky notes on the canvases under a path (a canvas, a canvas folder, /surfaces) or on another entity: body, author, the Block each is on, and when it was written',
-  description: 'kind: comment (anchored: `block` is the Block it is on, `target` the reference, `quote` the text it marks, `anchor` resolved | degraded | target_deleted | unsupported — a deleted Block leaves target_deleted) or sticky_note (a note of its own on the canvas: `block` is the Block showing it). created_at / updated_at are unix ms of the Commits that made it and last changed it (null past the Workspace\'s history, 30 days); --since <ms> keeps those changed after it. Each includes reply_to, replies, resolution (by, at), and poll with counts and current votes when present. Oldest first, canvas by canvas.',
+  description: 'kind: comment (anchored: `block` is the Block it is on, `target` the reference, `quote` the text it marks, `anchor` resolved | degraded | target_deleted | unsupported — a deleted Block leaves target_deleted) or sticky_note (a note of its own on the canvas: `block` is the Block showing it). created_at / updated_at are unix ms of the Commits that made it and last changed it (null past the Workspace\'s history, 30 days); --since <ms> keeps those changed after it. Each includes reply_to, replies (text only), resolution (by, at), and poll with counts and current votes when present. Notes can include image_ref, checklist with current checks, and likes. Each like or check is a separate reaction, keyed by author or item id respectively. Oldest first, canvas by canvas.',
   positionals: [{ name: 'path', description: PATH_HELP, required: true }],
   options: [WORKSPACE_OPTION, { name: 'since', property: 'since', description: 'Only notes made or changed after this time (unix ms)', type: 'integer' }],
   inputSchema: workspaceInput({ path: { type: 'string', minLength: 1 }, since: { type: 'integer', minimum: 0 } }, ['path']),
@@ -1235,6 +1235,9 @@ const notesCommand: CommandDefinition = {
             kind: target ? 'comment' : 'sticky_note', canvas: scope.kind === 'surface' ? scope.entity_id : null,
             ...(p.resolution ? { resolution: { ...(p.resolution as object), by: a.resolution_by, at: a.resolution_at } } : {}),
             ...(p.poll ? { poll: p.poll } : {}), ...(p.vote ? { vote: p.vote } : {}),
+            ...(p.image_ref ? { image_ref: p.image_ref } : {}), ...(p.checklist ? { checklist: p.checklist } : {}),
+            ...(typeof p.like === 'boolean' ? { like: p.like } : {}), ...(p.check ? { check: p.check } : {}),
+            ...(p.notify_all ? { notify_all: true } : {}), ...(p.reaction_order != null ? { reaction_order: p.reaction_order } : {}),
             block: shownBy(target?.entity_id ?? id) ?? shownBy(id), body: p.body ?? '', author: p.author ?? a.created_by ?? null,
             ...(p.author_name ? { author_name: p.author_name } : {}), ...(target ? { target } : {}), ...(quote ? { quote } : {}),
             ...(target && content.anchor?.state ? { anchor: content.anchor.state } : {}),
@@ -1256,11 +1259,22 @@ const notesCommand: CommandDefinition = {
     }
     for (const { note } of found) {
       const group = replies.get(String(note.entity_id)) ?? []
-      note.replies = group.length
+      note.replies = group.filter(r => String(r.note.body ?? '').trim()).length
+      const likes = new Map<string, boolean>()
+      const checks = new Map<string, boolean>()
+      group.sort((a, b) => a.created - b.created || Number(a.note.reaction_order ?? 0) - Number(b.note.reaction_order ?? 0) ||
+        (String(a.note.entity_id) < String(b.note.entity_id) ? -1 : a.note.entity_id === b.note.entity_id ? 0 : 1))
+      for (const { note: reply } of group) {
+        if (typeof reply.like === 'boolean') likes.set(String(reply.author), reply.like)
+        const check = reply.check as { id: string; checked: boolean } | undefined
+        if (check) checks.set(check.id, check.checked)
+      }
+      if (likes.size) note.likes = [...likes.values()].filter(Boolean).length
+      if (Array.isArray(note.checklist)) note.checklist = note.checklist.map(item => ({ ...item, checked: checks.get(item.id) ?? false }))
       const poll = note.poll as { options: { id: string }[] } | undefined
       if (!poll) continue
       const votes = new Map<string, string[]>()
-      for (const { note: reply } of group.sort((a, b) => a.created - b.created)) {
+      for (const { note: reply } of group) {
         if (!Array.isArray(reply.vote)) continue
         const ids = reply.vote.filter((id) => poll.options.some((o) => o.id === id))
         if (ids.length) votes.set(String(reply.author), ids)

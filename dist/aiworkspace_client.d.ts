@@ -44,6 +44,20 @@ export interface AiwsAnnotationRead extends AiwsAnnotationTimes, Record<string, 
                 closed?: boolean;
             };
             vote?: string[];
+            image_ref?: {
+                entity_id: string;
+            };
+            notify_all?: boolean;
+            checklist?: {
+                id: string;
+                text: string;
+            }[];
+            like?: boolean;
+            reaction_order?: number;
+            check?: {
+                id: string;
+                checked: boolean;
+            };
         };
     };
 }

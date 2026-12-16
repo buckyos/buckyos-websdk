@@ -49,6 +49,7 @@ export type AiwsPlacement = {
     w: number | 'auto';
     h: number | 'auto';
     rotation?: number;
+    slot_hint?: string;
     viewport?: AiwsViewport;
 } | {
     viewport: AiwsViewport;
