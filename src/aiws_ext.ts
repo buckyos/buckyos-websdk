@@ -84,6 +84,8 @@ export interface AiwsHtmlHostV8 {
   emit(name: string, params?: Record<string, unknown>): Promise<{ handled: boolean; event_id: string | null }>
   page(spec: AiwsPageSpec, open?: boolean): Promise<string>
   openPage(seed: string): Promise<boolean>
+  focusBlock?(id: string): Promise<null>
+  sendToAgent?(text: string, requestId: string): Promise<boolean>
   expand(height: number): Promise<null>
   confirm(text: string): Promise<boolean>
   copy(text: string, agent?: boolean): Promise<null>
