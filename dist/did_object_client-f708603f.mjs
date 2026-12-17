@@ -1,4 +1,4 @@
-import { p as parseObjectUrl, O as ObjectUrlError, g as objectEndpoint } from "./object_url-5725e5fc.mjs";
+import { p as parseObjectUrl, O as ObjectUrlError, g as objectEndpoint } from "./object_url-9f48e397.mjs";
 class DIDObjectError extends Error {
   constructor(code, message, status, details) {
     super(message);
@@ -84,4 +84,4 @@ export {
   DIDObjectClient as D,
   DIDObjectError as a
 };
-//# sourceMappingURL=did_object_client-a5855927.mjs.map
+//# sourceMappingURL=did_object_client-f708603f.mjs.map

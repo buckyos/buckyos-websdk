@@ -1,5 +1,5 @@
-import { T as NdnError, ag as buildNamedObjectByJson, a5 as ObjId, X as OBJ_TYPE_FILE, W as OBJ_TYPE_DIR, aj as bytesToHex, aB as sha256Utf8, aL as base64UrlDecodeToBytes, aO as decodeJwtHeaderWithoutVerify, aM as verifyJwtEdDSA } from "./ndn_types-7befa10c.mjs";
-import { e as encodeObjQueryComponent, c as canonicalJson, b as objServiceUrl, n as normalizeObjectUrl, p as parseObjectUrl, d as objectSegments } from "./object_url-5725e5fc.mjs";
+import { U as NdnError, ah as buildNamedObjectByJson, a6 as ObjId, Y as OBJ_TYPE_FILE, X as OBJ_TYPE_DIR, ak as bytesToHex, aC as sha256Utf8, aM as base64UrlDecodeToBytes, aP as decodeJwtHeaderWithoutVerify, aN as verifyJwtEdDSA } from "./ndn_types-3bdb04a8.mjs";
+import { e as encodeObjQueryComponent, c as canonicalJson, b as objServiceUrl, n as normalizeObjectUrl, p as parseObjectUrl, d as objectSegments } from "./object_url-9f48e397.mjs";
 const AIWORKSPACE_SERVICE_NAME = "aiworkspace";
 class AiwsFailure extends Error {
   constructor(error) {
@@ -6832,4 +6832,4 @@ export {
   ymdOf as y,
   zonedToUtc as z
 };
-//# sourceMappingURL=aiws_ext-89bfec9e.mjs.map
+//# sourceMappingURL=aiws_ext-ca19a95e.mjs.map

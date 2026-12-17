@@ -2,8 +2,8 @@ import { readZoneContent, SystemDialogError, isOpenRequest, readContentHints, Sh
 import { readAppOpenRequest, systemAppUrl, appWindowId } from "./open-app.mjs";
 import { g as getBuckyApi, s as setFrameAppearance } from "./user_preferences-1d49850a.mjs";
 import { MAX_CONTENT_REFS, CONTENT_REFS_FORMAT, readContentRefs, newOfferId } from "./transfer.mjs";
-import "./object_url-5725e5fc.mjs";
-import "./ndn_types-7befa10c.mjs";
+import "./object_url-9f48e397.mjs";
+import "./ndn_types-3bdb04a8.mjs";
 const dialogErrorCode = (value) => SYSTEM_DIALOG_ERROR_CODES.includes(value) ? value : "protocol";
 const HEADER_EVENTS = ["search", "item", "menu", "title", "list", "address", "address_action"];
 const HEADER_V2_CAPABILITY = "header.v2";
