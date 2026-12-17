@@ -82,6 +82,47 @@ describe('VerifyHubClient', () => {
     })
   })
 
+  it('loginByJwt hands over the empty refresh token of a private key command line session', async () => {
+    const fetcher = jest.fn().mockResolvedValue(makeResponse({
+      result: { session_token: 'session', refresh_token: '' },
+      sys: [13],
+    }))
+    const client = new VerifyHubClient(new kRPCClient('/kapi/verify-hub/', null, 13, { fetcher }))
+
+    await expect(client.loginByJwt({
+      jwt: 'jwt-1',
+      target: { kind: 'system', service_id: 'buckycli' },
+    })).resolves.toEqual({ session_token: 'session', refresh_token: '' })
+  })
+
+  it('sudoByPassword asks for a short session of the same target and gets no refresh token', async () => {
+    const fetcher = jest.fn().mockResolvedValue(makeResponse({
+      result: { session_token: 'sudo' },
+      sys: [14],
+    }))
+    const rpcClient = new kRPCClient('/kapi/verify-hub/', null, 14, { fetcher })
+    const target = { kind: 'system', service_id: 'control-panel' } as const
+
+    await expect(new VerifyHubClient(rpcClient).sudoByPassword({
+      username: 'alice',
+      password: 'hashed-password',
+      target,
+      login_nonce: 14,
+      expires_in_secs: 180,
+    })).resolves.toEqual({ session_token: 'sudo' })
+    expect(JSON.parse((fetcher.mock.calls[0][1] as RequestInit).body as string)).toEqual({
+      method: 'sudo_by_password',
+      params: {
+        username: 'alice',
+        password: 'hashed-password',
+        target,
+        login_nonce: 14,
+        expires_in_secs: 180,
+      },
+      sys: [14],
+    })
+  })
+
   it('loginByJwt rejects a missing target before sending a request', async () => {
     const fetcher = jest.fn()
     const client = new VerifyHubClient(new kRPCClient('/kapi/verify-hub/', null, 12, { fetcher }))

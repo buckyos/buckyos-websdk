@@ -1,5 +1,5 @@
 import { buckyos, BuckyOSSDK, namelib, RuntimeType } from 'buckyos/node'
-import type { SessionController } from './auth.ts'
+import type { AuthTarget, ResolvedPrincipal, SessionController } from './auth.ts'
 import type { ResolvedConfig } from './config.ts'
 import type { ResolvedConnection } from './context.ts'
 import { ToolError, UsageError } from './errors.ts'
@@ -16,6 +16,14 @@ export interface RpcCallOptions {
 
 export interface ServiceClientRegistry {
   call<T>(
+    service: string,
+    method: string,
+    params: Record<string, unknown>,
+    options: RpcCallOptions,
+  ): Promise<T>
+  /** One request with the token given, on a client of its own: the shared clients and the session stay as they are. */
+  callWithToken?<T>(
+    token: string,
     service: string,
     method: string,
     params: Record<string, unknown>,
@@ -60,6 +68,7 @@ export class BuckyOSRuntimeAdapter implements RuntimeAdapter {
     await initialize.call(this.#sdk, authenticated.principal.appId, {
       appId: authenticated.principal.appId,
       ownerUserId: authenticated.principal.id,
+      authTarget: sessionAuthTarget(authenticated.principal),
       runtimeType: RuntimeType.AppClient,
       zoneHost,
       defaultProtocol: config.defaultProtocol,
@@ -104,9 +113,29 @@ export class BuckyOSServiceClientRegistry implements ServiceClientRegistry {
     return await withDeadline(request, options.timeoutMs, options.signal)
   }
 
+  async callWithToken<T>(
+    token: string,
+    service: string,
+    method: string,
+    params: Record<string, unknown>,
+    options: RpcCallOptions,
+  ): Promise<T> {
+    const RpcClient = buckyos.kRPCClient as unknown as RpcClientConstructor
+    const client = new RpcClient(resolveServiceUrl(this.#config, service), token)
+    const request = client.call(method, params, { traceId: options.traceId }) as Promise<T>
+    return await withDeadline(request, options.timeoutMs, options.signal)
+  }
+
   async createEventReader(pattern: string, signal?: AbortSignal): Promise<EventReader> {
     return await buckyos.createEventReader(pattern, { keepaliveMs: 5_000, signal })
   }
+}
+
+/** The target the session was issued for. Without it the SDK derives an App of the user from the appid. */
+export function sessionAuthTarget(principal: ResolvedPrincipal): AuthTarget | undefined {
+  if (principal.targetKind === 'system') return { kind: 'system', service_id: principal.appId }
+  if (principal.appInstanceId) return { kind: 'app', app_instance_id: principal.appInstanceId }
+  return undefined
 }
 
 export class InteractiveSession {

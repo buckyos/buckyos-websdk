@@ -271,7 +271,7 @@ function templateDeleteCommand(): CommandDefinition {
     verb: 'template-delete',
     summary: 'Delete an installed Agent template from a library',
     description:
-      "Refused while an Agent is built from it (TEMPLATE_IN_USE names them); built-in templates cannot be deleted. Administrators only (a Control Panel sudo session, or this command line); --owner names another user's library. Asks first; --yes skips the question.",
+      "Refused while an Agent is built from it (TEMPLATE_IN_USE names them); built-in templates cannot be deleted. Administrators only (a Control Panel sudo session, or this command line signed in with their private key); --owner names another user's library. Asks first; --yes skips the question.",
     positionals: [{
       name: 'template_id',
       description: 'Template id as `agent templates` lists it (installed:<app_id>)',

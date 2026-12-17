@@ -1,4 +1,5 @@
 import type { CommandModule } from '../core/command.ts'
+import { principalView } from '../core/auth.ts'
 import { ToolError } from '../core/errors.ts'
 
 const EMPTY_INPUT = { type: 'object' as const, properties: {}, additionalProperties: false }
@@ -21,16 +22,15 @@ export function createAuthModule(): CommandModule {
         examples: ['buckyos --profile production auth whoami'],
         handler: (ctx) =>
           Promise.resolve({
-            principal: ctx.principal.id,
-            appid: ctx.principal.appId,
-            app_instance_id: ctx.principal.appInstanceId ?? null,
-            authentication: ctx.principal.authentication,
+            ...principalView(ctx.principal),
             zone: ctx.connection.zone,
           }),
       },
       {
         verb: 'session-status',
         summary: 'Show the in-memory session state without exposing credentials',
+        description:
+          'A private key session lasts 180 seconds and cannot be refreshed: the command line signs a new assertion with the same key before it expires (`renewal` new-assertion). A password session asks for the password again (ask-password). A token given from outside is used as it is until it expires (`renewal` null).',
         inputSchema: EMPTY_INPUT,
         outputSchema: OBJECT_OUTPUT,
         resultSchemaVersion: 1,

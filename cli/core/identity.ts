@@ -37,6 +37,12 @@ export const IDENTITY_REJECTION_CODES = Object.freeze([
   'AUTHENTICATION_REJECTED',
 ])
 
+/** An identity a scan passes over, and why; selected by name it is an error. */
+const SKIPPED_IDENTITIES: Record<string, string> = {
+  IDENTITY_KEYREF_UNSUPPORTED: 'key-reference-unsupported',
+  IDENTITY_NAME_MISSING: 'name-missing',
+}
+
 export interface IdentityCandidate {
   material: IdentityMaterial
   source: IdentityRootPair['source']
@@ -241,14 +247,15 @@ export async function scanIdentityCandidates(
           skipped.push({ source: pair.source, path: documentPath, reason: 'policy-denied' })
           continue
         }
-        if (error instanceof ToolError && error.code === 'IDENTITY_KEYREF_UNSUPPORTED') {
+        const skip = error instanceof ToolError ? SKIPPED_IDENTITIES[error.code] : undefined
+        if (error instanceof ToolError && skip) {
           skipped.push({
             source: pair.source,
             identity: typeof error.details.identity === 'string'
               ? error.details.identity
               : undefined,
             path: documentPath,
-            reason: 'key-reference-unsupported',
+            reason: skip,
           })
           continue
         }
@@ -324,10 +331,19 @@ async function loadIdentityMaterial(
   const document = await readIdentityDocument(documentPath)
   if (!document || selected && !identityMatches(document, selected)) return undefined
   const did = typeof document.id === 'string' ? document.id : ''
-  const subject = typeof document.name === 'string' && document.name.trim()
-    ? document.name.trim()
-    : did
-  if (!did || !subject) return undefined
+  if (!did) return undefined
+  const principalKind = typeof document.device_type === 'string' ? 'device' : 'user'
+  const name = nonEmptyString(document.name)
+  if (!name && principalKind === 'user') {
+    throw new ToolError(
+      'IDENTITY_NAME_MISSING',
+      `the identity document has no \`name\`, the Zone account this key signs in as: ${documentPath}`,
+      EXIT_AUTH,
+      false,
+      { identity: did, document_path: documentPath },
+    )
+  }
+  const subject = name ?? did
 
   const privateKeyPath = join(roots.securityRoot, directory, 'authentication.private.pem')
   try {
@@ -337,7 +353,7 @@ async function loadIdentityMaterial(
       did,
       subject,
       issuer: subject,
-      principalKind: typeof document.device_type === 'string' ? 'device' : 'user',
+      principalKind,
       publicRoot: roots.publicRoot,
       securityRoot: roots.securityRoot,
       documentPath,

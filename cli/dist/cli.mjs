@@ -1,8 +1,8 @@
-import process from "node:process";
+import process, { stderr, stdin } from "node:process";
 import { fileURLToPath } from "node:url";
 import * as nodePath from "node:path";
 import { resolve as resolve$5, dirname as dirname$3 } from "node:path";
-import { BuckyOSSDK, RuntimeType, buckyos, namelib, VerifyHubClient, createAppInstanceId, parseSessionTokenClaims, pikg, controlSkeleton, aiwsContentDigest, AIWS_MANIFEST_VERSION, AIWS_MANIFEST_FILE, taskMgrTaskEventPath, ndm_proxy, ndn, objectUrl as objectUrl$1, ExecutorCommandStream, AIWS_PROTOCOL_VERSION, resolveBindings, noUiDialogs, createOps, orderKeyBetween, bindingsPayload, BindFailure, aiwsTarget, commitOps, watchControl, buildControl, pullControl, exportBundle, AiwsFailure, tableDelete, tableView, tableConfig, tableBaseDate, fieldNamed, tableTree, optionAdd, fieldAdd, tableSet, tableInsert, textAppend, textDeleteBlocks, textReplaceAll, textReplaceBlock, move, rename, setProps, folderCreate, canvasCreate, blockCreate, NfspClient, AiwsSourceError, packBuildFiles, schemaMatches, SceneValidator, formatSceneProblems, aiwsPageUrl, templateDir, isSourcePath } from "buckyos/node";
+import { BuckyOSSDK, RuntimeType, buckyos, namelib, VerifyHubClient, parseSessionTokenClaims, pikg, controlSkeleton, aiwsContentDigest, AIWS_MANIFEST_VERSION, AIWS_MANIFEST_FILE, taskMgrTaskEventPath, ndm_proxy, ndn, objectUrl as objectUrl$1, ExecutorCommandStream, AIWS_PROTOCOL_VERSION, resolveBindings, noUiDialogs, createOps, orderKeyBetween, bindingsPayload, BindFailure, aiwsTarget, commitOps, watchControl, buildControl, pullControl, exportBundle, AiwsFailure, tableDelete, tableView, tableConfig, tableBaseDate, fieldNamed, tableTree, optionAdd, fieldAdd, tableSet, tableInsert, textAppend, textDeleteBlocks, textReplaceAll, textReplaceBlock, move, rename, setProps, folderCreate, canvasCreate, blockCreate, NfspClient, AiwsSourceError, packBuildFiles, schemaMatches, SceneValidator, formatSceneProblems, aiwsPageUrl, templateDir, isSourcePath } from "buckyos/node";
 import * as provisionSdk from "buckyos/provision";
 import { providerErrorFromRpc, AiccLlmClient, LLMComputeException } from "buckyos/xllm";
 import { createHash } from "node:crypto";
@@ -1130,6 +1130,7 @@ class BuckyOSRuntimeAdapter {
     await initialize.call(this.#sdk, authenticated.principal.appId, {
       appId: authenticated.principal.appId,
       ownerUserId: authenticated.principal.id,
+      authTarget: sessionAuthTarget(authenticated.principal),
       runtimeType: RuntimeType.AppClient,
       zoneHost,
       defaultProtocol: config.defaultProtocol,
@@ -1165,9 +1166,22 @@ class BuckyOSServiceClientRegistry {
     const request = client.call(method, params, { traceId: options.traceId });
     return await withDeadline(request, options.timeoutMs, options.signal);
   }
+  async callWithToken(token, service, method, params, options) {
+    const RpcClient = buckyos.kRPCClient;
+    const client = new RpcClient(resolveServiceUrl(this.#config, service), token);
+    const request = client.call(method, params, { traceId: options.traceId });
+    return await withDeadline(request, options.timeoutMs, options.signal);
+  }
   async createEventReader(pattern, signal) {
     return await buckyos.createEventReader(pattern, { keepaliveMs: 5e3, signal });
   }
+}
+function sessionAuthTarget(principal) {
+  if (principal.targetKind === "system")
+    return { kind: "system", service_id: principal.appId };
+  if (principal.appInstanceId)
+    return { kind: "app", app_instance_id: principal.appInstanceId };
+  return void 0;
 }
 class InteractiveSession {
   constructor(authentication, clients, connection) {
@@ -1318,6 +1332,10 @@ const IDENTITY_REJECTION_CODES = Object.freeze([
   "IDENTITY_KIND_NOT_ACCEPTED",
   "AUTHENTICATION_REJECTED"
 ]);
+const SKIPPED_IDENTITIES = {
+  IDENTITY_KEYREF_UNSUPPORTED: "key-reference-unsupported",
+  IDENTITY_NAME_MISSING: "name-missing"
+};
 async function applyImplicitDeviceIdentity(config, environment2 = readEnvironment()) {
   if (config.sessionToken || config.sessionTokenFile || config.identity || config.zone || config.endpoint) {
     return config;
@@ -1480,12 +1498,13 @@ async function scanIdentityCandidates(config, environment2 = readEnvironment(), 
           skipped.push({ source: pair.source, path: documentPath, reason: "policy-denied" });
           continue;
         }
-        if (error instanceof ToolError && error.code === "IDENTITY_KEYREF_UNSUPPORTED") {
+        const skip = error instanceof ToolError ? SKIPPED_IDENTITIES[error.code] : void 0;
+        if (error instanceof ToolError && skip) {
           skipped.push({
             source: pair.source,
             identity: typeof error.details.identity === "string" ? error.details.identity : void 0,
             path: documentPath,
-            reason: "key-reference-unsupported"
+            reason: skip
           });
           continue;
         }
@@ -1553,9 +1572,20 @@ async function loadIdentityMaterial(roots, directory, selected) {
   if (!document || selected && !identityMatches(document, selected))
     return void 0;
   const did = typeof document.id === "string" ? document.id : "";
-  const subject = typeof document.name === "string" && document.name.trim() ? document.name.trim() : did;
-  if (!did || !subject)
+  if (!did)
     return void 0;
+  const principalKind = typeof document.device_type === "string" ? "device" : "user";
+  const name = nonEmptyString(document.name);
+  if (!name && principalKind === "user") {
+    throw new ToolError(
+      "IDENTITY_NAME_MISSING",
+      `the identity document has no \`name\`, the Zone account this key signs in as: ${documentPath}`,
+      EXIT_AUTH,
+      false,
+      { identity: did, document_path: documentPath }
+    );
+  }
+  const subject = name ?? did;
   const privateKeyPath = join$2(roots.securityRoot, directory, "authentication.private.pem");
   try {
     const privateKeyPem = (await getHost().readTextFile(privateKeyPath)).trim();
@@ -1565,7 +1595,7 @@ async function loadIdentityMaterial(roots, directory, selected) {
       did,
       subject,
       issuer: subject,
-      principalKind: typeof document.device_type === "string" ? "device" : "user",
+      principalKind,
       publicRoot: roots.publicRoot,
       securityRoot: roots.securityRoot,
       documentPath,
@@ -1657,7 +1687,16 @@ function deduplicatePairs(pairs) {
   });
 }
 const LOGIN_APP_ID = "buckycli";
-const LOGIN_TOKEN_TTL_SECONDS = 10 * 60;
+const KEY_LOGIN_TARGET = { kind: "system", service_id: LOGIN_APP_ID };
+const PASSWORD_LOGIN_TARGET = { kind: "system", service_id: "control-panel" };
+const USER_ASSERTION_TTL_SECONDS = 60;
+const DEVICE_ASSERTION_TTL_SECONDS = 10 * 60;
+const SUDO_SESSION_SECONDS = 180;
+const CLOCK_SKEW_SECONDS = 60;
+const RENEWALS = {
+  identity: "new-assertion",
+  password: "ask-password"
+};
 class AuthenticationSession {
   constructor(config, environment2 = readEnvironment(), dependencies = {}) {
     this.#identityAttempts = [];
@@ -1713,21 +1752,51 @@ class AuthenticationSession {
   }
   status() {
     const session = this.current();
-    const expiresAt2 = session.principal.tokenExpiresAt;
     const exp = numberClaim(session.claims.exp);
     const remainingSeconds = exp === void 0 ? null : Math.max(0, exp - Math.floor(this.#now() / 1e3));
     return {
       authenticated: true,
-      principal: session.principal.id,
-      appid: session.principal.appId,
-      app_instance_id: session.principal.appInstanceId ?? null,
-      authentication: session.principal.authentication,
+      ...principalView(session.principal),
       renewable: session.renewable,
-      expires_at: expiresAt2 ?? null,
+      renewal: RENEWALS[session.principal.authentication] ?? null,
       remaining_seconds: remainingSeconds,
       developer_mode: this.#developmentMode?.state ?? null,
-      identity_attempts: this.#identityAttempts
+      // an empty list would be all a table shows
+      identity_attempts: this.#identityAttempts.length > 0 ? this.#identityAttempts : null
     };
+  }
+  async sudo(remaining) {
+    const { principal } = this.current();
+    if (principal.authentication !== "password" || !isPasswordSession(principal))
+      return void 0;
+    const password = await this.#readPassword(
+      `Password for ${principal.id}, to confirm this operation: `
+    );
+    const { timeoutMs, signal } = remaining();
+    if (signal?.aborted)
+      throw new ToolError("CANCELED", "operation canceled", EXIT_TIMEOUT);
+    const token = await withDeadline(
+      this.#transport.sudoByPassword(
+        resolveServiceUrl(this.config, "verify-hub"),
+        principal.id,
+        password,
+        PASSWORD_LOGIN_TARGET,
+        SUDO_SESSION_SECONDS
+      ),
+      timeoutMs,
+      signal
+    );
+    const confirmed = authenticatedSession(token, "password", false, this.#now());
+    const exp = numberClaim(confirmed.claims.exp);
+    const latest = Math.floor(this.#now() / 1e3) + SUDO_SESSION_SECONDS + CLOCK_SKEW_SECONDS;
+    if (confirmed.principal.id !== principal.id || !confirmed.principal.sudo || !isPasswordSession(confirmed.principal) || exp === void 0 || exp > latest) {
+      throw new ToolError(
+        "INVALID_SUDO_SESSION",
+        "verify-hub answered the confirmation with a session that is not a short sudo session of this user",
+        EXIT_AUTH
+      );
+    }
+    return token;
   }
   async #authenticate(reconnect) {
     if (this.config.sessionToken) {
@@ -1811,7 +1880,7 @@ class AuthenticationSession {
       resolveServiceUrl(this.config, "verify-hub"),
       username.trim(),
       password,
-      appAuthTarget(username.trim()),
+      PASSWORD_LOGIN_TARGET,
       this.config.timeoutMs
     );
     return authenticatedSession(token, "password", true, this.#now());
@@ -1855,12 +1924,13 @@ class AuthenticationSession {
       material.subject,
       material.issuer,
       material.privateKeyPem,
-      this.#now()
+      this.#now(),
+      material.principalKind === "device" ? DEVICE_ASSERTION_TTL_SECONDS : USER_ASSERTION_TTL_SECONDS
     );
     const token = await this.#transport.loginByJwt(
       resolveServiceUrl(this.config, "verify-hub"),
       loginJwt,
-      identityAuthTarget(material.principalKind, material.subject),
+      KEY_LOGIN_TARGET,
       this.config.timeoutMs
     );
     return authenticatedSession(token, "identity", true, this.#now());
@@ -1905,31 +1975,48 @@ class SdkAuthenticationTransport {
     return response.session_token;
   }
   async loginByPassword(url, username, password, target, timeoutMs) {
-    const client = new buckyos.kRPCClient(url);
-    const verifyHub = new VerifyHubClient(client);
-    const nonce = Date.now();
-    verifyHub.setSeq(nonce);
+    const { verifyHub, ...proof } = passwordProof(url, username, password);
     const response = await withLocalTimeout(
-      verifyHub.loginByPassword({
-        username,
-        password: buckyos.hashPassword(username, password, nonce),
-        target,
-        login_nonce: nonce
-      }),
+      verifyHub.loginByPassword({ ...proof, target }),
       timeoutMs
     );
     if (!response.session_token)
       throw new Error("verify-hub returned no session token");
     return response.session_token;
   }
+  async sudoByPassword(url, username, password, target, expiresInSecs) {
+    const { verifyHub, ...proof } = passwordProof(url, username, password);
+    const response = await verifyHub.sudoByPassword({
+      ...proof,
+      target,
+      expires_in_secs: expiresInSecs
+    });
+    if (!response.session_token)
+      throw new Error("verify-hub returned no sudo session token");
+    return response.session_token;
+  }
 }
-function identityAuthTarget(principalKind, subject) {
-  return principalKind === "device" ? { kind: "system", service_id: LOGIN_APP_ID } : appAuthTarget(subject);
+function passwordProof(url, username, password) {
+  const verifyHub = new VerifyHubClient(new buckyos.kRPCClient(url));
+  const nonce = Date.now();
+  verifyHub.setSeq(nonce);
+  const hash = buckyos.hashPassword;
+  return { verifyHub, username, password: hash(username, password, nonce), login_nonce: nonce };
 }
-function appAuthTarget(ownerUserId) {
+function isPasswordSession(principal) {
+  return principal.principalKind === "user" && principal.targetKind === "system" && principal.appId === PASSWORD_LOGIN_TARGET.service_id;
+}
+function principalView(principal) {
   return {
-    kind: "app",
-    app_instance_id: createAppInstanceId(LOGIN_APP_ID, ownerUserId)
+    principal: principal.id,
+    principal_kind: principal.principalKind ?? null,
+    appid: principal.appId,
+    target_kind: principal.targetKind ?? null,
+    app_instance_id: principal.appInstanceId ?? null,
+    auth_method: principal.authMethod ?? null,
+    sudo: principal.sudo === true,
+    authentication: principal.authentication,
+    expires_at: principal.tokenExpiresAt ?? null
   };
 }
 function authenticatedSession(token, authentication, renewable, nowMs = Date.now()) {
@@ -1957,6 +2044,10 @@ function authenticatedSession(token, authentication, renewable, nowMs = Date.now
       id,
       appId,
       appInstanceId,
+      principalKind: stringClaim(claims.principal_kind),
+      targetKind: stringClaim(claims.target_kind),
+      authMethod: stringClaim(claims.auth_method),
+      sudo: claims.sudo === true,
       authentication,
       tokenExpiresAt: exp === void 0 ? void 0 : new Date(exp * 1e3).toISOString()
     }
@@ -1972,7 +2063,7 @@ function parseClaims(token) {
   }
   return claims;
 }
-async function createLoginJwt(subject, issuer, privateKeyPem, nowMs) {
+async function createLoginJwt(subject, issuer, privateKeyPem, nowMs, ttlSeconds) {
   const now = Math.floor(nowMs / 1e3);
   const header = { alg: "EdDSA", kid: issuer, typ: "JWT" };
   const payload = {
@@ -1983,7 +2074,7 @@ async function createLoginJwt(subject, issuer, privateKeyPem, nowMs) {
     sub: subject,
     userid: subject,
     iss: issuer,
-    exp: now + LOGIN_TOKEN_TTL_SECONDS,
+    exp: now + ttlSeconds,
     sudo: false,
     extra: {}
   };
@@ -2559,16 +2650,14 @@ function createAuthModule() {
         requiresSession: true,
         examples: ["buckyos --profile production auth whoami"],
         handler: (ctx) => Promise.resolve({
-          principal: ctx.principal.id,
-          appid: ctx.principal.appId,
-          app_instance_id: ctx.principal.appInstanceId ?? null,
-          authentication: ctx.principal.authentication,
+          ...principalView(ctx.principal),
           zone: ctx.connection.zone
         })
       },
       {
         verb: "session-status",
         summary: "Show the in-memory session state without exposing credentials",
+        description: "A private key session lasts 180 seconds and cannot be refreshed: the command line signs a new assertion with the same key before it expires (`renewal` new-assertion). A password session asks for the password again (ask-password). A token given from outside is used as it is until it expires (`renewal` null).",
         inputSchema: EMPTY_INPUT$3,
         outputSchema: OBJECT_OUTPUT$j,
         resultSchemaVersion: 1,
@@ -7784,6 +7873,7 @@ async function fetchApp(ctx, input, dependencies) {
       source_identity: inspection.plan.source_identity,
       resolution: inspection.resolution_status,
       status: inspection.status,
+      preflight: preflightOf(inspection),
       plan_path: planPath ?? null,
       plan_fingerprint: planPath ? inspection.plan.plan_fingerprint : null
     };
@@ -7844,7 +7934,8 @@ async function installApp(ctx, input, dependencies) {
         action: "dry_run",
         source: sourceSummary(source),
         plan: inspection.plan,
-        status: inspection.status
+        status: inspection.status,
+        preflight: preflightOf(inspection)
       };
     }
     if (planUse(inspection.plan) === "SATISFIED") {
@@ -8272,11 +8363,15 @@ async function stagePikg(ctx, snapshot, purpose) {
   const session = ctx.session;
   if (!session)
     throw new ToolError("AUTH_REQUIRED", "authenticated session is required", 3);
-  const token = (await session.ensureValid()).token;
   const proxy = ndm_proxy.createNdmProxyClient({
     endpoint: gatewayOrigin$3(ctx.connection.endpoint),
-    sessionToken: token,
-    fetcher: (request, init) => fetch(normalizeNdmRequestUrl(request), { ...init, signal: ctx.signal })
+    sessionToken: null,
+    // an upload outlives a short session: every request takes the token of its time
+    fetcher: async (request, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("Authorization", `Bearer ${(await session.ensureValid()).token}`);
+      return await fetch(normalizeNdmRequestUrl(request), { ...init, headers, signal: ctx.signal });
+    }
   });
   let fileObjectId;
   try {
@@ -8459,6 +8554,28 @@ async function callControl(ctx, method, params) {
   try {
     return await ctx.clients.call(CONTROL_PANEL_SERVICE, method, params, rpcOptions(ctx));
   } catch (error) {
+    const refusal = normalizeAppServiceError(error);
+    if (refusal.code !== "SUDO_REQUIRED")
+      throw refusal;
+    return await callWithSudo(ctx, method, params, refusal);
+  }
+}
+async function callWithSudo(ctx, method, params, refusal) {
+  if (ctx.config.nonInteractive || !ctx.io.inputIsTerminal || !ctx.clients.callWithToken) {
+    throw refusal;
+  }
+  try {
+    const token = await ctx.session?.sudo?.(() => rpcOptions(ctx));
+    if (!token)
+      throw refusal;
+    return await ctx.clients.callWithToken(
+      token,
+      CONTROL_PANEL_SERVICE,
+      method,
+      params,
+      rpcOptions(ctx)
+    );
+  } catch (error) {
     throw normalizeAppServiceError(error);
   }
 }
@@ -8491,6 +8608,15 @@ ${countedAsOutside({}, text2) ? signOrHandOverText(owner) : handOverText(owner)}
     }
     case "sudo_required":
       return new ToolError("SUDO_REQUIRED", text2, EXIT_PERMISSION, false, { reason });
+    case "policy_not_allowed":
+      return new ToolError(
+        "POLICY_NOT_ALLOWED",
+        `${text2}
+Run it again without --policy to install under the policy of the package, or sign in with the private key of a Zone administrator (--identity <user>).`,
+        EXIT_PERMISSION,
+        false,
+        { reason }
+      );
     case "admin_required":
     case "session_not_allowed":
       return new ToolError("PERMISSION_DENIED", text2, EXIT_PERMISSION, false, { reason });
@@ -8587,8 +8713,14 @@ function landingKind(inspection) {
       return "app";
   }
 }
+function blockersOf(inspection) {
+  return Array.isArray(inspection.summary.blockers) ? inspection.summary.blockers.filter((value) => typeof value === "string") : [];
+}
+function preflightOf(inspection) {
+  return { actor: inspection.summary.actor ?? null, blockers: blockersOf(inspection) };
+}
 function assertNotBlocked(inspection) {
-  const blockers = Array.isArray(inspection.summary.blockers) ? inspection.summary.blockers.filter((value) => typeof value === "string") : [];
+  const blockers = blockersOf(inspection);
   if (blockers.length === 0)
     return;
   const landing = isObject(inspection.summary.landing) ? inspection.summary.landing : {};
@@ -8598,6 +8730,15 @@ function assertNotBlocked(inspection) {
       "ADMIN_REQUIRED",
       "only a Zone administrator, or an administrator's Agent, installs packages",
       EXIT_PERMISSION
+    );
+  }
+  if (blockers.includes("session_not_allowed")) {
+    throw new ToolError(
+      "PERMISSION_DENIED",
+      "this session cannot install packages: sign in as a Zone administrator, with the private key (--identity <user>) or the password. A device has no password to confirm with.",
+      EXIT_PERMISSION,
+      false,
+      { reason: "session_not_allowed", actor: inspection.summary.actor ?? null }
     );
   }
   if (blockers.includes("password_required")) {
@@ -8616,7 +8757,7 @@ ${countedAsOutside(trust) ? signOrHandOverText(owner) : handOverText(owner)}`,
   if (rejection) {
     throw new ToolError(
       "VERSION_REJECTED",
-      rejection.code === "same_version_different_content" ? `version ${String(rejection.version)} is already installed with different content; publish a new version (or --policy local-developer to overwrite while developing)` : rejection.code === "downgrade" ? `version ${String(rejection.offered)} is lower than the installed ${String(rejection.installed)}; only \`app rollback\` goes back` : `invalid version: ${JSON.stringify(rejection)}`,
+      rejection.code === "same_version_different_content" ? `version ${String(rejection.version)} is already installed with different content; publish a new version (while developing, a Zone administrator signed in with their private key overwrites it with --policy local-developer)` : rejection.code === "downgrade" ? `version ${String(rejection.offered)} is lower than the installed ${String(rejection.installed)}; only \`app rollback\` goes back` : `invalid version: ${JSON.stringify(rejection)}`,
       EXIT_OPERATION,
       false,
       { version_rejection: rejection }
@@ -8688,7 +8829,7 @@ function confirmationSummary(inspection) {
     selected_packages: plan.selected_packages,
     install_params: plan.install_params,
     readiness: inspection.status.readiness,
-    blockers: summary2.blockers ?? [],
+    ...preflightOf(inspection),
     package_check: summary2.package_check ?? null,
     warnings: inspection.status.warnings ?? []
   };
@@ -9072,7 +9213,7 @@ function ownerOption() {
 function policyOption() {
   return {
     name: "policy",
-    description: "Debugging override of the install policy (by default it follows the package's security level); local-developer also lets the same version overwrite different content",
+    description: "Debugging override of the install policy (by default it follows the package's security level), for a Zone administrator signed in with their private key; local-developer also lets the same version overwrite different content",
     type: "string",
     enum: [...INSTALL_POLICIES]
   };
@@ -11905,7 +12046,7 @@ function templateDeleteCommand() {
   return {
     verb: "template-delete",
     summary: "Delete an installed Agent template from a library",
-    description: "Refused while an Agent is built from it (TEMPLATE_IN_USE names them); built-in templates cannot be deleted. Administrators only (a Control Panel sudo session, or this command line); --owner names another user's library. Asks first; --yes skips the question.",
+    description: "Refused while an Agent is built from it (TEMPLATE_IN_USE names them); built-in templates cannot be deleted. Administrators only (a Control Panel sudo session, or this command line signed in with their private key); --owner names another user's library. Asks first; --yes skips the question.",
     positionals: [{
       name: "template_id",
       description: "Template id as `agent templates` lists it (installed:<app_id>)"
@@ -12078,10 +12219,10 @@ async function openNfsp(ctx) {
   const session = ctx.session;
   if (!session)
     throw new ToolError("AUTH_REQUIRED", "authenticated session is required", 3);
-  const token = (await session.ensureValid()).token;
   const base = gatewayOrigin$2(ctx.connection.endpoint);
   let seq = 0;
   const post = async (method, body) => {
+    const { token } = await session.ensureValid();
     const response = await fetch(`${base}/nfs/v1/${method}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -13679,9 +13820,9 @@ function callCommand() {
         await child.closeInput();
         for await (const line of child.lines())
           await ctx.io.stdout(line + "\n");
-        const stderr = await child.stderr;
-        if (stderr)
-          await ctx.io.stderr(stderr);
+        const stderr2 = await child.stderr;
+        if (stderr2)
+          await ctx.io.stderr(stderr2);
         return { exit_code: await child.status };
       } finally {
         ctx.signal.removeEventListener("abort", cancel);
@@ -16810,8 +16951,8 @@ async function packageAction(ctx, method, params, handOver) {
 }
 const libraryCommand = {
   verb: "library",
-  summary: "Your AI Workspace control library: `list` (each package with its version, origin, security and risk level, who approved it and the Agent that acted, each control with the identities it depends on, `deps`, and the package’s templates with their category), `install <file.pikg>` (an aiws package: a Zone administrator, or an administrator’s Agent below high risk), `remove <pkg_id>`, `bundle <pkg_id> --out <file.json>` (the controls with their bytes, for `ext-import --bundle` in another Zone)",
-  description: "An Agent has no library of its own: it uses its owner's (`owner` in the `list` answer), as the Workspaces it creates are its owner's — the owner's packages and templates are there for it, and the packages the product preinstalls (origin `system`, e.g. `paper.buckyos.bns.did`) are in every user's library. Installing a package file is a Zone administrator's, from this command line or the system installer dialog — and a read-write Agent of an administrator installs one into its owner's library when the package is not high risk (`approved_by` the owner, `acting_agent` the Agent). Say where the file came from with --source (a message or a link makes an unsigned package with HTML controls high risk; for an Agent, a package nobody in the Zone signed counts as from outside whatever it says, so it signs what it packed with `buckyos pikg sign <file.pikg> --as-agent` first). A high-risk package fails with PASSWORD_REQUIRED and installs nothing: hand it to the owner, who confirms with their password. An Agent removes a package file only when it was recorded below high risk; entries saved from a Workspace are anyone's who may change the library. Versions follow the semantic version: the same version with other content and a lower version are refused (LIBRARY_PACKAGE_INVALID with data.version_rejection), a higher one is `upgraded`. A read-only Agent only lists.",
+  summary: "Your AI Workspace control library: `list` (each package with its version, origin, security and risk level, who approved it and the Agent that acted, each control with the identities it depends on, `deps`, and the package’s templates with their category), `install <file.pikg>` (an aiws package: a Zone administrator signed in with their private key, or an administrator’s Agent below high risk), `remove <pkg_id>`, `bundle <pkg_id> --out <file.json>` (the controls with their bytes, for `ext-import --bundle` in another Zone)",
+  description: "An Agent has no library of its own: it uses its owner's (`owner` in the `list` answer), as the Workspaces it creates are its owner's — the owner's packages and templates are there for it, and the packages the product preinstalls (origin `system`, e.g. `paper.buckyos.bns.did`) are in every user's library. Installing a package file is a Zone administrator's: signed in here with their private key (`--identity <user>`), or, with a password, through the system installer (`buckyos app install <file.pikg>` or its dialog) — and a read-write Agent of an administrator installs one into its owner's library when the package is not high risk (`approved_by` the owner, `acting_agent` the Agent). Say where the file came from with --source (a message or a link makes an unsigned package with HTML controls high risk; for an Agent, a package nobody in the Zone signed counts as from outside whatever it says, so it signs what it packed with `buckyos pikg sign <file.pikg> --as-agent` first). A high-risk package fails with PASSWORD_REQUIRED and installs nothing: hand it to the owner, who confirms with their password. An Agent removes a package file only when it was recorded below high risk; entries saved from a Workspace are anyone's who may change the library. Versions follow the semantic version: the same version with other content and a lower version are refused (LIBRARY_PACKAGE_INVALID with data.version_rejection), a higher one is `upgraded`. A read-only Agent only lists.",
   positionals: [{ name: "action", description: "list | install | remove | bundle", required: true }, { name: "target", description: "install: local .pikg path; remove, bundle: package id", required: false }],
   options: [
     { name: "out", property: "out", description: "bundle: the JSON file to write", type: "string" },
@@ -17743,6 +17884,67 @@ function defaultWait(attempt) {
   const waits = [50, 100, 150, 250, 400, 600, 800];
   return waits[attempt] ?? 0;
 }
+function createSessionLineReader(options) {
+  let muted = false;
+  let closed = false;
+  let asking;
+  const output = new Proxy(stderr, {
+    get(target, key) {
+      if (key === "write" && muted)
+        return () => true;
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    }
+  });
+  const reader = createInterface({
+    input: stdin,
+    output,
+    terminal: true,
+    history: options.history,
+    historySize: options.historySize,
+    completer: options.completer
+  });
+  reader.on("SIGINT", () => {
+    asking?.abort();
+    options.onSigint();
+  });
+  reader.on("close", () => {
+    closed = true;
+    asking?.abort();
+  });
+  reader.on("history", (history) => {
+    if (asking)
+      history.shift();
+  });
+  return {
+    get closed() {
+      return closed;
+    },
+    [Symbol.asyncIterator]: () => reader[Symbol.asyncIterator](),
+    write: (value) => stderr.write(value),
+    setPrompt: (value) => reader.setPrompt(value),
+    prompt: () => reader.prompt(),
+    close: () => reader.close(),
+    async question(prompt, secret) {
+      asking = new AbortController();
+      const answer = reader.question(prompt, { signal: asking.signal });
+      muted = secret;
+      try {
+        return await answer;
+      } catch (error) {
+        if (!asking.signal.aborted)
+          throw error;
+        Object.assign(reader, { line: "", cursor: 0 });
+        return null;
+      } finally {
+        asking = void 0;
+        muted = false;
+        if (secret)
+          stderr.write("\n");
+      }
+    }
+  };
+}
 async function assertPathAccess(policy2, path, realPath, candidate, operation2, resolveLinks = true) {
   const roots = operation2 === "read" ? policy2.readPaths : policy2.writePaths;
   const absolute = path.resolve(candidate);
@@ -18042,8 +18244,8 @@ class NodeHost {
     this.assertCommand(command2);
     await this.assertPath(destination, "write", false);
     const child = spawn(command2, args, { stdio: ["ignore", "pipe", "pipe"], shell: false });
-    const stderr = [];
-    child.stderr.on("data", (chunk) => stderr.push(new Uint8Array(chunk)));
+    const stderr2 = [];
+    child.stderr.on("data", (chunk) => stderr2.push(new Uint8Array(chunk)));
     try {
       await pipeline(
         Readable.from(fixedChunks(child.stdout)),
@@ -18051,7 +18253,7 @@ class NodeHost {
         createWriteStream(destination, { flags: "wx", mode: 384 })
       );
       const code = await childStatus(child);
-      return { success: code === 0, code, stdout: new Uint8Array(), stderr: concat(stderr) };
+      return { success: code === 0, code, stdout: new Uint8Array(), stderr: concat(stderr2) };
     } catch (error) {
       child.kill();
       throw translateNodeError(error, destination);
@@ -18070,6 +18272,9 @@ class NodeHost {
     return new TextDecoder().decode(concat(chunks));
   }
   async readLine(prompt) {
+    if (this.lineReader?.closed === false) {
+      return await this.lineReader.question(prompt, false);
+    }
     const reader = createInterface({ input: process.stdin, output: process.stderr });
     try {
       return await reader.question(prompt);
@@ -18083,6 +18288,12 @@ class NodeHost {
     if (!this.inputIsTerminal() || typeof process.stdin.setRawMode !== "function") {
       throw new HostError("PermissionDenied", "secret input requires a terminal");
     }
+    if (this.lineReader?.closed === false) {
+      const secret = await this.lineReader.question(prompt, true);
+      if (secret === null)
+        throw new HostError("PermissionDenied", "secret input canceled");
+      return secret;
+    }
     await this.stderr(prompt);
     process.stdin.setRawMode(true);
     process.stdin.resume();
@@ -18092,15 +18303,20 @@ class NodeHost {
         const chunk = await readInputChunk();
         if (chunk === null)
           break;
-        const byte = chunk[0];
-        if (byte === 10 || byte === 13)
+        let entered = false;
+        for (const byte of chunk) {
+          if (byte === 3)
+            throw new HostError("PermissionDenied", "secret input canceled");
+          entered = byte === 10 || byte === 13;
+          if (entered)
+            break;
+          if (byte === 8 || byte === 127)
+            bytes.pop();
+          else
+            bytes.push(byte);
+        }
+        if (entered)
           break;
-        if (byte === 3)
-          throw new HostError("PermissionDenied", "secret input canceled");
-        if (byte === 8 || byte === 127)
-          bytes.pop();
-        else
-          bytes.push(byte);
       }
     } finally {
       process.stdin.setRawMode(false);
@@ -18113,22 +18329,8 @@ class NodeHost {
     return Boolean(process.stdin.isTTY);
   }
   createLineReader(options) {
-    const reader = createInterface({
-      input: process.stdin,
-      output: process.stderr,
-      terminal: true,
-      history: options.history,
-      historySize: options.historySize,
-      completer: options.completer
-    });
-    reader.on("SIGINT", options.onSigint);
-    return {
-      [Symbol.asyncIterator]: () => reader[Symbol.asyncIterator](),
-      write: (value) => process.stderr.write(value),
-      setPrompt: (value) => reader.setPrompt(value),
-      prompt: () => reader.prompt(),
-      close: () => reader.close()
-    };
+    this.lineReader = createSessionLineReader(options);
+    return this.lineReader;
   }
   assertCommand(command2) {
     if (!this.policy.subprocesses.includes(command2)) {
@@ -18221,15 +18423,15 @@ async function capture(command2, args) {
   return await new Promise((resolve2, reject) => {
     const child = spawn(command2, args, { stdio: ["ignore", "pipe", "pipe"], shell: false });
     const stdout = [];
-    const stderr = [];
+    const stderr2 = [];
     child.stdout.on("data", (chunk) => stdout.push(new Uint8Array(chunk)));
-    child.stderr.on("data", (chunk) => stderr.push(new Uint8Array(chunk)));
+    child.stderr.on("data", (chunk) => stderr2.push(new Uint8Array(chunk)));
     child.once("error", reject);
     child.once("close", (code) => resolve2({
       success: code === 0,
       code: code ?? 1,
       stdout: concat(stdout),
-      stderr: concat(stderr)
+      stderr: concat(stderr2)
     }));
   });
 }

@@ -744,6 +744,7 @@ async function fetchApp(
       source_identity: inspection.plan.source_identity,
       resolution: inspection.resolution_status,
       status: inspection.status,
+      preflight: preflightOf(inspection),
       plan_path: planPath ?? null,
       plan_fingerprint: planPath ? inspection.plan.plan_fingerprint : null,
     }
@@ -819,6 +820,7 @@ async function installApp(
         source: sourceSummary(source),
         plan: inspection.plan,
         status: inspection.status,
+        preflight: preflightOf(inspection),
       }
     }
 
@@ -1289,12 +1291,15 @@ async function stagePikg(
   }
   const session = ctx.session
   if (!session) throw new ToolError('AUTH_REQUIRED', 'authenticated session is required', 3)
-  const token = (await session.ensureValid()).token
   const proxy = ndm_proxy.createNdmProxyClient({
     endpoint: gatewayOrigin(ctx.connection.endpoint),
-    sessionToken: token,
-    fetcher: (request: RequestInfo | URL, init?: RequestInit) =>
-      fetch(normalizeNdmRequestUrl(request), { ...init, signal: ctx.signal }),
+    sessionToken: null,
+    // an upload outlives a short session: every request takes the token of its time
+    fetcher: async (request: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers)
+      headers.set('Authorization', `Bearer ${(await session.ensureValid()).token}`)
+      return await fetch(normalizeNdmRequestUrl(request), { ...init, headers, signal: ctx.signal })
+    },
   })
   let fileObjectId: string
   try {
@@ -1517,6 +1522,34 @@ async function callControl<T = unknown>(
   try {
     return await ctx.clients.call<T>(CONTROL_PANEL_SERVICE, method, params, rpcOptions(ctx))
   } catch (error) {
+    const refusal = normalizeAppServiceError(error)
+    if (refusal.code !== 'SUDO_REQUIRED') throw refusal
+    return await callWithSudo<T>(ctx, method, params, refusal)
+  }
+}
+
+/** The request the front door refused for want of sudo, sent once more as it was. Only a password sign-in at a terminal
+ * can confirm it; whatever comes back, refusal included, is the answer. */
+async function callWithSudo<T>(
+  ctx: CommandContext,
+  method: string,
+  params: Record<string, unknown>,
+  refusal: ToolError,
+): Promise<T> {
+  if (ctx.config.nonInteractive || !ctx.io.inputIsTerminal || !ctx.clients.callWithToken) {
+    throw refusal
+  }
+  try {
+    const token = await ctx.session?.sudo?.(() => rpcOptions(ctx))
+    if (!token) throw refusal
+    return await ctx.clients.callWithToken<T>(
+      token,
+      CONTROL_PANEL_SERVICE,
+      method,
+      params,
+      rpcOptions(ctx),
+    )
+  } catch (error) {
     throw normalizeAppServiceError(error)
   }
 }
@@ -1557,6 +1590,14 @@ export function installRefusal(message: string): ToolError | undefined {
     }
     case 'sudo_required':
       return new ToolError('SUDO_REQUIRED', text, EXIT_PERMISSION, false, { reason })
+    case 'policy_not_allowed':
+      return new ToolError(
+        'POLICY_NOT_ALLOWED',
+        `${text}\nRun it again without --policy to install under the policy of the package, or sign in with the private key of a Zone administrator (--identity <user>).`,
+        EXIT_PERMISSION,
+        false,
+        { reason },
+      )
     case 'admin_required':
     case 'session_not_allowed':
       return new ToolError('PERMISSION_DENIED', text, EXIT_PERMISSION, false, { reason })
@@ -1645,7 +1686,8 @@ function installedScope(details: Record<string, unknown>): Record<string, unknow
   }
 }
 
-/** The policy follows the package's security level on the server (S5); `--policy` is a debugging override. */
+/** The policy follows the package's security level on the server (S5); `--policy` is a debugging override. Plans do not
+ * carry it: every command that wants it names it, and the server checks who asks each time. */
 function installOptions(input: Record<string, unknown>): Record<string, unknown> {
   const policy = optionalString(input.policy)
   return policy ? { policy: policy.replaceAll('-', '_').toUpperCase() } : {}
@@ -1668,10 +1710,19 @@ function landingKind(inspection: InstallInspection): string | undefined {
 }
 
 /** Stops before confirmation when the front door says this package cannot be installed as it is. */
-function assertNotBlocked(inspection: InstallInspection): void {
-  const blockers = Array.isArray(inspection.summary.blockers)
+function blockersOf(inspection: InstallInspection): string[] {
+  return Array.isArray(inspection.summary.blockers)
     ? inspection.summary.blockers.filter((value): value is string => typeof value === 'string')
     : []
+}
+
+/** Who would install, and what stops them, as the front door answered. */
+function preflightOf(inspection: InstallInspection): Record<string, unknown> {
+  return { actor: inspection.summary.actor ?? null, blockers: blockersOf(inspection) }
+}
+
+function assertNotBlocked(inspection: InstallInspection): void {
+  const blockers = blockersOf(inspection)
   if (blockers.length === 0) return
   const landing = isObject(inspection.summary.landing) ? inspection.summary.landing : {}
   const rejection = isObject(landing.version_rejection) ? landing.version_rejection : undefined
@@ -1680,6 +1731,15 @@ function assertNotBlocked(inspection: InstallInspection): void {
       'ADMIN_REQUIRED',
       "only a Zone administrator, or an administrator's Agent, installs packages",
       EXIT_PERMISSION,
+    )
+  }
+  if (blockers.includes('session_not_allowed')) {
+    throw new ToolError(
+      'PERMISSION_DENIED',
+      'this session cannot install packages: sign in as a Zone administrator, with the private key (--identity <user>) or the password. A device has no password to confirm with.',
+      EXIT_PERMISSION,
+      false,
+      { reason: 'session_not_allowed', actor: inspection.summary.actor ?? null },
     )
   }
   if (blockers.includes('password_required')) {
@@ -1704,7 +1764,7 @@ function assertNotBlocked(inspection: InstallInspection): void {
       rejection.code === 'same_version_different_content'
         ? `version ${
           String(rejection.version)
-        } is already installed with different content; publish a new version (or --policy local-developer to overwrite while developing)`
+        } is already installed with different content; publish a new version (while developing, a Zone administrator signed in with their private key overwrites it with --policy local-developer)`
         : rejection.code === 'downgrade'
         ? `version ${String(rejection.offered)} is lower than the installed ${
           String(rejection.installed)
@@ -1790,7 +1850,7 @@ function confirmationSummary(inspection: InstallInspection): Record<string, unkn
     selected_packages: plan.selected_packages,
     install_params: plan.install_params,
     readiness: inspection.status.readiness,
-    blockers: summary.blockers ?? [],
+    ...preflightOf(inspection),
     package_check: summary.package_check ?? null,
     warnings: inspection.status.warnings ?? [],
   }
@@ -2233,7 +2293,7 @@ function policyOption(): NonNullable<CommandDefinition['options']>[number] {
   return {
     name: 'policy',
     description:
-      "Debugging override of the install policy (by default it follows the package's security level); local-developer also lets the same version overwrite different content",
+      "Debugging override of the install policy (by default it follows the package's security level), for a Zone administrator signed in with their private key; local-developer also lets the same version overwrite different content",
     type: 'string',
     enum: [...INSTALL_POLICIES],
   }

@@ -360,6 +360,9 @@ Deno.test('the front door refusals of rule A keep their reason', () => {
     installRefusal('[install:sudo_required] confirm with your password')!.code,
     'SUDO_REQUIRED',
   )
+  const policy = installRefusal('[install:policy_not_allowed] an explicit policy')!
+  assertEquals([policy.code, policy.exitCode], ['POLICY_NOT_ALLOWED', 4])
+  assert(policy.message.includes('without --policy'), policy.message)
   assertEquals(
     installRefusal('[install:session_not_allowed] the read-only Agent jarvis cannot')!.code,
     'PERMISSION_DENIED',
@@ -509,6 +512,247 @@ Deno.test('fresh install binds plan fingerprint, submits once, and waits to term
   } finally {
     await Deno.remove(root, { recursive: true })
   }
+})
+
+const SUDO_REFUSAL =
+  'RPC call error: No permission:[install:sudo_required] confirm with your password'
+
+/** One install of a local package whose first `apps.submit` is refused for want of sudo. */
+async function installWithSudo(options: {
+  sudo?: () => Promise<string | undefined>
+  submitAgain?: () => unknown
+  refusal?: string
+  configure?: (context: CommandContext) => void
+}) {
+  const root = await Deno.makeTempDir()
+  const calls: RecordedCall[] = []
+  const elevated: RecordedCall[] = []
+  const prompts: string[] = []
+  let confirmations = 0
+  let result: unknown
+  let error: { code?: string; message?: string; exitCode?: number } = {}
+  try {
+    const source = join(root, 'demo.pikg')
+    const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3])
+    await Deno.writeFile(source, bytes)
+    const digest = await sha256Id(bytes)
+    const planPath = join(root, 'demo.json')
+    await Deno.writeTextFile(planPath, JSON.stringify(samplePlan('pikg', digest)))
+    const clients = clientsFor(calls, (method) => {
+      if (method === 'apps.plan.recompute') {
+        return {
+          ...inspection('pikg', digest),
+          actor: { kind: 'user', needs_password: true },
+          blockers: [],
+        }
+      }
+      if (method === 'apps.details') throw new Error('RPC call error: APP_NOT_INSTALLED: demo')
+      if (method === 'apps.submit') throw new Error(options.refusal ?? SUDO_REFUSAL)
+      if (method === 'apps.install.status') {
+        return { task_id: 'task-1', task_phase: 'Terminal', task_outcome: 'Succeeded' }
+      }
+      if (method === 'apps.staging.release') return { released: true }
+      throw new Error(`unexpected method ${method}`)
+    })
+    clients.callWithToken = <T>(
+      token: string,
+      service: string,
+      method: string,
+      params: Record<string, unknown>,
+      rpc: RpcCallOptions,
+    ) => {
+      assertEquals(token, 'sudo-token')
+      elevated.push({ service, method, params, options: rpc })
+      return Promise.resolve(
+        (options.submitAgain?.() ?? { action: 'fresh_install', task_id: 'task-1' }) as T,
+      )
+    }
+    let uploads = 0
+    try {
+      result = await run(
+        'install',
+        { source, plan: planPath },
+        clients,
+        {
+          sleep: () => Promise.resolve(),
+          stagePikg: (_ctx, snapshot, purpose) => {
+            uploads++
+            return Promise.resolve({
+              schema_version: 4,
+              handle: 'pikg-stage-1',
+              pikg_digest: snapshot.digest,
+              size: snapshot.size,
+              purpose,
+            } as never)
+          },
+        },
+        false,
+        (ctx) => {
+          ctx.configStore = new ConfigStore(join(root, 'config'))
+          ctx.config = { ...ctx.config, nonInteractive: false }
+          ctx.io = {
+            ...ctx.io,
+            inputIsTerminal: true,
+            prompt: (message) => {
+              prompts.push(message)
+              return Promise.resolve('y')
+            },
+          }
+          const session = {
+            token: 'plain-token',
+            principal: ctx.principal,
+            claims: {},
+            renewable: true,
+          }
+          ctx.session = {
+            config: ctx.config,
+            connect: () => Promise.resolve(session),
+            ensureValid: () => Promise.resolve(session),
+            reconnect: () => Promise.reject(new Error('unexpected reconnect')),
+            current: () => session,
+            status: () => ({}),
+            sudo: () => {
+              confirmations++
+              return options.sudo ? options.sudo() : Promise.resolve('sudo-token')
+            },
+          }
+          options.configure?.(ctx)
+        },
+      )
+    } catch (caught) {
+      error = caught as typeof error
+    }
+    const submits = calls.filter((call) => call.method === 'apps.submit')
+    return { result, error, calls, submits, elevated, prompts, confirmations, uploads }
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+}
+
+Deno.test('a password session confirms the refused submit once and sends it again as it was', async () => {
+  const done = await installWithSudo({})
+  assertEquals(done.error, {}, String(done.error.message))
+  assertEquals((done.result as Record<string, unknown>).task_id, 'task-1')
+  assertEquals([done.uploads, done.prompts.length, done.confirmations], [1, 1, 1])
+  assertEquals([done.submits.length, done.elevated.length], [1, 1])
+  const { options: first, ...request } = done.submits[0]
+  const { options: second, ...again } = done.elevated[0]
+  assertEquals(again, request, 'same method, handle, fingerprint and idempotency key')
+  assertEquals(request.params.source, { kind: 'local_pikg', staging_handle: 'pikg-stage-1' })
+  assertEquals(second.traceId, first.traceId)
+  assertEquals(second.signal, first.signal)
+  assert(second.timeoutMs <= first.timeoutMs)
+  // what follows goes through the shared client again
+  assertEquals(done.calls.slice(-2).map((call) => call.method), [
+    'apps.install.status',
+    'apps.staging.release',
+  ])
+})
+
+Deno.test('sudo is asked for only where a person can confirm, and --yes does not stand in for it', async () => {
+  const confirmed = await installWithSudo({ configure: (ctx) => ctx.confirmed = true })
+  assertEquals([confirmed.prompts.length, confirmed.confirmations], [0, 1])
+
+  for (
+    const configure of [
+      (ctx: CommandContext) => {
+        ctx.confirmed = true
+        ctx.config = { ...ctx.config, nonInteractive: true }
+      },
+      (ctx: CommandContext) => {
+        ctx.confirmed = true
+        ctx.io = { ...ctx.io, inputIsTerminal: false }
+      },
+    ]
+  ) {
+    const refused = await installWithSudo({ configure })
+    assertEquals([refused.error.code, refused.error.exitCode], ['SUDO_REQUIRED', 4])
+    assertEquals([refused.confirmations, refused.elevated.length], [0, 0])
+  }
+
+  // a private key, a device or an outside token: the session has no password to confirm with
+  const other = await installWithSudo({ sudo: () => Promise.resolve(undefined) })
+  assertEquals([other.error.code, other.elevated.length], ['SUDO_REQUIRED', 0])
+})
+
+Deno.test('sudo is not asked for twice, nor for a refusal it cannot lift', async () => {
+  const again = await installWithSudo({
+    submitAgain: () => {
+      throw new Error(SUDO_REFUSAL)
+    },
+  })
+  assertEquals([again.error.code, again.confirmations, again.elevated.length], [
+    'SUDO_REQUIRED',
+    1,
+    1,
+  ])
+
+  const wrong = await installWithSudo({
+    sudo: () => Promise.reject(new Error('RPC call error: Invalid password')),
+  })
+  assertEquals([wrong.error.code, wrong.confirmations, wrong.elevated.length], [
+    'OPERATION_FAILED',
+    1,
+    0,
+  ])
+
+  for (
+    const [refusal, code] of [
+      ['[install:policy_not_allowed] --policy is for an administrator', 'POLICY_NOT_ALLOWED'],
+      ['[install:admin_required] only a Zone administrator', 'PERMISSION_DENIED'],
+      ['[install:session_not_allowed] a device', 'PERMISSION_DENIED'],
+      ['[install:password_required] ask alice to confirm it', 'PASSWORD_REQUIRED'],
+      ['the approved plan changed', 'OPERATION_FAILED'],
+      ['staging handle expired', 'OPERATION_FAILED'],
+    ]
+  ) {
+    const refused = await installWithSudo({ refusal: `RPC call error: ${refusal}` })
+    assertEquals([refused.error.code, refused.confirmations], [code, 0], refusal)
+    assertEquals(refused.calls.at(-1)?.method, 'apps.staging.release')
+  }
+})
+
+Deno.test('a canceled confirmation submits nothing and still releases the staged package', async () => {
+  const abort = new AbortController()
+  const canceled = await installWithSudo({
+    sudo: () => {
+      abort.abort()
+      return Promise.reject(Object.assign(new Error('operation canceled')))
+    },
+    configure: (ctx) => ctx.signal = abort.signal,
+  })
+  assertEquals([canceled.error.code, canceled.elevated.length], ['CANCELED', 0])
+  assertEquals(canceled.calls.at(-1)?.method, 'apps.staging.release')
+})
+
+Deno.test('a device sees why it cannot install and is not sent to sudo', async () => {
+  const blocked = {
+    ...inspection('catalog'),
+    actor: { kind: 'device', needs_password: false },
+    blockers: ['session_not_allowed'],
+  }
+  const clients = clientsFor([], (method) => {
+    if (method === 'apps.inspect') return blocked
+    if (method === 'apps.details') return installedDetails()
+    throw new Error(`unexpected method ${method}`)
+  })
+  const fetched = await run('fetch', { source: 'demo' }, clients) as Record<string, unknown>
+  const preflight = { actor: blocked.actor, blockers: blocked.blockers }
+  assertEquals(fetched.preflight, preflight)
+  const preview = await run('install', { source: 'demo', dry_run: true }, clients) as Record<
+    string,
+    unknown
+  >
+  assertEquals(preview.preflight, preflight)
+  let refused: { code?: string; message?: string } = {}
+  try {
+    await run('install', { source: 'demo' }, clients, {}, true)
+  } catch (error) {
+    refused = error as typeof refused
+  }
+  assertEquals(refused.code, 'PERMISSION_DENIED')
+  assert(refused.message!.includes('--identity'), refused.message)
+  assert(!refused.message!.includes('sudo'), refused.message)
 })
 
 Deno.test('installed App rejects a fresh plan before submission', async () => {
@@ -667,6 +911,8 @@ async function exercisePikgTransport(
     const objects = new Map<string, string>()
     let localAttempts = 0
     let finalizations = 0
+    let tokensTaken = 0
+    const authorizations: Array<string | null> = []
     if (mode === 'local' || mode === 'fallback' || mode === 'permission') {
       Object.defineProperty(host, 'policy', {
         value: { ...policy, buckyosRoot: root },
@@ -699,6 +945,7 @@ async function exercisePikgTransport(
           )
         }
         const body = init!.body as Uint8Array
+        authorizations.push(new Headers(init!.headers).get('authorization'))
         assert(body.length <= 32 * 1024 * 1024)
         const chunk = ndn.ChunkId.fromMix256Result(body.length, ndn.sha256Bytes(body)).toString()
         assert(url.endsWith(chunk))
@@ -711,6 +958,7 @@ async function exercisePikgTransport(
       }
       assert(url.endsWith('/rpc/put_object'), url)
       const value = JSON.parse(init!.body as string)
+      authorizations.push(new Headers(init!.headers).get('authorization'))
       objects.set(value.obj_id, value.obj_data)
       return Promise.resolve(new Response(null, { status: 204 }))
     }
@@ -786,7 +1034,7 @@ async function exercisePikgTransport(
           ctx.session = {
             config: ctx.config,
             connect: () => Promise.resolve(session),
-            ensureValid: () => Promise.resolve(session),
+            ensureValid: () => Promise.resolve({ ...session, token: `token-${++tokensTaken}` }),
             reconnect: () => Promise.resolve(session),
             current: () => session,
             status: () => ({}),
@@ -800,6 +1048,8 @@ async function exercisePikgTransport(
       await invoke()
       assertEquals(finalizations, 1)
       assertEquals(localAttempts, mode === 'local' || mode === 'fallback' ? 1 : 0)
+      // a session shorter than the upload: each request carries the token of its time
+      assertEquals(authorizations, authorizations.map((_, index) => `Bearer token-${index + 1}`))
     }
     const temporaryDirectory = mode === 'local' || mode === 'fallback'
       ? join(root, 'cache', 'control_panel', 'pikg_staging', 'incoming')

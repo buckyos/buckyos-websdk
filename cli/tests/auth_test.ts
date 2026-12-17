@@ -6,8 +6,14 @@ import {
   type AuthenticationTransport,
 } from '../core/auth.ts'
 import { ToolError } from '../core/errors.ts'
+import { resolveIdentityMaterial, scanIdentityCandidates } from '../core/identity.ts'
 import { pem, writeIdentity } from './identity_fixture.ts'
 import { assert, assertEquals, assertRejects, jwt, testConfig } from './test_helpers.ts'
+
+const noPassword = {
+  loginByPassword: () => Promise.reject(new Error('unexpected password login')),
+  sudoByPassword: () => Promise.reject(new Error('unexpected password confirmation')),
+}
 
 Deno.test('external session keeps token appid and principal', () => {
   const token = jwt({
@@ -88,7 +94,7 @@ Deno.test('operations identity login does not depend on developer mode', async (
         exchangedTarget = target
         return Promise.resolve(finalToken)
       },
-      loginByPassword: () => Promise.reject(new Error('unexpected password login')),
+      ...noPassword,
     }
     const authentication = new AuthenticationSession(
       testConfig({
@@ -112,10 +118,8 @@ Deno.test('operations identity login does not depend on developer mode', async (
     assertEquals(claims?.sub, 'alice')
     assertEquals(claims?.iss, 'alice')
     assertEquals(claims?.appid, 'buckycli')
-    assertEquals(exchangedTarget, {
-      kind: 'app',
-      app_instance_id: 'buckycli@alice',
-    })
+    assertEquals(Number(claims?.exp) - Number(claims?.session), 60)
+    assertEquals(exchangedTarget, { kind: 'system', service_id: 'buckycli' })
   } finally {
     await Deno.remove(root, { recursive: true })
   }
@@ -147,6 +151,7 @@ Deno.test('device identity login uses the buckycli system auth target', async ()
     )
 
     let exchangedTarget: unknown
+    let assertion: ReturnType<typeof parseSessionTokenClaims> = null
     const finalToken = jwt({
       sub: 'ood1',
       appid: 'buckycli',
@@ -154,11 +159,12 @@ Deno.test('device identity login uses the buckycli system auth target', async ()
       exp: Math.floor(Date.now() / 1_000) + 600,
     })
     const transport: AuthenticationTransport = {
-      loginByJwt: (_url, _loginJwt, target) => {
+      loginByJwt: (_url, loginJwt, target) => {
         exchangedTarget = target
+        assertion = parseSessionTokenClaims(loginJwt)
         return Promise.resolve(finalToken)
       },
-      loginByPassword: () => Promise.reject(new Error('unexpected password login')),
+      ...noPassword,
     }
     const authentication = new AuthenticationSession(
       testConfig({
@@ -186,6 +192,7 @@ Deno.test('device identity login uses the buckycli system auth target', async ()
       kind: 'system',
       service_id: 'buckycli',
     })
+    assertEquals(Number(assertion!.exp) - Number(assertion!.session), 600)
   } finally {
     await Deno.remove(root, { recursive: true })
   }
@@ -213,7 +220,7 @@ Deno.test('implicit identities use a stable order and rotate only on an authenti
         }
         return Promise.resolve(finalToken)
       },
-      loginByPassword: () => Promise.reject(new Error('unexpected password login')),
+      ...noPassword,
     }
     const authentication = new AuthenticationSession(
       testConfig({ configDir: root, identity: undefined, nonInteractive: true }),
@@ -255,7 +262,7 @@ Deno.test('automatic discovery reaches .buckycli only after developer mode is en
         }
         return Promise.resolve(finalToken)
       },
-      loginByPassword: () => Promise.reject(new Error('unexpected password login')),
+      ...noPassword,
     }
     const authentication = new AuthenticationSession(
       testConfig({ identity: undefined, nonInteractive: true }),
@@ -290,7 +297,7 @@ Deno.test('an explicit identity never falls back to another candidate', async ()
           new ToolError('AUTHENTICATION_REJECTED', 'identity was rejected', 3),
         )
       },
-      loginByPassword: () => Promise.reject(new Error('unexpected password login')),
+      ...noPassword,
     }
     const authentication = new AuthenticationSession(
       testConfig({ configDir: root, identity: 'did:bns:alice', nonInteractive: true }),
@@ -314,7 +321,7 @@ Deno.test('explicit developer identity is rejected before login when developer m
         loginAttempted = true
         return Promise.reject(new Error('unexpected JWT login'))
       },
-      loginByPassword: () => Promise.reject(new Error('unexpected password login')),
+      ...noPassword,
     }
     const authentication = new AuthenticationSession(
       testConfig({ identity: 'did:bns:alice', nonInteractive: true }),
@@ -357,7 +364,7 @@ Deno.test('implicit developer identities are not scanned when developer mode is 
         loginAttempted = true
         return Promise.reject(new Error('unexpected JWT login'))
       },
-      loginByPassword: () => Promise.reject(new Error('unexpected password login')),
+      ...noPassword,
     }
     const authentication = new AuthenticationSession(
       testConfig({ identity: undefined, nonInteractive: true }),
@@ -390,7 +397,7 @@ Deno.test('developer identity renewal rechecks developer mode and fails closed',
         now: () => now,
         transport: {
           loginByJwt: () => Promise.resolve(finalToken),
-          loginByPassword: () => Promise.reject(new Error('unexpected password login')),
+          ...noPassword,
         },
         readDevelopmentMode: () => {
           developmentModeReads += 1
@@ -425,7 +432,7 @@ Deno.test('operations identity renewal does not recheck developer mode', async (
         now: () => now,
         transport: {
           loginByJwt: () => Promise.resolve(finalToken),
-          loginByPassword: () => Promise.reject(new Error('unexpected password login')),
+          ...noPassword,
         },
         readDevelopmentMode: () => {
           developmentModeReads += 1
@@ -453,7 +460,7 @@ Deno.test('implicit identity rotation stops on non-authentication errors', async
         attempts.push(String(parseSessionTokenClaims(loginJwt)?.sub))
         return Promise.reject(new ToolError('SERVICE_UNAVAILABLE', 'network unavailable', 5, true))
       },
-      loginByPassword: () => Promise.reject(new Error('unexpected password login')),
+      ...noPassword,
     }
     const authentication = new AuthenticationSession(
       testConfig({ configDir: root, identity: undefined, nonInteractive: true }),
@@ -467,38 +474,245 @@ Deno.test('implicit identity rotation stops on non-authentication errors', async
   }
 })
 
-Deno.test('password login uses the user-owned buckycli app target', async () => {
-  let exchangedTarget: unknown
-  const finalToken = jwt({
-    sub: 'alice',
-    appid: 'buckycli',
-    app_instance_id: 'buckycli@alice',
-    iss: 'verify-hub',
-    exp: Math.floor(Date.now() / 1_000) + 600,
-  })
-  const transport: AuthenticationTransport = {
-    loginByJwt: () => Promise.reject(new Error('unexpected JWT login')),
-    loginByPassword: (_url, _username, _password, target) => {
-      exchangedTarget = target
-      return Promise.resolve(finalToken)
-    },
+Deno.test('a private key session is replaced by a new assertion, never refreshed', async () => {
+  const root = await Deno.makeTempDir()
+  const fetcher = globalThis.fetch
+  try {
+    await writeIdentity(root, 'did:bns:alice', 'alice')
+    let now = 1_800_000_000_000
+    const requests: Array<{ method: string; params: Record<string, unknown> }> = []
+    globalThis.fetch = (_url, init) => {
+      const request = JSON.parse(String(init?.body))
+      requests.push(request)
+      const session_token = jwt({
+        sub: 'alice',
+        appid: 'buckycli',
+        principal_kind: 'user',
+        target_kind: 'system',
+        auth_method: 'assertion',
+        jti: String(requests.length),
+        exp: Math.floor(now / 1_000) + 180,
+      })
+      return Promise.resolve(
+        Response.json({ result: { session_token, refresh_token: '' }, sys: request.sys }),
+      )
+    }
+    const authentication = new AuthenticationSession(
+      testConfig({ identity: 'alice' }),
+      { HOME: root },
+      { now: () => now },
+    )
+    const first = await authentication.connect()
+    const status = authentication.status()
+    assertEquals(
+      [status.principal_kind, status.target_kind, status.auth_method, status.sudo, status.renewal],
+      ['user', 'system', 'assertion', false, 'new-assertion'],
+    )
+    assert(!JSON.stringify(status).includes(first.token), 'no credential is shown')
+    now += 164_000
+    assertEquals((await authentication.ensureValid()).token, first.token)
+    now += 1_000
+    assert((await authentication.ensureValid()).token !== first.token)
+    assertEquals(requests.map((request) => request.method), ['login_by_jwt', 'login_by_jwt'])
+    const jtis = requests.map((request) => parseSessionTokenClaims(String(request.params.jwt))?.jti)
+    assert(jtis[0] && jtis[1] && jtis[0] !== jtis[1], 'each login signs its own assertion')
+    assertEquals(await authentication.sudo(() => ({ timeoutMs: 1_000 })), undefined)
+    assertEquals(requests.length, 2)
+  } finally {
+    globalThis.fetch = fetcher
+    await Deno.remove(root, { recursive: true })
   }
+})
+
+Deno.test('a failed renewal ends there: no other account or way to sign in is tried', async () => {
+  const root = await Deno.makeTempDir()
+  try {
+    await writeIdentity(root, 'did:bns:alice', 'alice')
+    await writeIdentity(root, 'did:bns:bob', 'bob')
+    const now = 1_800_000_000_000
+    const subjects: string[] = []
+    const authentication = new AuthenticationSession(
+      testConfig({ identity: undefined, nonInteractive: false }),
+      { HOME: root },
+      {
+        now: () => now,
+        transport: {
+          loginByJwt: (_url, loginJwt) => {
+            subjects.push(String(parseSessionTokenClaims(loginJwt)?.sub))
+            return subjects.length === 1
+              ? Promise.resolve(
+                jwt({ sub: 'alice', appid: 'buckycli', exp: Math.floor(now / 1_000) + 10 }),
+              )
+              : Promise.reject(new ToolError('AUTHENTICATION_REJECTED', 'account disabled', 3))
+          },
+          ...noPassword,
+        },
+        readDevelopmentMode: developerMode(true),
+      },
+    )
+    await authentication.connect()
+    await assertRejects(() => authentication.ensureValid(), 'AUTHENTICATION_REJECTED')
+    assertEquals(subjects, ['alice', 'alice'])
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test('an outside session that expires is reported, not replaced', async () => {
+  let now = 1_800_000_000_000
+  const token = jwt({ sub: 'alice', appid: 'control-panel', exp: now / 1_000 + 60 })
+  const authentication = new AuthenticationSession(
+    testConfig({ sessionToken: token, nonInteractive: false }),
+    {},
+    {
+      now: () => now,
+      transport: { loginByJwt: () => Promise.reject(new Error('unexpected login')), ...noPassword },
+    },
+  )
+  await authentication.connect()
+  assertEquals(await authentication.sudo(() => ({ timeoutMs: 1_000 })), undefined)
+  now += 60_000
+  await assertRejects(() => authentication.ensureValid(), 'SESSION_EXPIRED')
+})
+
+Deno.test('a user identity without an account name says so and is passed over by a scan', async () => {
+  const root = await Deno.makeTempDir()
+  try {
+    const did = 'did:bns:alice'
+    await writeIdentity(root, did, '')
+    const config = testConfig({ identity: did })
+    await assertRejects(
+      () => resolveIdentityMaterial(did, config, { HOME: root }),
+      'IDENTITY_NAME_MISSING',
+    )
+    const scan = await scanIdentityCandidates(testConfig(), { HOME: root })
+    assertEquals(scan.candidates, [])
+    assertEquals(scan.skipped.map((entry) => [entry.identity, entry.reason]), [
+      [did, 'name-missing'],
+    ])
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test('password login is a Control Panel session, confirmed once per request', async () => {
+  const fetcher = globalThis.fetch
+  const now = 1_800_000_000_000
+  const requests: Array<{ method: string; params: Record<string, unknown> }> = []
+  const passwords = ['secret', 'secret', 'wrong', 'secret', 'secret', 'secret', 'secret']
+  const prompts: string[] = []
+  let sudoClaims: Record<string, unknown> = {}
+  try {
+    globalThis.fetch = (_url, init) => {
+      const request = JSON.parse(String(init?.body))
+      requests.push(request)
+      const sudo = request.method === 'sudo_by_password'
+      if (sudo && sudoClaims.refused) {
+        return Promise.resolve(Response.json({ error: 'Invalid password', sys: request.sys }))
+      }
+      const session_token = jwt({
+        sub: 'alice',
+        appid: 'control-panel',
+        principal_kind: 'user',
+        target_kind: 'system',
+        auth_method: 'password',
+        exp: now / 1_000 + (sudo ? 180 : 900),
+        ...(sudo ? { sudo: true, ...sudoClaims } : {}),
+      })
+      return Promise.resolve(
+        Response.json({
+          result: sudo ? { session_token } : { session_token, refresh_token: 'refresh' },
+          sys: request.sys,
+        }),
+      )
+    }
+    const authentication = new AuthenticationSession(
+      testConfig({ nonInteractive: false }),
+      {},
+      {
+        now: () => now,
+        readDevelopmentMode: developerMode(false),
+        readUsername: () => Promise.resolve('alice'),
+        readPassword: (prompt) => {
+          prompts.push(prompt)
+          return Promise.resolve(passwords.shift()!)
+        },
+      },
+    )
+    const session = await authentication.connect()
+    assertEquals(requests[0].method, 'login_by_password')
+    const target = { kind: 'system', service_id: 'control-panel' }
+    assertEquals(requests[0].params.target, target)
+    assertEquals(authentication.status().renewal, 'ask-password')
+
+    const remaining = () => ({ timeoutMs: 1_000 })
+    const sudo = await authentication.sudo(remaining)
+    assert(sudo && sudo !== session.token)
+    const confirmation = requests[1]
+    assertEquals(confirmation.method, 'sudo_by_password')
+    assertEquals(confirmation.params.username, 'alice')
+    assertEquals(confirmation.params.target, target)
+    assertEquals(confirmation.params.expires_in_secs, 180)
+    assert(prompts[1].includes('alice'), prompts[1])
+    assert(!JSON.stringify(requests).includes('secret'), 'only the digest is sent')
+    assertEquals(authentication.current().token, session.token)
+    assertEquals(authentication.status().sudo, false)
+
+    sudoClaims = { refused: true }
+    await assertRejects(() => authentication.sudo(remaining))
+    for (
+      const claims of [
+        { sub: 'bob' },
+        { appid: 'buckycli' },
+        { sudo: undefined },
+        { exp: now / 1_000 + 3_600 },
+      ]
+    ) {
+      sudoClaims = claims
+      await assertRejects(() => authentication.sudo(remaining), 'INVALID_SUDO_SESSION')
+    }
+    assertEquals(requests.length, 7)
+    assertEquals(authentication.current().token, session.token)
+  } finally {
+    globalThis.fetch = fetcher
+  }
+})
+
+Deno.test('a confirmation canceled at the prompt asks the server nothing', async () => {
+  const now = 1_800_000_000_000
+  const canceled = new AbortController()
   const authentication = new AuthenticationSession(
     testConfig({ nonInteractive: false }),
     {},
     {
-      transport,
+      now: () => now,
+      transport: {
+        ...noPassword,
+        loginByJwt: () => Promise.reject(new Error('unexpected JWT login')),
+        loginByPassword: () =>
+          Promise.resolve(
+            jwt({
+              sub: 'alice',
+              appid: 'control-panel',
+              principal_kind: 'user',
+              target_kind: 'system',
+              exp: now / 1_000 + 900,
+            }),
+          ),
+      },
       readDevelopmentMode: developerMode(false),
       readUsername: () => Promise.resolve('alice'),
-      readPassword: () => Promise.resolve('secret'),
+      readPassword: (prompt) => {
+        if (prompt.includes('confirm')) canceled.abort()
+        return Promise.resolve('secret')
+      },
     },
   )
-
   await authentication.connect()
-  assertEquals(exchangedTarget, {
-    kind: 'app',
-    app_instance_id: 'buckycli@alice',
-  })
+  await assertRejects(
+    () => authentication.sudo(() => ({ timeoutMs: 1_000, signal: canceled.signal })),
+    'CANCELED',
+  )
 })
 
 function developerMode(enabled: boolean) {

@@ -2,6 +2,8 @@ import { kRPCClient, RPCError } from './krpc_client'
 
 export interface TokenPair {
   session_token: string
+  /** Empty only when an account signs in to `system:buckycli` with its private key: that session cannot be refreshed,
+   * sign a new assertion instead. */
   refresh_token: string
 }
 

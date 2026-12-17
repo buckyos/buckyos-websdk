@@ -1,16 +1,11 @@
-import {
-  buckyos,
-  createAppInstanceId,
-  parseSessionTokenClaims,
-  VerifyHubClient,
-} from 'buckyos/node'
+import { buckyos, parseSessionTokenClaims, VerifyHubClient } from 'buckyos/node'
 import { type Environment, readEnvironment, type ResolvedConfig } from './config.ts'
 import {
   type DevelopmentModeDecision,
   type DevelopmentModeReader,
   readTargetDevelopmentMode,
 } from './development_mode.ts'
-import { EXIT_AUTH, sanitizeMessage, ToolError } from './errors.ts'
+import { EXIT_AUTH, EXIT_TIMEOUT, sanitizeMessage, ToolError } from './errors.ts'
 import {
   IDENTITY_CANDIDATE_LIMIT,
   IDENTITY_REJECTION_CODES,
@@ -19,10 +14,10 @@ import {
   resolveIdentityMaterial,
   scanIdentityCandidates,
 } from './identity.ts'
-import { resolveServiceUrl } from './runtime.ts'
+import { resolveServiceUrl, withDeadline } from './runtime.ts'
 import { getHost } from '../runtime/host.ts'
 
-type AuthTarget =
+export type AuthTarget =
   | { kind: 'app'; app_instance_id: string }
   | { kind: 'system'; service_id: string }
 
@@ -38,6 +33,12 @@ export interface ResolvedPrincipal {
   id: string
   appId: string
   appInstanceId?: string
+  /** `user`, `device`, `agent`…, and the sign-in the server recorded. Absent in a token that does not say. */
+  principalKind?: string
+  targetKind?: string
+  authMethod?: string
+  sudo?: boolean
+  /** Where the credential came from, not what the server verified (`authMethod`). */
   authentication: AuthenticationKind
   tokenExpiresAt?: string
 }
@@ -46,6 +47,7 @@ export interface AuthenticatedSession {
   token: string
   principal: ResolvedPrincipal
   claims: Record<string, unknown>
+  /** The CLI can sign in again by itself or by asking. It holds no refresh token either way. */
   renewable: boolean
 }
 
@@ -58,6 +60,13 @@ export interface AuthenticationTransport {
     target: AuthTarget,
     timeoutMs: number,
   ): Promise<string>
+  sudoByPassword(
+    url: string,
+    username: string,
+    password: string,
+    target: AuthTarget,
+    expiresInSecs: number,
+  ): Promise<string>
 }
 
 export interface AuthenticationDependencies {
@@ -68,6 +77,12 @@ export interface AuthenticationDependencies {
   now?: () => number
 }
 
+/** Read when a request starts: the time a person takes at a prompt is part of it. */
+export interface RemainingTime {
+  timeoutMs: number
+  signal?: AbortSignal
+}
+
 export interface SessionController {
   readonly config: ResolvedConfig
   connect(): Promise<AuthenticatedSession>
@@ -75,10 +90,23 @@ export interface SessionController {
   reconnect(): Promise<AuthenticatedSession>
   current(): AuthenticatedSession
   status(): Record<string, unknown>
+  /** A sudo token for one request, confirmed with the password of the signed-in user. It is returned, never kept.
+   * undefined when this session is not a password sign-in: there is nothing to confirm with. */
+  sudo?(remaining: () => RemainingTime): Promise<string | undefined>
 }
 
 const LOGIN_APP_ID = 'buckycli'
-const LOGIN_TOKEN_TTL_SECONDS = 10 * 60
+const KEY_LOGIN_TARGET: AuthTarget = { kind: 'system', service_id: LOGIN_APP_ID }
+const PASSWORD_LOGIN_TARGET = { kind: 'system', service_id: 'control-panel' } as const
+const USER_ASSERTION_TTL_SECONDS = 60
+const DEVICE_ASSERTION_TTL_SECONDS = 10 * 60
+const SUDO_SESSION_SECONDS = 180
+const CLOCK_SKEW_SECONDS = 60
+/** How a session is replaced when it expires. The server refreshes none of them for this command line. */
+const RENEWALS: Partial<Record<AuthenticationKind, string>> = {
+  identity: 'new-assertion',
+  password: 'ask-password',
+}
 
 export class AuthenticationSession implements SessionController {
   readonly config: ResolvedConfig
@@ -143,23 +171,55 @@ export class AuthenticationSession implements SessionController {
 
   status(): Record<string, unknown> {
     const session = this.current()
-    const expiresAt = session.principal.tokenExpiresAt
     const exp = numberClaim(session.claims.exp)
     const remainingSeconds = exp === undefined
       ? null
       : Math.max(0, exp - Math.floor(this.#now() / 1_000))
     return {
       authenticated: true,
-      principal: session.principal.id,
-      appid: session.principal.appId,
-      app_instance_id: session.principal.appInstanceId ?? null,
-      authentication: session.principal.authentication,
+      ...principalView(session.principal),
       renewable: session.renewable,
-      expires_at: expiresAt ?? null,
+      renewal: RENEWALS[session.principal.authentication] ?? null,
       remaining_seconds: remainingSeconds,
       developer_mode: this.#developmentMode?.state ?? null,
-      identity_attempts: this.#identityAttempts,
+      // an empty list would be all a table shows
+      identity_attempts: this.#identityAttempts.length > 0 ? this.#identityAttempts : null,
     }
+  }
+
+  async sudo(remaining: () => RemainingTime): Promise<string | undefined> {
+    const { principal } = this.current()
+    if (principal.authentication !== 'password' || !isPasswordSession(principal)) return undefined
+    const password = await this.#readPassword(
+      `Password for ${principal.id}, to confirm this operation: `,
+    )
+    const { timeoutMs, signal } = remaining()
+    if (signal?.aborted) throw new ToolError('CANCELED', 'operation canceled', EXIT_TIMEOUT)
+    const token = await withDeadline(
+      this.#transport.sudoByPassword(
+        resolveServiceUrl(this.config, 'verify-hub'),
+        principal.id,
+        password,
+        PASSWORD_LOGIN_TARGET,
+        SUDO_SESSION_SECONDS,
+      ),
+      timeoutMs,
+      signal,
+    )
+    const confirmed = authenticatedSession(token, 'password', false, this.#now())
+    const exp = numberClaim(confirmed.claims.exp)
+    const latest = Math.floor(this.#now() / 1_000) + SUDO_SESSION_SECONDS + CLOCK_SKEW_SECONDS
+    if (
+      confirmed.principal.id !== principal.id || !confirmed.principal.sudo ||
+      !isPasswordSession(confirmed.principal) || exp === undefined || exp > latest
+    ) {
+      throw new ToolError(
+        'INVALID_SUDO_SESSION',
+        'verify-hub answered the confirmation with a session that is not a short sudo session of this user',
+        EXIT_AUTH,
+      )
+    }
+    return token
   }
 
   async #authenticate(reconnect: boolean): Promise<AuthenticatedSession> {
@@ -256,7 +316,7 @@ export class AuthenticationSession implements SessionController {
       resolveServiceUrl(this.config, 'verify-hub'),
       username.trim(),
       password,
-      appAuthTarget(username.trim()),
+      PASSWORD_LOGIN_TARGET,
       this.config.timeoutMs,
     )
     return authenticatedSession(token, 'password', true, this.#now())
@@ -306,11 +366,14 @@ export class AuthenticationSession implements SessionController {
       material.issuer,
       material.privateKeyPem,
       this.#now(),
+      material.principalKind === 'device'
+        ? DEVICE_ASSERTION_TTL_SECONDS
+        : USER_ASSERTION_TTL_SECONDS,
     )
     const token = await this.#transport.loginByJwt(
       resolveServiceUrl(this.config, 'verify-hub'),
       loginJwt,
-      identityAuthTarget(material.principalKind, material.subject),
+      KEY_LOGIN_TARGET,
       this.config.timeoutMs,
     )
     return authenticatedSession(token, 'identity', true, this.#now())
@@ -369,41 +432,62 @@ export class SdkAuthenticationTransport implements AuthenticationTransport {
     target: AuthTarget,
     timeoutMs: number,
   ): Promise<string> {
-    const client = new buckyos.kRPCClient(url)
-    const verifyHub = new VerifyHubClient(client)
-    const nonce = Date.now()
-    verifyHub.setSeq(nonce)
+    const { verifyHub, ...proof } = passwordProof(url, username, password)
     const response = await withLocalTimeout(
-      verifyHub.loginByPassword({
-        username,
-        password: (buckyos.hashPassword as unknown as (
-          username: string,
-          password: string,
-          nonce?: number | null,
-        ) => string)(username, password, nonce),
-        target,
-        login_nonce: nonce,
-      }),
+      verifyHub.loginByPassword({ ...proof, target }),
       timeoutMs,
     )
     if (!response.session_token) throw new Error('verify-hub returned no session token')
     return response.session_token
   }
+
+  async sudoByPassword(
+    url: string,
+    username: string,
+    password: string,
+    target: AuthTarget,
+    expiresInSecs: number,
+  ): Promise<string> {
+    const { verifyHub, ...proof } = passwordProof(url, username, password)
+    const response = await verifyHub.sudoByPassword({
+      ...proof,
+      target,
+      expires_in_secs: expiresInSecs,
+    })
+    if (!response.session_token) throw new Error('verify-hub returned no sudo session token')
+    return response.session_token
+  }
 }
 
-function identityAuthTarget(
-  principalKind: 'user' | 'device',
-  subject: string,
-): AuthTarget {
-  return principalKind === 'device'
-    ? { kind: 'system', service_id: LOGIN_APP_ID }
-    : appAuthTarget(subject)
+function passwordProof(url: string, username: string, password: string) {
+  const verifyHub = new VerifyHubClient(new buckyos.kRPCClient(url))
+  const nonce = Date.now()
+  verifyHub.setSeq(nonce)
+  const hash = buckyos.hashPassword as unknown as (
+    username: string,
+    password: string,
+    nonce?: number | null,
+  ) => string
+  return { verifyHub, username, password: hash(username, password, nonce), login_nonce: nonce }
 }
 
-function appAuthTarget(ownerUserId: string): AuthTarget {
+function isPasswordSession(principal: ResolvedPrincipal): boolean {
+  return principal.principalKind === 'user' && principal.targetKind === 'system' &&
+    principal.appId === PASSWORD_LOGIN_TARGET.service_id
+}
+
+/** Who the session acts as, for `auth whoami` and `auth session-status`. No credential is in it. */
+export function principalView(principal: ResolvedPrincipal): Record<string, unknown> {
   return {
-    kind: 'app',
-    app_instance_id: createAppInstanceId(LOGIN_APP_ID, ownerUserId),
+    principal: principal.id,
+    principal_kind: principal.principalKind ?? null,
+    appid: principal.appId,
+    target_kind: principal.targetKind ?? null,
+    app_instance_id: principal.appInstanceId ?? null,
+    auth_method: principal.authMethod ?? null,
+    sudo: principal.sudo === true,
+    authentication: principal.authentication,
+    expires_at: principal.tokenExpiresAt ?? null,
   }
 }
 
@@ -438,6 +522,10 @@ export function authenticatedSession(
       id,
       appId,
       appInstanceId,
+      principalKind: stringClaim(claims.principal_kind),
+      targetKind: stringClaim(claims.target_kind),
+      authMethod: stringClaim(claims.auth_method),
+      sudo: claims.sudo === true,
       authentication,
       tokenExpiresAt: exp === undefined ? undefined : new Date(exp * 1_000).toISOString(),
     },
@@ -468,6 +556,7 @@ async function createLoginJwt(
   issuer: string,
   privateKeyPem: string,
   nowMs: number,
+  ttlSeconds: number,
 ): Promise<string> {
   const now = Math.floor(nowMs / 1_000)
   const header = { alg: 'EdDSA', kid: issuer, typ: 'JWT' }
@@ -479,7 +568,7 @@ async function createLoginJwt(
     sub: subject,
     userid: subject,
     iss: issuer,
-    exp: now + LOGIN_TOKEN_TTL_SECONDS,
+    exp: now + ttlSeconds,
     sudo: false,
     extra: {},
   }

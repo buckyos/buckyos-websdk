@@ -31,10 +31,10 @@ interface NfspSession {
 async function openNfsp(ctx: CommandContext): Promise<NfspSession> {
   const session = ctx.session
   if (!session) throw new ToolError('AUTH_REQUIRED', 'authenticated session is required', 3)
-  const token = (await session.ensureValid()).token
   const base = gatewayOrigin(ctx.connection.endpoint)
   let seq = 0
   const post = async (method: string, body: Record<string, unknown>) => {
+    const { token } = await session.ensureValid()
     const response = await fetch(`${base}/nfs/v1/${method}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

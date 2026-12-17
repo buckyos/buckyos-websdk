@@ -15,11 +15,11 @@
 
 | 维度 | 含义 | 取值规则 | 现有实现 |
 |---|---|---|---|
-| **appid** | 以什么应用身份说话，Gateway 与 RBAC 真正看得到的主体 | 恒为 `buckycli`；外部注入 token 时由 token 自带 | `cli/core/auth.ts:80` |
+| **appid** | 以什么应用身份说话，Gateway 与 RBAC 真正看得到的主体 | 私钥登录是 `buckycli`，密码登录是 `control-panel`；外部注入 token 时由 token 自带 | `cli/core/auth.ts` 的 `KEY_LOGIN_TARGET`、`PASSWORD_LOGIN_TARGET` |
 | **认证主体（actor）** | 谁签的名、谁的私钥/密码被验证 | 按 P0 → P3 四级优先级解析 | `cli/core/auth.ts:165` |
 | **业务主体（subject / target）** | 这次操作落在谁名下 | 由命令语义决定，**不等于**认证主体 | 见 §6 |
 
-一句话：**appid 固定，actor 按优先级找，subject 按命令语义定。**
+一句话：**appid 由登录方式定，actor 按优先级找，subject 按命令语义定。**
 把三者混成一个"当前用户"，是这套系统里最常见的错误来源。
 
 ---
@@ -43,7 +43,9 @@ P3  verify-hub LoginByPassword   默认用户 = zone-owner
 | P1.1 | `~/.buckyos` 中的常规运维身份 | `identity` | 同上 | 是 | 无 | ✅ 始终可扫描，不依赖开发模式 |
 | P1.2 | `~/.buckycli` 中的开发者身份 | `identity` | 同上 | 是 | 无 | ✅ 已实现目标系统开发模式门控（§3） |
 | P2 | 本机 device key | `identity` | 同上，target 为 system | 是 | 需 `--yes` 或交互确认 | ⚠️ 仅 system 发行版（§4） |
-| P3 | `login_by_password` | `password` | verify-hub 签发 | 是，但需重新输密码 | 必须交互 | ⚠️ 无 zone-owner 默认值（§5） |
+| P3 | `login_by_password` | `password` | verify-hub 签发的控制面板会话 | 是，但需重新输密码 | 必须交互 | ⚠️ 无 zone-owner 默认值（§5） |
+
+“可自动续期”说的是 Tool 自己再登录一次，不是服务端刷新。Tool 不保存 refresh token，见 §8。
 
 ---
 
@@ -73,6 +75,9 @@ P3  verify-hub LoginByPassword   默认用户 = zone-owner
 **显式指定只试一次，失败就报错，绝不回退到其它候选**（`cli/core/auth.ts:202-207`、`cli/core/auth.ts:265-280`）。
 这条由 `cli/tests/auth_test.ts:274` 固化。原因同上：显式即意图。
 
+`did.json` 的 `id` 用来选身份，`name` 是它在 Zone 里的账号，登录断言写 `iss = sub = name`。用户身份缺 `name` 时
+返回 `IDENTITY_NAME_MISSING`，不拿 DID 顶替；自动扫描遇到时跳过，原因记为 `name-missing`。
+
 `--identity` 只是选择身份，不是自定义身份根。Tool 先在常规运维目录 `~/.buckyos`
 中定位；如果未找到，才读取目标系统的开发模式配置。只有严格验证为开启时，才会访问
 `~/.buckycli` 定位开发者私钥。因此显式给出 DID 或用户名也不能绕过 `~/.buckycli`
@@ -84,21 +89,27 @@ P3  verify-hub LoginByPassword   默认用户 = zone-owner
 
 #### (a) BuckyOS 内的提权 sudo
 
-现状：**未实现**。登录 JWT 的 `sudo` 字段硬编码为 `false`（`cli/core/auth.ts:484`）；
-SDK 侧 `VerifyHubClient.sudoByPassword` 已经就位（`src/verify-hub-client.ts:144`）但 CLI 从未调用。
+没有 `--sudo` 开关。是否需要提权由服务端说了算，Tool 只在被拒绝时确认一次：
 
-按权限文档 §9.3 / §9.4，建议的目标形态：
+- **私钥登录不需要 sudo。** 私钥已经证明是本人，会话又只有 180 秒。登录断言固定写 `sudo: false`，自签
+  `sudo: true` 换不来任何权限。服务端在安装等操作上承认“私钥登录的命令行”，管理员资格仍按账号查。
+- **密码登录按次确认。** `app` 命令收到 `[install:sudo_required]` 后，隐藏输入同一用户的密码，用
+  `sudo_by_password` 换一张 180 秒的控制面板 sudo token，把**同一个请求**（方法、参数、幂等键、trace、剩余时间）
+  重发一次。上传、预检和操作确认都不重做。
+- **只重试一次。** 再次被拒、密码错误、超时、取消，以及 `password_required`、`policy_not_allowed`、
+  `admin_required`、`session_not_allowed` 都直接返回，不再要密码，也不换身份。
+- **sudo token 用完即弃**，不进 `#session`，不进共享的 RPC 客户端。后续轮询、清理和 `--cli` 里的下一条命令
+  用的还是普通会话。它在到期前仍是有效的 bearer token，服务端不保证只能用一次。
+- **不能交互就不提权**：`--non-interactive`、没有终端、外部注入的 token、设备身份都保留 `SUDO_REQUIRED`。
+  `--yes` 只跳过操作确认，不代替密码。
 
-- 新增全局开关 `--sudo`，只影响本次调用，不改变身份解析结果（actor 不变，只是要一张提权 token）。
-- **手上有私钥时**（P0.3 / P1 / P2）：用同一把私钥本地签 `sudo: true` 的 JWT 走 `login_by_jwt`。
-  TTL 应显著短于普通登录 JWT 的 600 秒（`cli/core/auth.ts:81`），建议 ≤120 秒。
-- **手上没有私钥时**（P3，或普通管理员用户）：走 `sudo_by_password`，必须交互输密码。
-- **sudo token 不进 `#session` 缓存，不参与 `ensureValid()` 自动续期。** 过期即失效，需重新提权。
-  把提权态挂进长生命周期会话，等于把 sudo 变成常驻权限，与"高风险操作单次授权"的语义冲突。
-- `--non-interactive --sudo` 且无本地私钥时，直接以 `SUDO_REQUIRED` 失败，不静默降级为普通 token
-  ——否则用户会以为高危操作被拒是 RBAC 问题，实际是没提权。
-- `auth whoami` / `auth session-status` 需增加 `sudo: true|false` 字段（当前 `ResolvedPrincipal`
-  没有这个概念，`cli/core/auth.ts:35-41`）。
+`--cli` 运行时，命令里的提问和密码输入都走会话的行编辑器：密码不回显，答案不进历史，也不会被当成下一条命令。
+
+#### `auth whoami` 和 `auth session-status`
+
+两条命令都显示 `principal`、`principal_kind`、`appid`、`target_kind`、`app_instance_id`、`auth_method`、`sudo`、
+`authentication`、`expires_at`。`auth_method` 是服务端记录的登录方式，`authentication` 是凭证从哪来。输出只解析本地
+token 的声明，凭证是否还有效要用一次真实请求判断。任何输出都不含 token、断言、密码或私钥。
 
 #### (b) 操作系统的 sudo
 
@@ -249,11 +260,11 @@ developer 发行版的环境白名单把 `BUCKYOS_ROOT` 剔除了（`cli/runtime
 `CONFIRMATION_REQUIRED` 失败（`cli/core/app.ts:408-429`）。
 设备密钥是本机权限最高的材料之一，默认不该被脚本无声使用。
 
-### 4.4 target 是 system 而不是 app
+### 4.4 target 与用户私钥相同，主体不同
 
 设备身份登录时 target 为 `{ kind: 'system', service_id: 'buckycli' }`，
-用户身份则是 `{ kind: 'app', app_instance_id: 'buckycli@<username>' }`（`cli/core/auth.ts:395-408`）。
-这条差异直接引出 §6。
+和用户私钥登录的 target 相同。两者靠 token 里的 `principal_kind`（`device` / `user`）区分，服务端给的权限也不同：
+设备会话仍是可刷新的 token pair，但不能安装包；预检会返回 `session_not_allowed`，提交被拒绝，也没有密码可以提权。
 
 ---
 
@@ -266,7 +277,8 @@ developer 发行版的环境白名单把 `BUCKYOS_ROOT` 剔除了（`cli/runtime
 只在"候选扫描结果为 0 且允许交互"时触发（`cli/core/auth.ts:234-262`）。
 用户名来自 `--identity`（非 `did:` 前缀时）或现场询问；密码经
 `hashPassword(username, password, nonce)`（`src/account.ts:93`）处理后连同 `login_nonce` 发送。
-target 恒为 `buckycli@<username>`。
+target 是 `{ kind: 'system', service_id: 'control-panel' }`，也就是一张普通的控制面板会话：`sudo = false`，
+能做这个用户在控制面板里能做的事。需要 sudo 的操作见 §2.3(a)。
 
 ### 5.2 缺口：没有 zone-owner 默认值
 
@@ -294,6 +306,7 @@ P3 产物 `renewable = true`，但它的"续期"方式是**再问一次密码**
 长任务跑到一半 token 过期会阻塞在密码提示上。所以：
 
 - 批处理场景应当用 P0（外部注入 token）或 P1/P2（本地私钥，可无交互重签）；
+- 显式 `--policy` 和 `aiws library install` 只接受管理员私钥登录，密码会话加 sudo 也不行；
 - `--non-interactive` 下走到 P3 应直接以 `AUTH_REQUIRED` 失败，这一点现状已经正确
   （`cli/core/auth.ts:234-243`）。
 
@@ -331,7 +344,7 @@ appid  = buckycli
 iss    = <device did>          # 谁签的
 sub    = <user>                # 业务主体
 userid = <user>
-target = { kind: 'app', app_instance_id: 'buckycli@<user>' }
+target = 待定                  # 用户的 system:buckycli 只发给用户本人的私钥
 ```
 
 信任来源是设备文档里的 owner 关系（`node_identity.json` 的 `owner_did` / `owner_public_key`），
@@ -339,14 +352,14 @@ target = { kind: 'app', app_instance_id: 'buckycli@<user>' }
 
 ### 6.3 Tool 内部需要区分两个字段
 
-当前 `ResolvedPrincipal` 只有一个 `id`（`cli/core/auth.ts:35-41`），把 actor 和 subject 压成了一个值。
+当前 `ResolvedPrincipal` 只有一个 `id`（`cli/core/auth.ts`），把 actor 和 subject 压成了一个值。
 建议拆成：
 
 | 字段 | 含义 | 来源 |
 |---|---|---|
 | `actor` | 认证主体，谁签的名 | 身份解析结果（P0–P3） |
 | `subject` | 业务主体，`sub` claim | 可能 = actor，也可能是被代表的用户 |
-| `appId` | 恒 `buckycli`（外部 token 除外） | token claims |
+| `appId` | 私钥登录为 `buckycli`，密码登录为 `control-panel`，外部 token 自带 | token claims |
 
 `auth whoami` 应当同时输出三者。今天只输出一个 `principal`，
 在"设备代表用户"的场景里会给出误导性的答案。
@@ -355,17 +368,19 @@ target = { kind: 'app', app_instance_id: 'buckycli@<user>' }
 
 | 场景 | actor | 需要的 subject | target | 现状 |
 |---|---|---|---|---|
-| 开发者查询自己的数据 | user | 同 actor | `app:buckycli@<user>` | ✅ |
-| 开发者装应用到自己名下 | user | 同 actor | `app:buckycli@<user>` | ✅ |
+| 开发者查询自己的数据 | user | 同 actor | 私钥 `system:buckycli`，密码 `system:control-panel` | ✅ |
+| 管理员安装应用 | user | 同 actor | 私钥 `system:buckycli`；密码 `system:control-panel`，提交时再确认一次密码 | ✅ |
 | OOD 上做设备级运维（`system status` 等） | device | 设备自身 | `system:buckycli` | ✅ |
-| OOD 上把应用装到用户名下 | device | `<user>`，与 actor 不同 | `app:buckycli@<user>` | ❌ 未实现（§6.2 规则二） |
+| OOD 上把应用装到用户名下 | device | `<user>`，与 actor 不同 | 待定 | ❌ 未实现（§6.2 规则二）；改用 `--identity <user>` 或密码登录 |
 | CI 用注入 token 操作 | token 签发方 | token 的 `sub` | token 自带 | ✅ |
 
 ---
 
-## 7. appid 恒为 `buckycli`
+## 7. 私钥登录的 appid 是 `buckycli`
 
-`LOGIN_APP_ID = 'buckycli'`（`cli/core/auth.ts:80`），继承自 Rust 时代的 buckycli，是一个全权限工具 appid。
+`LOGIN_APP_ID = 'buckycli'`（`cli/core/auth.ts`），继承自 Rust 时代的 buckycli，是一个全权限工具 appid。
+它是系统目标 `system:buckycli`，不是安装在用户名下的 App：Zone 里没有、也不需要 `users/<user>/apps/buckycli/spec`。
+密码登录没有这个身份，用的是 `control-panel`。
 
 几点必须说清楚：
 
@@ -375,7 +390,7 @@ target = { kind: 'app', app_instance_id: 'buckycli@<user>' }
   排查"命令被拒"时，先确认是 Gateway 按 appid 拒的，还是服务内部按 `sub` + 资源路径拒的。
 - 权限文档 §10.2 提出的"方向 A（共享 Agent appid）vs 方向 B（工具独立 appid）"在这里是悬而未决的：
   当前所有 Agent 工具共用 `buckycli`，权限边界偏宽。这是已知的设计债，不是本文能单方面收敛的。
-- 唯一例外是外部注入的 token：它的 appid 由签发方决定，Tool 只读不改（`cli/core/auth.ts:424`）。
+- 外部注入的 token，appid 由签发方决定，Tool 只读不改。
 
 ---
 
@@ -385,15 +400,22 @@ target = { kind: 'app', app_instance_id: 'buckycli@<user>' }
 |---|---|---|---|
 | P0.1 / env | false | 无，过期即 `SESSION_EXPIRED` | — |
 | P0.2 文件 | false | 仅显式 `reconnect()` 时重读文件 | — |
-| P0.3 / P1 / P2 | true | 缓存 `#acceptedIdentity`，用同一把私钥重签 JWT 再登录 | 无 |
-| P3 密码 | true | 重新提示输入密码 | 有 |
+| P0.3 / P1 / P2 | true | 缓存 `#acceptedIdentity`，用同一把私钥重签 JWT 再登录（`renewal` 显示 `new-assertion`） | 无 |
+| P3 密码 | true | 重新提示输入密码（`renewal` 显示 `ask-password`） | 有 |
+
+`renewable` 只表示 Tool 能再登录一次。用户私钥会话的 `refresh_token` 是空串，服务端没有可刷新的会话；其余登录返回的
+refresh token，Tool 也不保存、不使用。
 
 只有来自 `~/.buckycli` 的开发者身份在自动续期前会重新读取当前目标系统配置。
 如果开关已关闭、无法获取或无法验证，Tool 会清除缓存的开发者身份并终止续期。
 来自 `~/.buckyos` 的常规运维身份以及本机设备身份都不受该门控影响。
 
-登录 JWT 的 TTL 是 600 秒（`cli/core/auth.ts:81`），它只是**登录凭据**，不是会话 token；
-会话 token 的有效期由 verify-hub 决定，Tool 在 `exp - 15s` 时触发续期（`cli/core/auth.ts:114-127`）。
+登录 JWT 的 TTL 是用户 60 秒、设备 600 秒，每次登录都用新的 `jti`。它只是**登录凭据**，不是会话 token；
+会话 token 的有效期由 verify-hub 决定，用户私钥会话固定 180 秒。Tool 在 `exp - 15s` 时重新登录，重签失败就终止，
+不会改用别的账号或设备。
+
+180 秒比一次大文件上传短，所以模块不能取一次 token 用到底：每个请求都从 `ensureValid()` 取当时的 token
+（`stagePikg` 逐块取，`share` 逐次取）。交给子进程或流式连接的 token（`obj call`、`executor`）不会更新，过期后由对方报错。
 
 **候选轮换的边界**：只在会话建立阶段发生，且只对 `IDENTITY_KIND_NOT_ACCEPTED` 与
 `AUTHENTICATION_REJECTED` 两种错误轮换（`cli/core/auth.ts:283-300`、`cli/core/identity.ts:35-38`）。
@@ -448,10 +470,12 @@ resolve(argv, env, host):
   # ---------- P3 ----------
   if cfg.nonInteractive: raise AUTH_REQUIRED                         # auth.ts:235
   username = cfg.identity | zoneOwner() | prompt()      # zoneOwner() 待实现，见 §5.2
-  return loginByPassword(username, prompt_password(), app:buckycli@username)
+  return loginByPassword(username, prompt_password(), system:control-panel)
+
+# targetOf(material) 恒为 system:buckycli，用户和设备都一样；sign() 的有效期是用户 60 秒、设备 600 秒
 
 # 与身份解析正交：
-#   --sudo    → 见 §2.3(a)，单次提权，不进会话缓存
+#   sudo      → 见 §2.3(a)，密码会话被拒绝时确认一次、重发一次，不进会话缓存
 #   subject   → 见 §6，由命令语义决定，不由 actor 推导
 ```
 
@@ -461,11 +485,11 @@ resolve(argv, env, host):
 
 | # | 差距 | 现状 | 位置 |
 |---|---|---|---|
-| 1 | 提权 sudo 完全未实现 | 登录 JWT 硬编码 `sudo: false`；SDK 的 `sudoByPassword` 未被调用 | `cli/core/auth.ts:484`、`src/verify-hub-client.ts:144` |
+| 1 | 只有 `app` 命令会在被拒时确认密码 | `ext-tools`、`agent`、`skill` 在密码会话里直接返回 `SUDO_REQUIRED`，要用私钥登录 | `cli/modules/app.ts` 的 `callWithSudo` |
 | 2 | 未处理操作系统 sudo | `SUDO_USER` / `SUDO_UID` 不在环境白名单，Tool 察觉不到身份来源漂移 | `cli/core/config.ts:62-74` |
 | 5 | 无 zone-owner 默认用户名 | `readCurrentDeviceIdentity` 未读 `owner_did`；P3 空着问用户名 | `cli/core/identity.ts:119-123` |
 | 6 | actor / subject 未分离 | `ResolvedPrincipal` 只有一个 `id`，`whoami` 只输出一个 principal | `cli/core/auth.ts:35-41`、`cli/modules/auth.ts:24` |
-| 7 | 设备代表用户的 token 未实现 | 设备身份只能拿 `system:buckycli`，无法为 `app install` 构造用户 sub | `cli/core/auth.ts:395-401` |
+| 7 | 设备代表用户的 token 未实现 | 设备身份只能拿设备主体的 `system:buckycli`，无法为 `app install` 构造用户 sub | `cli/core/auth.ts` |
 | 8 | `principalKind` 判据脆弱 | 靠 `did.json` 有无 `device_type` 字段判断 user/device | `cli/core/identity.ts:340` |
 | 9 | 设备身份下 owner 未强制 | `--owner` 可选，缺省交服务端推断，设备调用时会推错 | `cli/modules/app.ts:1587-1592` |
 
@@ -476,11 +500,13 @@ resolve(argv, env, host):
 
 ## 附录 A：verify-hub target 速查
 
-| 认证主体 | target | 构造位置 |
+| 认证方式 | RPC 与 target | 签发结果 |
 |---|---|---|
-| user | `{ kind: 'app', app_instance_id: 'buckycli@<username>' }` | `cli/core/auth.ts:404-408` |
-| device | `{ kind: 'system', service_id: 'buckycli' }` | `cli/core/auth.ts:395-401` |
-| device 代表 user（待实现） | `{ kind: 'app', app_instance_id: 'buckycli@<user>' }` | — |
+| 用户私钥 | `login_by_jwt` → `{ kind: 'system', service_id: 'buckycli' }` | 180 秒 session，`auth_method = assertion`，`refresh_token` 为空串 |
+| 用户密码 | `login_by_password` → `{ kind: 'system', service_id: 'control-panel' }` | 普通控制面板 token pair，`auth_method = password` |
+| 密码二次确认 | `sudo_by_password` → `{ kind: 'system', service_id: 'control-panel' }` | 180 秒 `sudo = true` session，没有 refresh token |
+| 设备私钥 | `login_by_jwt` → `{ kind: 'system', service_id: 'buckycli' }` | 设备的普通 token pair |
+| device 代表 user（待实现） | 待定 | — |
 
 ## 附录 B：参与身份解析的环境变量
 

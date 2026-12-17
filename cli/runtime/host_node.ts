@@ -25,6 +25,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { constants as zlibConstants, createGzip } from 'node:zlib'
 import { retryWindowsLock } from './fs_retry.ts'
+import { createSessionLineReader, type SessionLineReader } from './line_reader.ts'
 import { assertPathAccess } from './path_policy.ts'
 import {
   type DistributionPolicy,
@@ -47,6 +48,8 @@ export class NodeHost implements ToolHost {
   readonly runtimeExecutable = process.execPath
   readonly path = nodePath
   readonly policy: DistributionPolicy
+
+  private lineReader?: SessionLineReader
 
   constructor(policy: DistributionPolicy) {
     this.policy = policy
@@ -365,6 +368,9 @@ export class NodeHost implements ToolHost {
   }
 
   async readLine(prompt: string): Promise<string | null> {
+    if (this.lineReader?.closed === false) {
+      return await this.lineReader.question(prompt, false)
+    }
     const reader = createInterface({ input: process.stdin, output: process.stderr })
     try {
       return await reader.question(prompt)
@@ -379,6 +385,11 @@ export class NodeHost implements ToolHost {
     if (!this.inputIsTerminal() || typeof process.stdin.setRawMode !== 'function') {
       throw new HostError('PermissionDenied', 'secret input requires a terminal')
     }
+    if (this.lineReader?.closed === false) {
+      const secret = await this.lineReader.question(prompt, true)
+      if (secret === null) throw new HostError('PermissionDenied', 'secret input canceled')
+      return secret
+    }
     await this.stderr(prompt)
     process.stdin.setRawMode(true)
     process.stdin.resume()
@@ -387,11 +398,16 @@ export class NodeHost implements ToolHost {
       while (true) {
         const chunk = await readInputChunk()
         if (chunk === null) break
-        const byte = chunk[0]
-        if (byte === 10 || byte === 13) break
-        if (byte === 3) throw new HostError('PermissionDenied', 'secret input canceled')
-        if (byte === 8 || byte === 127) bytes.pop()
-        else bytes.push(byte)
+        // a pasted password arrives as one chunk
+        let entered = false
+        for (const byte of chunk) {
+          if (byte === 3) throw new HostError('PermissionDenied', 'secret input canceled')
+          entered = byte === 10 || byte === 13
+          if (entered) break
+          if (byte === 8 || byte === 127) bytes.pop()
+          else bytes.push(byte)
+        }
+        if (entered) break
       }
     } finally {
       process.stdin.setRawMode(false)
@@ -405,28 +421,9 @@ export class NodeHost implements ToolHost {
     return Boolean(process.stdin.isTTY)
   }
 
-  createLineReader(options: {
-    history: string[]
-    historySize: number
-    completer(line: string): [string[], string]
-    onSigint(): void
-  }): HostLineReader {
-    const reader = createInterface({
-      input: process.stdin,
-      output: process.stderr,
-      terminal: true,
-      history: options.history,
-      historySize: options.historySize,
-      completer: options.completer,
-    })
-    reader.on('SIGINT', options.onSigint)
-    return {
-      [Symbol.asyncIterator]: () => reader[Symbol.asyncIterator](),
-      write: (value) => process.stderr.write(value),
-      setPrompt: (value) => reader.setPrompt(value),
-      prompt: () => reader.prompt(),
-      close: () => reader.close(),
-    }
+  createLineReader(options: Parameters<ToolHost['createLineReader']>[0]): HostLineReader {
+    this.lineReader = createSessionLineReader(options)
+    return this.lineReader
   }
 
   private assertCommand(command: string): void {

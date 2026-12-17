@@ -171,7 +171,7 @@ warning 与本次检查时间属于 `InstallInspection.status/resolution_status`
 | 已安装 | 有 | 任意 | `PLAN_NOT_APPLICABLE`，首次安装计划不得用于覆盖现有安装 |
 | 已安装 | 无 | 高于当前版本 | 使用默认升级计划升级 |
 | 已安装 | 无 | 等于当前版本，AppDoc Object ID 相同 | `satisfied`，不重装且不创建任务 |
-| 已安装 | 无 | 等于当前版本，AppDoc Object ID 不同 | `VERSION_REJECTED`（`details.version_rejection.code: same_version_different_content`），要求换版本号；`--policy local-developer` 时作为本地开发覆盖装上，记录里标 `dev_overwrite` |
+| 已安装 | 无 | 等于当前版本，AppDoc Object ID 不同 | `VERSION_REJECTED`（`details.version_rejection.code: same_version_different_content`），要求换版本号；管理员用私钥登录并加 `--policy local-developer` 时作为本地开发覆盖装上，记录里标 `dev_overwrite` |
 | 已安装 | 无 | 低于当前版本 | `VERSION_REJECTED`（`details.version_rejection.code: downgrade`）；回到上一个版本用 `app rollback` |
 
 升级不接受首次安装参数或计划文件。默认升级计划必须以当前已安装状态为基础，保留用户已经
@@ -258,8 +258,9 @@ FileObject 上传。服务端将完整 PIKG 写入私有临时文件，核对实
 - 安装策略由服务端按包的安全等级定，不由 CLI 选：可信签名走 `NORMAL`，无签名、自签、朋友的签名和
   不认识的签名走 local developer authority（`LOCAL_DEVELOPER`）。它只用于当前已验证的 staged PIKG，
   不得扩大到 Catalog/Identifier 来源；此时使用 PIKG 内嵌 AppDoc，不要求签名或 BNS 发布，但仍完整验证
-  PIKG 内容图和安全约束。`--policy` 只是命令行会话的调试覆盖；`--policy local-developer` 另外允许
-  同版本不同内容覆盖（见 § 5.3）。
+  PIKG 内容图和安全约束。`--policy` 是调试覆盖，只接受管理员用私钥登录的会话，其余一律
+  `POLICY_NOT_ALLOWED`（服务端 `[install:policy_not_allowed]`），加 sudo 也不行。`--policy local-developer`
+  另外允许同版本不同内容覆盖（见 § 5.3）。InstallPlan 不保存策略：`fetch` 和 `install` 各自读自己的 `--policy`。
 - InstallPlan、install record 和 `app get/status` 必须保留 App DID、AppDoc Object ID、
   `pikg_digest`、签名/发布验证结果与安装来源。
 
@@ -301,6 +302,19 @@ FileObject 上传。服务端将完整 PIKG 写入私有临时文件，核对实
 交互模式使用 yes/no 确认；`--yes` 跳过本地确认。`--non-interactive` 且未给 `--yes` 时，
 存在实际变更则返回 `CONFIRMATION_REQUIRED`。确认必须绑定所展示计划的 fingerprint；来源、
 目标或计划发生变化后必须重新预检和确认。
+
+谁能提交由服务端定，`fetch`、`--dry-run` 和确认摘要的 `preflight` 会带上 `actor`（谁在装、是否要密码）和
+`blockers`（现在不能装的原因）：
+
+| 会话 | 预检 | 提交 |
+| --- | --- | --- |
+| 管理员，私钥登录 | 可以 | 直接提交，不问密码 |
+| 管理员，密码登录 | 可以，`actor.needs_password` 为真 | 在终端再输一次密码，同一个请求重发一次；不能交互时返回 `SUDO_REQUIRED` |
+| 设备（OOD 上自动选中的身份） | 可以，`blockers` 含 `session_not_allowed` | `PERMISSION_DENIED`，提示改用用户身份 |
+| 非管理员 | 可以，`blockers` 含 `admin_required` | `ADMIN_REQUIRED` |
+
+`uninstall`、`rollback`、`reconfigure`、上架和下架遇到同样的拒绝时，也按上表处理。输密码的规则见
+[身份确定](../buckyos-tool的身份确定.md) §2.3。
 
 `--dry-run` 只完成预检并打印最终计划，不确认、不提交、不创建远程任务，也不产生需要再次
 `apply` 的 operation-id。首次安装的 `--dry-run` 仍要求提供 `--plan`。

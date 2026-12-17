@@ -1,7 +1,13 @@
 import './setup.ts'
-import { withDeadline } from '../core/runtime.ts'
+import { authenticatedSession, AuthenticationSession } from '../core/auth.ts'
+import {
+  BuckyOSRuntimeAdapter,
+  BuckyOSServiceClientRegistry,
+  sessionAuthTarget,
+  withDeadline,
+} from '../core/runtime.ts'
 import { normalizeError } from '../core/errors.ts'
-import { assertEquals, assertRejects } from './test_helpers.ts'
+import { assertEquals, assertRejects, jwt, testConfig } from './test_helpers.ts'
 import { buildDistributionPolicy, getHost } from '../runtime/host.ts'
 
 Deno.test('local timeout returns the stable TIMEOUT error', async () => {
@@ -24,6 +30,66 @@ Deno.test('local cancellation does not mutate a remote operation', async () => {
   await assertRejects(() => withDeadline(remote, 100, controller.signal), 'CANCELED')
   await remote
   assertEquals(remoteCompleted, true)
+})
+
+Deno.test('the runtime keeps the target the session was issued for', async () => {
+  const exp = Math.floor(Date.now() / 1_000) + 600
+  const system = jwt({ sub: 'alice', appid: 'control-panel', target_kind: 'system', exp })
+  const app = jwt({
+    sub: 'alice',
+    appid: 'jarvis',
+    target_kind: 'app',
+    app_instance_id: 'jarvis@bob',
+    exp,
+  })
+  assertEquals(
+    [system, app].map((token) =>
+      sessionAuthTarget(authenticatedSession(token, 'session-token', false).principal)
+    ),
+    [
+      { kind: 'system', service_id: 'control-panel' },
+      { kind: 'app', app_instance_id: 'jarvis@bob' },
+    ],
+  )
+  for (const sessionToken of [system, app]) {
+    const config = testConfig({ sessionToken })
+    const authentication = new AuthenticationSession(config, {})
+    await authentication.connect()
+    await new BuckyOSRuntimeAdapter().initialize(config, authentication)
+  }
+})
+
+Deno.test('a call with a token of its own leaves the shared client and the session alone', async () => {
+  const fetcher = globalThis.fetch
+  const requests: Array<{ url: string; method: string; sys: unknown[] }> = []
+  try {
+    globalThis.fetch = (url, init) => {
+      const request = JSON.parse(String(init?.body))
+      requests.push({ url: String(url), method: request.method, sys: request.sys })
+      return Promise.resolve(Response.json({ result: {}, sys: request.sys }))
+    }
+    const plain = jwt({
+      sub: 'alice',
+      appid: 'control-panel',
+      exp: Math.floor(Date.now() / 1_000) + 600,
+    })
+    const config = testConfig({ sessionToken: plain })
+    const authentication = new AuthenticationSession(config, {})
+    const clients = new BuckyOSServiceClientRegistry(config, authentication)
+    const options = { traceId: 'trace-1', timeoutMs: 1_000 }
+    await clients.call('control-panel', 'apps.submit', {}, options)
+    await clients.callWithToken('sudo', 'control-panel', 'apps.submit', {}, options)
+    await clients.call('control-panel', 'apps.install.status', {}, options)
+    assertEquals(requests.map((request) => request.sys.slice(1)), [
+      [plain, 'trace-1'],
+      ['sudo', 'trace-1'],
+      [plain, 'trace-1'],
+    ])
+    assertEquals(new Set(requests.map((request) => request.url)).size, 1)
+    assertEquals(authentication.current().token, plain)
+  } finally {
+    globalThis.fetch = fetcher
+  }
 })
 
 Deno.test('distribution policy grants Docker only to pikg and excludes the system root', () => {

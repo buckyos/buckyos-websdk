@@ -1,13 +1,12 @@
 import { createHash as denoCreateHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import * as denoPath from 'node:path'
-import { createInterface } from 'node:readline/promises'
-import { stderr, stdin } from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { Readable, Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { constants as zlibConstants, createGzip } from 'node:zlib'
 import { retryWindowsLock } from './fs_retry.ts'
+import { createSessionLineReader, type SessionLineReader } from './line_reader.ts'
 import { assertPathAccess } from './path_policy.ts'
 import {
   type DistributionPolicy,
@@ -30,6 +29,8 @@ export class DenoHost implements ToolHost {
   readonly runtimeExecutable = Deno.execPath()
   readonly path = denoPath
   readonly policy: DistributionPolicy
+
+  private lineReader?: SessionLineReader
 
   constructor(policy: DistributionPolicy) {
     this.policy = policy
@@ -368,6 +369,9 @@ export class DenoHost implements ToolHost {
   }
 
   async readLine(prompt: string): Promise<string | null> {
+    if (this.lineReader?.closed === false) {
+      return await this.lineReader.question(prompt, false)
+    }
     await this.stderr(prompt)
     const buffer = new Uint8Array(4096)
     const count = await Deno.stdin.read(buffer)
@@ -377,6 +381,11 @@ export class DenoHost implements ToolHost {
   async readSecret(prompt: string): Promise<string> {
     if (!this.inputIsTerminal()) {
       throw new HostError('PermissionDenied', 'secret input requires a terminal')
+    }
+    if (this.lineReader?.closed === false) {
+      const secret = await this.lineReader.question(prompt, true)
+      if (secret === null) throw new HostError('PermissionDenied', 'secret input canceled')
+      return secret
     }
     await this.stderr(prompt)
     const output: number[] = []
@@ -401,28 +410,9 @@ export class DenoHost implements ToolHost {
     return Deno.stdin.isTerminal()
   }
 
-  createLineReader(options: {
-    history: string[]
-    historySize: number
-    completer(line: string): [string[], string]
-    onSigint(): void
-  }): HostLineReader {
-    const reader = createInterface({
-      input: stdin,
-      output: stderr,
-      terminal: true,
-      history: options.history,
-      historySize: options.historySize,
-      completer: options.completer,
-    })
-    reader.on('SIGINT', options.onSigint)
-    return {
-      [Symbol.asyncIterator]: () => reader[Symbol.asyncIterator](),
-      write: (value) => stderr.write(value),
-      setPrompt: (value) => reader.setPrompt(value),
-      prompt: () => reader.prompt(),
-      close: () => reader.close(),
-    }
+  createLineReader(options: Parameters<ToolHost['createLineReader']>[0]): HostLineReader {
+    this.lineReader = createSessionLineReader(options)
+    return this.lineReader
   }
 
   private assertCommand(command: string): void {
