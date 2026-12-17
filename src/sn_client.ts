@@ -26,6 +26,7 @@
 // `bns.register_name_bootstrap`, `admin.clear_state_by_active_code`) and the
 // legacy `GET /config` host-name probe (`get_real_sn_host_name`).
 
+import jsSHA from 'jssha'
 import { kRPCClient, KRPCClientOptions } from './krpc_client'
 import { signJwtEdDSA } from './namelib'
 
@@ -946,11 +947,10 @@ export async function buildSnOwnerLoginClaims(input: {
     exp: now + SN_OWNER_AUTHORIZATION_TTL_SECS,
   }
   if (input.pwdHash) {
-    const digest = await globalThis.crypto.subtle.digest(
-      'SHA-256',
-      new TextEncoder().encode(input.pwdHash) as unknown as ArrayBuffer,
-    )
-    claims.pwd_hash_sha256 = bytesToHex(new Uint8Array(digest))
+    // Not crypto.subtle: the activation page runs on http://<LAN address>, where it does not exist.
+    const digest = new jsSHA('SHA-256', 'TEXT', { encoding: 'UTF8' })
+    digest.update(input.pwdHash)
+    claims.pwd_hash_sha256 = digest.getHash('HEX')
   }
   return claims
 }

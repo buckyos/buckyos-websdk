@@ -426,6 +426,22 @@ describe('SnClient owner login', () => {
     expect(loginOnly.exp - loginOnly.iat).toBe(300)
     expect((await buildSnOwnerLoginClaims({ name: 'alice' })).jti).not.toBe(loginOnly.jti)
   })
+
+  it('builds owner login claims on a plain-http page, which has no crypto.subtle', async () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'crypto')!
+    const { webcrypto } = await import('node:crypto')
+    Object.defineProperty(globalThis, 'crypto', {
+      configurable: true,
+      value: { getRandomValues: (bytes: Uint8Array) => webcrypto.getRandomValues(bytes) },
+    })
+    try {
+      const claims = await buildSnOwnerLoginClaims({ name: 'alice', pwdHash: 'abc' })
+      expect(claims.pwd_hash_sha256).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+      expect(claims.jti).toMatch(/^[0-9a-f]{32}$/)
+    } finally {
+      Object.defineProperty(globalThis, 'crypto', original)
+    }
+  })
 })
 
 describe('SnClient AuthDB DNS RRsets', () => {
