@@ -190,6 +190,7 @@ describe('canonical AICC contract', () => {
       [AICC_CORE_METHODS.HELPER_LLM_CHAT, () => client.helperLlmChat({ logical_model: 'llm.chat', messages: [], route_group: 'rg_1', policy: { no_fallback: true } })],
       [AICC_CORE_METHODS.HELPER_TEXT_TO_IMAGE, () => client.helperTextToImage({ logical_model: 'image.generate', prompt: 'cat' })],
       [AICC_CORE_METHODS.HELPER_VIDEO_GENERATE, () => client.helperVideoGenerate({ logical_model: 'video.generate', prompt: 'cat' })],
+      [AICC_CORE_METHODS.INFERENCE_LOOKUP, () => client.lookupInference({ method: 'helper.llm_chat', idempotency_key: 'k' })],
       [AICC_CORE_METHODS.CANCEL, () => client.cancel('task-1')],
       [AICC_MANAGEMENT_METHODS.SERVICE_RELOAD_SETTINGS, () => client.reloadSettings()],
       [AICC_MANAGEMENT_METHODS.USAGE_QUERY, () => client.queryUsage({ time_range: { kind: 'last1d' } })],

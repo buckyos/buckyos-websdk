@@ -36,6 +36,7 @@ export const AICC_CORE_METHODS = {
   HELPER_LLM_CHAT: 'helper.llm_chat',
   HELPER_TEXT_TO_IMAGE: 'helper.text_to_image',
   HELPER_VIDEO_GENERATE: 'helper.video_generate',
+  INFERENCE_LOOKUP: 'inference.lookup',
   CANCEL: 'cancel',
 } as const
 
@@ -113,6 +114,8 @@ export const AICC_API_TOKEN_METHODS = {
 
 export const AICC_METHODS = { ...AICC_AI_METHODS, ...AICC_CORE_METHODS, ...AICC_MANAGEMENT_METHODS, ...AICC_POLICY_METHODS, ...AICC_ROUTING_METHODS, ...AICC_API_TOKEN_METHODS, ...AICC_VOICE_METHODS } as const
 export type AiccAiMethod = typeof AICC_AI_METHODS[keyof typeof AICC_AI_METHODS]
+const INFERENCE_HELPERS = [AICC_CORE_METHODS.HELPER_LLM_CHAT, AICC_CORE_METHODS.HELPER_TEXT_TO_IMAGE, AICC_CORE_METHODS.HELPER_VIDEO_GENERATE] as const
+export type AiccInferenceMethod = AiccAiMethod | typeof INFERENCE_HELPERS[number]
 export type AiccMethod = typeof AICC_METHODS[keyof typeof AICC_METHODS]
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 export type ApiType = 'llm' | 'embedding.text' | 'embedding.multimodal' | 'decision' | 'rerank' | 'image.txt2img' |
@@ -332,6 +335,30 @@ export interface InferenceRequest { exact_model: string; trace_id?: string; exec
   idempotency_key?: string; task_options?: AiTaskOptions }
 export interface InferenceResponse { task_id: string; status: AiMethodStatus; usage?: AiUsage; cost?: AiCost;
   finish_reason?: string; provider_task_ref?: string; route_trace?: RouteTrace; event_ref?: string; error?: AiccError }
+export interface InferenceLookupRequest { method: AiccInferenceMethod; idempotency_key: string }
+/** Read-only snapshot of this caller's inference. Unknown usage must not be counted as zero. */
+export interface InferenceLookupResponse {
+  state: 'not_found' | 'submitted' | 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+  task_id?: string
+  usage_status: 'unknown' | 'reported'
+  usage?: AiUsage
+  upstream_cancel: 'unknown' | 'unsupported' | 'available' | 'ended' | 'stopped'
+}
+export interface AiccCancelAttempt {
+  /** True only when AICC accepted this cancellation. Upstream confirmation is separate. */
+  accepted: boolean
+  outcome: 'not_found' | 'already_ended' | 'accepted' | 'unsupported' | 'not_accepted'
+  /** Last lookup, before the cancel RPC if accepted. Call getStatus() for a fresh snapshot. */
+  status: InferenceLookupResponse
+}
+export interface AiccInferenceHandle<T extends InferenceResponse> {
+  readonly idempotencyKey: string
+  /** The original RPC promise. The application decides when to stop waiting for it. */
+  readonly result: Promise<T>
+  getStatus(): Promise<InferenceLookupResponse>
+  /** Bounded lookup retries cover calls still being admitted. Safe to retry after a miss. */
+  cancel(): Promise<AiccCancelAttempt>
+}
 interface ChatFields { messages: AiMessage[]; tools?: AiToolSpec[]; response_format?: LlmResponseFormat; temperature?: number;
   top_p?: number; max_output_tokens?: number; seed?: number; stop?: string[]; output?: AiOutputOptions }
 interface ImageGenerationFields { prompt: string; negative_prompt?: string; n?: number; aspect_ratio?: string; size?: string;
@@ -636,9 +663,9 @@ export interface CreditInsufficientDetails { balance: string; provider_instance_
  * account's `provider_access` is off. */
 export const PROVIDER_ACCESS_DISABLED_REASON = 'provider_access_disabled'
 export interface ProviderAccessDeniedDetails { reason: typeof PROVIDER_ACCESS_DISABLED_REASON }
-/** Version of the AICC contract another AICC relies on (inference methods, Provider view, `artifact/open`, protocol
- * servers); 1 is the 0.7.0 interface. Sent by a calling AICC in the reserved kRPC parameter `aicc_contract_version`. */
-export const AICC_CONTRACT_VERSION = 1
+/** AICC contract version. Version 1 is the 0.7.0 interface. Version 2 adds `inference.lookup`.
+ * Sent by a calling AICC in the reserved kRPC parameter `aicc_contract_version`. */
+export const AICC_CONTRACT_VERSION = 2
 export const AICC_CONTRACT_VERSION_PARAM = 'aicc_contract_version'
 /** API keys are `bkai_<16 lowercase hex token id>_<64 hex secret>`. */
 export const AICC_API_TOKEN_PREFIX = 'bkai_'
@@ -877,6 +904,21 @@ function exact(value: string) {
 function logical(value: string) {
   if (!value?.trim() || value.includes('@')) throw new RPCError('logical_model must be a non-empty logical path without `@`')
 }
+function validateInferenceKey(key: string) {
+  if (typeof key !== 'string' || !key.trim() || new TextEncoder().encode(key).length > 256) {
+    throw new RPCError('idempotency_key must be non-empty and at most 256 UTF-8 bytes')
+  }
+}
+function newInferenceKey(): string {
+  if (typeof globalThis.crypto?.getRandomValues !== 'function') {
+    throw new RPCError('crypto.getRandomValues is unavailable. Provide a unique idempotency_key for this inference.')
+  }
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
+  return 'aicc-' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+}
+function inferenceEnded(status: InferenceLookupResponse): boolean {
+  return status.state === 'succeeded' || status.state === 'failed' || status.state === 'cancelled'
+}
 function strict(request: object, allowed: readonly string[]) {
   for (const key of Object.keys(request)) if (!allowed.includes(key)) throw new RPCError(`unknown field \`${key}\``)
   const mode = (request as { execution_mode?: unknown }).execution_mode
@@ -917,6 +959,7 @@ const schemas: Partial<Record<AiccMethod, string[]>> = {
   [AICC_CORE_METHODS.HELPER_LLM_CHAT]: ['logical_model', 'trace_id', 'execution_mode', 'requirements', 'disable', 'policy', 'messages', 'tools', 'response_format', 'temperature', 'top_p', 'max_output_tokens', 'seed', 'stop', 'output', 'idempotency_key', 'task_options', 'route_group'],
   [AICC_CORE_METHODS.HELPER_TEXT_TO_IMAGE]: ['logical_model', 'trace_id', 'execution_mode', 'requirements', 'disable', 'policy', 'prompt', 'negative_prompt', 'n', 'aspect_ratio', 'size', 'quality', 'style', 'seed', 'output', 'idempotency_key', 'task_options', 'route_group'],
   [AICC_CORE_METHODS.HELPER_VIDEO_GENERATE]: ['logical_model', 'trace_id', 'execution_mode', 'requirements', 'disable', 'policy', 'prompt', 'negative_prompt', 'conditions', 'output', 'seed', 'idempotency_key', 'task_options', 'route_group'],
+  [AICC_CORE_METHODS.INFERENCE_LOOKUP]: ['method', 'idempotency_key'],
   [AICC_CORE_METHODS.CANCEL]: ['task_id'],
   [AICC_MANAGEMENT_METHODS.SERVICE_RELOAD_SETTINGS]: [],
   [AICC_MANAGEMENT_METHODS.USAGE_QUERY]: ['time_range', 'filters', 'group_by', 'time_bucket', 'output_mode', 'limit', 'cursor', 'zone_wide'],
@@ -955,6 +998,57 @@ export class AiccClient {
   private inference<R, Q extends InferenceRequest>(method: AiccAiMethod, request: Q): Promise<R> {
     exact(request.exact_model)
     return this.call<R, Q>(method, request)
+  }
+  lookupInference(r: InferenceLookupRequest): Promise<InferenceLookupResponse> {
+    if (!isAiccAiMethod(r.method) && !INFERENCE_HELPERS.includes(r.method)) {
+      throw new RPCError('lookup requires an inference method')
+    }
+    validateInferenceKey(r.idempotency_key)
+    return this.call(AICC_CORE_METHODS.INFERENCE_LOOKUP, r)
+  }
+  private async cancelInference(getStatus: () => Promise<InferenceLookupResponse>): Promise<AiccCancelAttempt> {
+    let status = await getStatus()
+    for (const delayMs of [25, 75, 200]) {
+      if (status.state !== 'not_found') break
+      await new Promise(resolve => setTimeout(resolve, delayMs))
+      status = await getStatus()
+    }
+    if (status.state === 'not_found') return { accepted: false, outcome: 'not_found', status }
+    if (inferenceEnded(status)) return { accepted: false, outcome: 'already_ended', status }
+    if (!status.task_id) throw new RPCError('inference.lookup returned an active task without task_id')
+    // AICC can still cancel local execution when the upstream has no cancellation API.
+    try {
+      const { accepted } = await this.cancel(status.task_id)
+      if (accepted) return { accepted: true, outcome: 'accepted', status }
+    } catch (error) {
+      if (aiccErrorOf(error)?.code !== 'unsupported_operation') throw error
+      return { accepted: false, outcome: 'unsupported', status }
+    }
+    // Completion or another cancellation may have won the race.
+    status = await getStatus()
+    return { accepted: false, outcome: inferenceEnded(status) ? 'already_ended' : 'not_accepted', status }
+  }
+  private inferenceHandle<T extends InferenceResponse>(
+    method: AiccInferenceMethod, idempotencyKey: string, result: Promise<T>,
+  ): AiccInferenceHandle<T> {
+    // Observe late rejections even if the application abandons the wait. Keep result unchanged.
+    void result.catch(() => {})
+    const getStatus = () => this.lookupInference({ method, idempotency_key: idempotencyKey })
+    let pending: Promise<AiccCancelAttempt> | undefined
+    return {
+      idempotencyKey, result, getStatus,
+      cancel: () => pending ??= this.cancelInference(getStatus).finally(() => { pending = undefined }),
+    }
+  }
+  helperLlmChatWithHandle(r: LlmChatHelperRequest): AiccInferenceHandle<LlmChatInvokeResponse> {
+    const key = r.idempotency_key ?? newInferenceKey()
+    validateInferenceKey(key)
+    return this.inferenceHandle(AICC_CORE_METHODS.HELPER_LLM_CHAT, key, this.helperLlmChat({ ...r, idempotency_key: key }))
+  }
+  chatCompletionsCreateWithHandle(r: LlmChatInvokeRequest): AiccInferenceHandle<LlmChatInvokeResponse> {
+    const key = r.idempotency_key ?? newInferenceKey()
+    validateInferenceKey(key)
+    return this.inferenceHandle(AICC_AI_METHODS.CHAT_COMPLETIONS_CREATE, key, this.chatCompletionsCreate({ ...r, idempotency_key: key }))
   }
   routeResolve(r: RouteResolveRequest) { logical(r.logical_model); return this.call<RouteResolveResponse, RouteResolveRequest>(AICC_CORE_METHODS.ROUTE_RESOLVE, r) }
   chatCompletionsCreate(r: LlmChatInvokeRequest) { r.messages.forEach(validateAiccMessage); return this.inference<LlmChatInvokeResponse, LlmChatInvokeRequest>(AICC_AI_METHODS.CHAT_COMPLETIONS_CREATE, r) }

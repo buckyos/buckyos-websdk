@@ -118,6 +118,66 @@ await zone.rpc('control-panel').call('apps.list', {})
 
 请求都经传入的 `fetcher` 发到 `https://<zoneHost>/kapi/<service>`。`fetcher` 自己带会话时不用给 `sessionTokenProvider`，token 就不进页面。
 
+### 查询和取消 AICC 即时推理
+
+`helperLlmChat` 和 `chatCompletionsCreate` 仍返回 Promise。如果应用可能在回复到达前结束等待，可以改用
+`helperLlmChatWithHandle` 或 `chatCompletionsCreateWithHandle`。它们会立即提交一次推理并返回句柄。
+原请求的 Promise 是 `handle.result`。每次独立推理使用一个新幂等键，可传入 `idempotency_key`，省略时由 SDK 生成。
+若运行环境缺少 `crypto.getRandomValues`，请显式传入唯一的 `idempotency_key`。
+查询和按句柄取消需要服务端支持 AICC 协议版本 2 新增的 `inference.lookup`。旧服务端拒绝查询时，句柄会保留原推理结果，不会自动重发推理。
+
+下面的应用已经登录。它最多等 15 秒，超时后直接采用本地规则，并在后台尝试取消。迟到的结果不会触发第二次落子。
+
+```ts
+import { buckyos, aiccTextMessage } from 'buckyos'
+
+const aicc = buckyos.getAiccClient()
+const handle = aicc.helperLlmChatWithHandle({
+  logical_model: 'llm.chat',
+  execution_mode: 'immediate',
+  messages: [aiccTextMessage('user', '五子棋开局，建议第一手落在哪里？')],
+})
+
+let timer: ReturnType<typeof setTimeout>
+const timeout = new Promise<undefined>(resolve => {
+  timer = setTimeout(() => resolve(undefined), 15_000)
+})
+const reply = await Promise.race([handle.result, timeout]).finally(() => clearTimeout(timer))
+if (reply === undefined) {
+  // 在这里按本地规则提交这一手，不等待取消结果。
+  void handle.cancel().then(attempt => {
+    console.log(handle.idempotencyKey, attempt.outcome, attempt.accepted)
+  }).catch(console.error)
+} else if (reply.status === 'succeeded') {
+  // 在这里校验并采用建议。
+  console.log(reply.message)
+}
+```
+
+- 超时只结束应用等待。只有 `attempt.accepted === true` 表示 AICC 已受理本次取消。`await handle.result` 可能正常返回 `status: 'failed'` 且 `error.code: 'cancelled'` 的响应，也可能抛出 RPC 异常。
+- `handle.cancel()` 先查询，查不到时最多再查三次。结果 `not_found` 表示尚未找到可见任务，可以稍后再次调用 `cancel()`。并发取消会合并，查询和取消都不会重发提示词。
+- `outcome` 还可能是 `already_ended`（任务已结束）、`accepted`（AICC 已受理）、`unsupported`（AICC 明确返回此任务不支持取消）或 `not_accepted`（未受理）。网络错误和权限错误会抛出异常。已知任务号时也可直接调用 `aicc.cancel(taskId)`。
+- `attempt.status` 是最近一次查询的快照。受理后用 `await handle.getStatus()` 重新查询。`upstream_cancel` 分别表示未知（`unknown`）、上游没有取消接口（`unsupported`）、可以请求取消（`available`）、已结束（`ended`）或已确认停止（`stopped`）。上游不支持取消时，AICC 仍可能受理本地取消。
+
+要在应用重启后核对用量，保存方法名和 `handle.idempotencyKey`，用相同身份只读查询。方法名可用
+`AICC_AI_METHODS` 中的推理方法或 `helper.llm_chat`、`helper.text_to_image`、`helper.video_generate`。
+
+```ts
+const key = handle.idempotencyKey
+const status = await aicc.lookupInference({ method: 'helper.llm_chat', idempotency_key: key })
+if (status.usage_status === 'reported') console.log(status.usage)
+if (status.task_id) {
+  const events = await aicc.queryUsage({
+    time_range: { kind: 'last1d' },
+    filters: { idempotency_keys: [key], task_ids: [status.task_id] },
+    output_mode: 'events',
+  })
+  console.log(events.events)
+}
+```
+
+`usage_status: 'unknown'` 或指定时间段还没有用量事件时，保留未知状态。取消后也可能一直缺少上游用量，不能按零用量结算。
+
 ## 运行环境与能力清单
 
 ```ts
