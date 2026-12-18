@@ -1,9 +1,10 @@
 import './setup.ts'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { ndn } from 'buckyos/node'
 import { BuckyOSToolApplication, type ToolStdio } from '../core/app.ts'
 import { ConfigStore } from '../core/config.ts'
-import { createMockCommandContext } from '../core/context.ts'
+import { type CommandContext, createMockCommandContext } from '../core/context.ts'
 import { CommandRegistry } from '../core/registry.ts'
 import type { RpcCallOptions, ServiceClientRegistry } from '../core/runtime.ts'
 import { validateAppDocShape } from '../modules/pikg_protocol.ts'
@@ -100,6 +101,7 @@ interface RunOptions {
   answer?: string
   dependencies?: SkillModuleDependencies
   stderr?: string[]
+  configure?: (context: CommandContext) => void
 }
 
 async function run(
@@ -108,7 +110,7 @@ async function run(
   clients: ServiceClientRegistry,
   options: RunOptions | boolean = {},
 ): Promise<Record<string, unknown>> {
-  const { confirmed = false, answer, dependencies, stderr } = typeof options === 'boolean' ? { confirmed: options } as RunOptions : options
+  const { confirmed = false, answer, dependencies, stderr, configure } = typeof options === 'boolean' ? { confirmed: options } as RunOptions : options
   const registry = new CommandRegistry()
   registry.register(createSkillModule(dependencies))
   const command = registry.get('skill', verb)
@@ -130,6 +132,7 @@ async function run(
       return Promise.resolve()
     }
   }
+  configure?.(context)
   return await command.handler(context, input) as Record<string, unknown>
 }
 
@@ -265,6 +268,157 @@ Deno.test('skill install checks a PIKG, stages it and hands the Agent a referenc
     await assertRejects(() => run('install', { agent_id: AGENT }, clients, true), 'MISSING_ARGUMENT')
     await assertRejects(() => run('install', { source: path, draft: 'x', agent_id: AGENT }, clients, true), 'ARGUMENT_CONFLICT')
     assertEquals(calls.length, 0, 'a rejected source reaches nothing')
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+const STAGING_HANDLE = 'skill-stage-test'
+const LOCAL_STAGED = `${ndn.OBJ_TYPE_FILE}:local-staged-hello-skills`
+
+interface StagedInstall {
+  calls: RecordedCall[]
+  result?: Record<string, unknown>
+  error?: unknown
+}
+
+/**
+ * Runs `skill install <pikg>` through the real staging: the fast path of a Control Panel on this machine
+ * (`local_file_id`) or the upload over NDM (chunks, a FileObject, `source_obj_id`). `fields` is what
+ * `apps.staging.finalize` adds to the staging it returns; `fails` names an Agent method that fails.
+ */
+async function installStaged(
+  path: string,
+  route: 'local' | 'remote',
+  fields: (params: Record<string, unknown>) => Record<string, unknown>,
+  options: { confirmed?: boolean; fails?: string } = {},
+): Promise<StagedInstall> {
+  const root = await Deno.makeTempDir()
+  const host = getHost()
+  const policy = host.policy
+  const fetcher = globalThis.fetch
+  const objects: string[] = []
+  try {
+    if (route === 'local') {
+      Object.defineProperty(host, 'policy', { value: { ...policy, buckyosRoot: root }, configurable: true })
+    }
+    globalThis.fetch = (request, init) => {
+      const url = String(request)
+      assert(route === 'remote', `the local path uploads nothing: ${url}`)
+      if (url.includes('/write/chunk/')) return Promise.resolve(new Response(null, { status: 204 }))
+      assert(url.endsWith('/rpc/put_object'), url)
+      objects.push(JSON.parse(init!.body as string).obj_id)
+      return Promise.resolve(new Response(null, { status: 204 }))
+    }
+    const calls: RecordedCall[] = []
+    const clients = clientsFor(calls, (method, params) => {
+      if (method === 'apps.staging.finalize') {
+        if (route === 'local') {
+          assert(typeof params.local_file_id === 'string' && params.source_obj_id === undefined)
+        } else {
+          assertEquals(params.source_obj_id, objects.at(-1), 'the FileObject uploaded last is the one finalized')
+        }
+        return {
+          schema_version: 4,
+          handle: STAGING_HANDLE,
+          pikg_digest: params.pikg_digest,
+          size: params.size,
+          purpose: params.purpose,
+          ...fields(params),
+        }
+      }
+      if (method === 'apps.staging.release') return { released: true }
+      if (method === options.fails) throw new Error(`${method}: the Agent is unavailable`)
+      const plan = planOf(params)
+      if (method === 'skills.install_plan') return plan
+      assertEquals(method, 'skills.install')
+      return { package: plan.package, version: plan.version, digest: 'sha256:00', skills: plan.skills, plan }
+    })
+    const configure = (context: CommandContext) => {
+      context.connection.endpoint = route === 'local' ? 'http://127.0.0.1:3180' : 'https://remote.invalid'
+      const session = { token: 'test-token', principal: context.principal, claims: {}, renewable: false }
+      context.session = {
+        config: context.config,
+        connect: () => Promise.resolve(session),
+        ensureValid: () => Promise.resolve(session),
+        reconnect: () => Promise.resolve(session),
+        current: () => session,
+        status: () => ({}),
+      }
+    }
+    try {
+      const result = await run('install', { source: path, agent_id: AGENT }, clients, { confirmed: options.confirmed ?? true, configure })
+      return { calls, result }
+    } catch (error) {
+      return { calls, error }
+    }
+  } finally {
+    globalThis.fetch = fetcher
+    Object.defineProperty(host, 'policy', { value: policy, configurable: true })
+    await Deno.remove(root, { recursive: true })
+  }
+}
+
+function methodsOf(calls: RecordedCall[]): string[] {
+  return calls.map((call) => call.method)
+}
+
+Deno.test('skill install hands the Agent the content_obj_id staging returns, on both staging paths, and releases the staging', async () => {
+  const root = await Deno.makeTempDir()
+  try {
+    const { path, info } = await buildPikg(root, 'hello-skills', 'agent-skills', writeHello)
+    const digest = String(info.pikg_digest).replace(/^sha256:/, '')
+    // The Control Panel names the FileObject it keeps: the uploaded one, or one it made of the local file.
+    const named = (params: Record<string, unknown>) => ({ content_obj_id: params.source_obj_id ?? LOCAL_STAGED })
+    for (const route of ['local', 'remote'] as const) {
+      const installed = await installStaged(path, route, named)
+      assertEquals(installed.error, undefined, `${route}: ${installed.error}`)
+      const [finalize, plan, install, release] = installed.calls
+      assertEquals(methodsOf(installed.calls), ['apps.staging.finalize', 'skills.install_plan', 'skills.install', 'apps.staging.release'], route)
+      const staged = route === 'local' ? LOCAL_STAGED : finalize.params.source_obj_id
+      assert(typeof staged === 'string' && staged.startsWith(`${ndn.OBJ_TYPE_FILE}:`), `${route}: ${staged}`)
+      const reference = { content_obj_id: staged, pikg_digest: digest }
+      assertEquals(plan.params.pikg, reference, `${route}: the Agent plans with what staging named`)
+      assertEquals(install.params.pikg, reference, `${route}: and installs the same`)
+      assertEquals(install.params.plan_digest, 'sha256:plan')
+      assertEquals(release.service, 'control-panel')
+      assertEquals(release.params, { staging_handle: STAGING_HANDLE }, `${route}: released once the Agent has read it`)
+      assertEquals(installed.result!.content_obj_id, staged)
+      assertEquals(installed.result!.pikg_digest, info.pikg_digest)
+
+      // A failing Agent, or a plan nobody confirmed, still gives the staging back.
+      for (const fails of ['skills.install_plan', 'skills.install']) {
+        const failed = await installStaged(path, route, named, { fails })
+        assert(failed.error instanceof Error && failed.error.message.includes(fails), `${route}/${fails}: ${failed.error}`)
+        assertEquals(methodsOf(failed.calls).at(-1), 'apps.staging.release', `${route}/${fails}`)
+      }
+      const unconfirmed = await installStaged(path, route, named, { confirmed: false })
+      assertEquals((unconfirmed.error as { code?: string }).code, 'CONFIRMATION_REQUIRED', route)
+      assertEquals(methodsOf(unconfirmed.calls), ['apps.staging.finalize', 'skills.install_plan', 'apps.staging.release'], route)
+    }
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test('skill install refuses a staging without a usable content_obj_id before the Agent sees anything', async () => {
+  const root = await Deno.makeTempDir()
+  try {
+    const { path } = await buildPikg(root, 'hello-skills', 'agent-skills', writeHello)
+    for (const fields of [{}, { content_obj_id: null }]) {
+      const missing = await installStaged(path, 'local', () => fields)
+      const error = missing.error as { code?: string; message?: string }
+      assertEquals(error.code, 'INVALID_SERVICE_RESPONSE', JSON.stringify(fields))
+      assert(error.message!.includes('returned no content_obj_id'), error.message)
+      assertEquals(methodsOf(missing.calls), ['apps.staging.finalize', 'apps.staging.release'], 'an unusable staging is given back')
+    }
+    for (const content_obj_id of ['', '  ', 42, { obj_id: LOCAL_STAGED }]) {
+      const malformed = await installStaged(path, 'local', () => ({ content_obj_id }))
+      const error = malformed.error as { code?: string; message?: string }
+      assertEquals(error.code, 'INVALID_SERVICE_RESPONSE', JSON.stringify(content_obj_id))
+      assert(error.message!.includes('content_obj_id must be a non-empty string'), error.message)
+      assertEquals(methodsOf(malformed.calls), ['apps.staging.finalize'], 'a malformed staging reaches no Agent')
+    }
   } finally {
     await Deno.remove(root, { recursive: true })
   }

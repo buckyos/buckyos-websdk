@@ -3,7 +3,7 @@ import type { CommandContext } from '../core/context.ts'
 import { EXIT_INTERNAL, EXIT_PERMISSION, EXIT_UNAVAILABLE, ToolError, UsageError } from '../core/errors.ts'
 import { callService, inputString, requiredInputString } from '../core/service.ts'
 import { getHost, isHostError } from '../runtime/host.ts'
-import { type AppModuleDependencies, classifySource, downloadPikg, isDidSource, type PikgStagingMetadata, stageLocalPikg } from './app.ts'
+import { type AppModuleDependencies, classifySource, downloadPikg, isDidSource, releaseStagingHandle, stageLocalPikg } from './app.ts'
 import { inspectPikg } from './pikg_protocol.ts'
 import { lintSkillPackage, readSkillDirectory, SKILL_KINDS, type SkillPackageFile } from './skill_lint.ts'
 
@@ -21,6 +21,8 @@ const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 export interface StagedSkillPikg {
   content_obj_id: string
   pikg_digest: string
+  /** The Control Panel's staging handle, released once the Agent has read the package (absent: nothing to release). */
+  handle?: string
 }
 
 export interface SkillModuleDependencies {
@@ -443,6 +445,8 @@ interface SkillSource {
   summary: Record<string, unknown>
   params: Record<string, unknown>
   extra: Record<string, unknown>
+  /** A staged PIKG to release when the command ends. */
+  stagingHandle?: string
 }
 
 /** Refusals of rule A (`[install:<reason>]`) and their error codes. */
@@ -513,6 +517,20 @@ async function installCommand(
 ): Promise<Record<string, unknown>> {
   const agentId = agentIdFrom(input)
   const source = await skillSource(ctx, input, dependencies)
+  try {
+    return await installFrom(ctx, input, agentId, source)
+  } finally {
+    // The Agent reads the package during install_plan and install: past them nothing needs the staged copy.
+    if (source.stagingHandle) await releaseStagingHandle(ctx, source.stagingHandle)
+  }
+}
+
+async function installFrom(
+  ctx: CommandContext,
+  input: Record<string, unknown>,
+  agentId: string,
+  source: SkillSource,
+): Promise<Record<string, unknown>> {
   const draft = inputString(input, 'draft')
   const shown = source.summary.url ?? source.summary.path ?? inputString(input, 'source')
   const ownerCommand = draft
@@ -687,6 +705,7 @@ async function pikgSource(
   }
   const staged = await (dependencies.stage ?? stageSkillPikg)(ctx, path)
   if (staged.pikg_digest.replace(/^sha256:/, '') !== inspection.pikg_digest.replace(/^sha256:/, '')) {
+    if (staged.handle) await releaseStagingHandle(ctx, staged.handle)
     throw new ToolError('PIKG_DIGEST_MISMATCH', 'the staged PIKG is not the file that was checked')
   }
   const pikg = { content_obj_id: staged.content_obj_id, pikg_digest: staged.pikg_digest }
@@ -694,19 +713,21 @@ async function pikgSource(
     summary,
     params: { pikg, source: origin },
     extra: { pikg_digest: inspection.pikg_digest, content_obj_id: staged.content_obj_id },
+    stagingHandle: staged.handle,
   }
 }
 
 async function stageSkillPikg(ctx: CommandContext, path: string): Promise<StagedSkillPikg> {
-  const staging = await stageLocalPikg(ctx, path) as PikgStagingMetadata & { content_obj_id?: string }
+  const staging = await stageLocalPikg(ctx, path)
   if (!staging.content_obj_id) {
+    await releaseStagingHandle(ctx, staging.handle)
     throw new ToolError(
       'INVALID_SERVICE_RESPONSE',
       'apps.staging.finalize returned no content_obj_id: the Control Panel cannot hand the package to the Agent',
       EXIT_INTERNAL,
     )
   }
-  return { content_obj_id: staging.content_obj_id, pikg_digest: staging.pikg_digest }
+  return { content_obj_id: staging.content_obj_id, pikg_digest: staging.pikg_digest, handle: staging.handle }
 }
 
 async function directorySource(path: string): Promise<SkillSource> {

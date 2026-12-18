@@ -1006,6 +1006,8 @@ async function exercisePikgTransport(
           pikg_digest: digest,
           size,
           purpose: params.purpose,
+          // an App install takes a staging that names its FileObject (the upload) as well as one that does not
+          ...(params.source_obj_id ? { content_obj_id: params.source_obj_id } : {}),
         }
       }
       if (method === 'apps.inspect') return inspection('pikg', digest)

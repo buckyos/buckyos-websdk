@@ -49,6 +49,8 @@ export interface PikgStagingMetadata {
   size: number
   purpose: PikgPurpose
   expires_at?: number
+  /** The FileObject of the staged `.pikg` in the Zone's named store; an Agent reads a skill package through it. */
+  content_obj_id?: string
 }
 
 export interface AppModuleDependencies {
@@ -1351,7 +1353,7 @@ async function stagePikg(
 }
 
 function parseStagingMetadata(value: Record<string, unknown>): PikgStagingMetadata {
-  return {
+  const metadata: PikgStagingMetadata = {
     schema_version: expectNumber(value, 'schema_version'),
     handle: expectString(value, 'handle'),
     pikg_digest: expectString(value, 'pikg_digest'),
@@ -1359,6 +1361,11 @@ function parseStagingMetadata(value: Record<string, unknown>): PikgStagingMetada
     purpose: expectString(value, 'purpose') as PikgPurpose,
     expires_at: optionalNumber(value.expires_at),
   }
+  // The Control Panel leaves it out when it has none; when it names one, it is an object id.
+  if (value.content_obj_id !== undefined && value.content_obj_id !== null) {
+    metadata.content_obj_id = expectString(value, 'content_obj_id')
+  }
+  return metadata
 }
 
 function normalizeNdmRequestUrl(request: RequestInfo | URL): RequestInfo | URL {
@@ -2030,11 +2037,16 @@ async function writePlanFile(
 
 async function releaseStaging(ctx: CommandContext, source: PreparedSource): Promise<void> {
   if (source.kind === 'catalog') return
+  await releaseStagingHandle(ctx, source.staging.handle)
+}
+
+/** Lets the Control Panel drop a staged PIKG once nothing reads it; a failure is only a warning, as the handle expires. */
+export async function releaseStagingHandle(ctx: CommandContext, handle: string): Promise<void> {
   try {
     await ctx.clients.call(
       CONTROL_PANEL_SERVICE,
       'apps.staging.release',
-      { staging_handle: source.staging.handle },
+      { staging_handle: handle },
       {
         traceId: ctx.traceId,
         timeoutMs: STAGING_RELEASE_TIMEOUT_MS,

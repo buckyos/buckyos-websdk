@@ -8433,7 +8433,7 @@ async function stagePikg(ctx, snapshot, purpose) {
   return parseStagingMetadata(value);
 }
 function parseStagingMetadata(value) {
-  return {
+  const metadata = {
     schema_version: expectNumber(value, "schema_version"),
     handle: expectString(value, "handle"),
     pikg_digest: expectString(value, "pikg_digest"),
@@ -8441,6 +8441,10 @@ function parseStagingMetadata(value) {
     purpose: expectString(value, "purpose"),
     expires_at: optionalNumber(value.expires_at)
   };
+  if (value.content_obj_id !== void 0 && value.content_obj_id !== null) {
+    metadata.content_obj_id = expectString(value, "content_obj_id");
+  }
+  return metadata;
 }
 function normalizeNdmRequestUrl(request) {
   if (typeof request === "string") {
@@ -8996,11 +9000,14 @@ async function writePlanFile(ctx, path, plan) {
 async function releaseStaging(ctx, source) {
   if (source.kind === "catalog")
     return;
+  await releaseStagingHandle(ctx, source.staging.handle);
+}
+async function releaseStagingHandle(ctx, handle) {
   try {
     await ctx.clients.call(
       CONTROL_PANEL_SERVICE,
       "apps.staging.release",
-      { staging_handle: source.staging.handle },
+      { staging_handle: handle },
       {
         traceId: ctx.traceId,
         timeoutMs: STAGING_RELEASE_TIMEOUT_MS,
@@ -10991,6 +10998,14 @@ function dutiesOf(state) {
 async function installCommand(ctx, input, dependencies) {
   const agentId = agentIdFrom(input);
   const source = await skillSource(ctx, input, dependencies);
+  try {
+    return await installFrom(ctx, input, agentId, source);
+  } finally {
+    if (source.stagingHandle)
+      await releaseStagingHandle(ctx, source.stagingHandle);
+  }
+}
+async function installFrom(ctx, input, agentId, source) {
   const draft = inputString(input, "draft");
   const shown = source.summary.url ?? source.summary.path ?? inputString(input, "source");
   const ownerCommand = draft ? `buckyos skill install --draft ${draft} --agent ${agentId}` : `buckyos skill install ${shown} --agent ${agentId}`;
@@ -11152,25 +11167,29 @@ async function pikgSource(ctx, path, summary2, dependencies, origin) {
   }
   const staged = await (dependencies.stage ?? stageSkillPikg)(ctx, path);
   if (staged.pikg_digest.replace(/^sha256:/, "") !== inspection.pikg_digest.replace(/^sha256:/, "")) {
+    if (staged.handle)
+      await releaseStagingHandle(ctx, staged.handle);
     throw new ToolError("PIKG_DIGEST_MISMATCH", "the staged PIKG is not the file that was checked");
   }
   const pikg2 = { content_obj_id: staged.content_obj_id, pikg_digest: staged.pikg_digest };
   return {
     summary: summary2,
     params: { pikg: pikg2, source: origin },
-    extra: { pikg_digest: inspection.pikg_digest, content_obj_id: staged.content_obj_id }
+    extra: { pikg_digest: inspection.pikg_digest, content_obj_id: staged.content_obj_id },
+    stagingHandle: staged.handle
   };
 }
 async function stageSkillPikg(ctx, path) {
   const staging = await stageLocalPikg(ctx, path);
   if (!staging.content_obj_id) {
+    await releaseStagingHandle(ctx, staging.handle);
     throw new ToolError(
       "INVALID_SERVICE_RESPONSE",
       "apps.staging.finalize returned no content_obj_id: the Control Panel cannot hand the package to the Agent",
       EXIT_INTERNAL
     );
   }
-  return { content_obj_id: staging.content_obj_id, pikg_digest: staging.pikg_digest };
+  return { content_obj_id: staging.content_obj_id, pikg_digest: staging.pikg_digest, handle: staging.handle };
 }
 async function directorySource(path) {
   const host2 = getHost();
