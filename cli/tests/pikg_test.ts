@@ -303,10 +303,13 @@ Deno.test('AppDoc permits local and storage RDB partitions only for system servi
   await assertRejects(() => validateAppDocShape(withRdb('service', ['local', 'local'])), 'INVALID_PACKAGE')
   await assertRejects(() => validateAppDocShape(withRdb('web', ['cache', 'storage'])), 'INVALID_PACKAGE')
   await assertRejects(() => validateAppDocShape(withRdb('dapp', ['local'])), 'INVALID_PACKAGE')
-  await assertRejects(() => validateAppDocShape({
-    ...doc,
-    service_config_tips: { rdb_instances: { '../other': { backend: 'sqlite' } } },
-  }), 'INVALID_PACKAGE')
+  for (const name of ['../other', 'games?mode=ro', '$instance', '.node-updater-ignored', 'games ', 'games:stream']) {
+    await assertRejects(() => validateAppDocShape({
+      ...doc,
+      app_type: 'dapp',
+      service_config_tips: { rdb_instances: { [name]: { backend: 'sqlite' } } },
+    }), 'INVALID_PACKAGE')
+  }
 })
 
 for (const kind of ['script', 'static-web']) {
@@ -345,6 +348,14 @@ for (const kind of ['script', 'static-web']) {
       assertEquals(await app.run(['pikg', 'build']), 2, io.stdoutText)
       assertEquals(io.takeEnvelope().error.code, 'SCHEMA_VALIDATION_FAILED')
       assertEquals((await doctor({ version: 0 })).healthy, false)
+      assertEquals((await doctor({ version: 2_147_483_647 })).healthy, true)
+      assertEquals((await doctor({ version: 2_147_483_648 })).healthy, false)
+      const userData = 'sqlite:$appdata/games.db'
+      assertEquals((await doctor({ connection: userData })).healthy, true)
+      assertEquals((await doctor({ connection: userData, partitions: ['cache'] })).healthy, false)
+      const partitions = ['user_data', 'cache']
+      assertEquals((await doctor({ connection: userData, partitions })).healthy, false)
+      assertEquals((await doctor({ connection: 'sqlite:$partdata/games.db', partitions })).healthy, true)
       for (const partitions of [undefined, ['user_data'], ['cache'], ['cache', 'user_data']]) {
         assertEquals((await doctor({ partitions })).healthy, true)
       }

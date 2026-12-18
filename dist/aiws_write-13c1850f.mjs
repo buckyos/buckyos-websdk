@@ -31725,8 +31725,12 @@ function validateServiceConfigTips(value, label, appType) {
     if (database.backend !== "sqlite" && database.backend !== "postgres") {
       throw invalid("schema", `${at}.backend must be sqlite or postgres`);
     }
+    const managedSqlite = appType !== "service" && database.backend === "sqlite";
+    if (managedSqlite && (name !== name.trim() || name.endsWith(".") || name.startsWith(".node-updater-") || /[\p{Cc}:?*$%<>"|]/u.test(name))) {
+      throw invalid("schema", `${label}.rdb_instances must use plain SQLite instance names without reserved characters`);
+    }
     if (database.version !== void 0) {
-      const version2 = expectUint(database.version, `${at}.version`, Number.MAX_SAFE_INTEGER);
+      const version2 = expectUint(database.version, `${at}.version`, managedSqlite ? 2147483647 : Number.MAX_SAFE_INTEGER);
       if (appType !== "service" && version2 === 0) {
         throw invalid("schema", `${at}.version must start at 1`);
       }
@@ -31738,6 +31742,9 @@ function validateServiceConfigTips(value, label, appType) {
       }
     }
     optionalString(database.connection, `${at}.connection`);
+    if (managedSqlite && typeof database.connection === "string" && database.connection.includes("$appdata") && Array.isArray(database.partitions) && database.partitions.includes("cache")) {
+      throw invalid("schema", `${at}.connection uses $appdata outside user_data. Omit it or use $partdata`);
+    }
     if (appType !== "service" && database.backend === "postgres" && database.connection) {
       throw invalid("schema", `Omit ${at}.connection because the node supplies PostgreSQL credentials`);
     }
@@ -36114,4 +36121,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-5726fde2.mjs.map
+//# sourceMappingURL=aiws_write-13c1850f.mjs.map

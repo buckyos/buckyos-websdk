@@ -452,7 +452,7 @@ onRecordingState(status => { /* idle | recording | paused | interrupted */ })
 
 `buckyos/node` 导出 `buckyos.openRdb`、同名独立函数、`RdbError` 和相关类型。浏览器通过应用的业务 API 访问数据。不要对外暴露 SQL、应用会话或数据库句柄。
 
-> 需要节点实现 [#880](https://github.com/buckyos/buckyos/issues/880) 的私有 kRPC 服务并向原生脚本或 Worker 注入 `BUCKYOS_RDB_ENDPOINT`。缺少这项能力时，SDK 抛出 `rdb_unavailable`，不会从 `BUCKYOS_DATA_DIR` 猜路径或另建数据库。
+声明实例后，新版节点在原生脚本和容器 Worker 启动时注入私有 `BUCKYOS_RDB_ENDPOINT`。节点校验设备断言对应的 Verify Hub 会话、当前授权和安装规格。旧节点缺少入口时，SDK 抛出 `rdb_unavailable`，不会从 `BUCKYOS_DATA_DIR` 猜路径或另建数据库。详见 [#880](https://github.com/buckyos/buckyos/issues/880)。
 
 在 `dapp_meta/app.json` 中按名称声明实例，业务表版本从 1 开始。普通应用的分区可选 `user_data` 和 `cache`，后者只用于可重建的数据。省略列表默认使用 `user_data`。列表不能为空或重复。离线 `pikg doctor` 检查清单，`rdb_backend` 的 `skipped` 表示尚未探测目标节点。首版需要 SQLite，暂不支持的后端返回 `unsupported_backend`。
 
@@ -507,6 +507,8 @@ async function claim(gameId: string, revision: bigint, requestId: string) {
 - 按节点契约，全新空库才执行匹配后端的 `schema` 并同时写入版本。清单未附 DDL 时可传 `create: { sqlite: ddl }`，两者均缺时报 `schema_required`。同版本重开不重建，已有库版本不明或不匹配时报 `schema_mismatch`。应用随包提供业务迁移和失败回滚，系统负责底层备份和恢复。已有私有库需要显式导入并核验数据。
 
 #### 与节点对接
+
+节点为每个应用实例提供最多 8 个句柄。节点最多同时持有 64 个物理连接。空闲 5 分钟后释放连接，下次使用句柄时重连。句柄数达上限时，新请求会淘汰最久未使用的空闲句柄，原调用方收到 `handle_closed` 后需重新打开。SQLite 整数读回为 `bigint`，BLOB 读回为 `Uint8Array`。单次 SQL 最长 64 KiB，结果最多 4096 行、1 MiB，事务时限 30 秒。程序升级时保持业务版本不变即可重开。升级业务表时可在过渡包中声明新旧两个实例，停写后在新库事务中转换并校验数据，保留旧库供回退。系统升级不运行应用 SQL。整机备份包含 `user_data`，不包含 `cache`。
 
 每个请求的 kRPC `sys` 携带当前 AppService 会话。节点须逐次验签并检查实例、启动代次与授权。SDK 只连接加载器指定的本机或 Worker 网关地址，拒绝重定向。每次请求超时为 30 秒。协议约定如下。
 
