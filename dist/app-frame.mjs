@@ -1617,7 +1617,38 @@ class SelectEmbedHost {
 }
 const CONVERSATION_EMBED = "buckyos.conversation-embed";
 const CONVERSATION_EMBED_PATH = "/embed/conversation";
-const CONVERSATION_EMBED_ERROR_CODES = ["invalid_params", "not_found", "denied"];
+const CONVERSATION_EMBED_ERROR_CODES = [
+  "invalid_params",
+  "not_found",
+  "denied",
+  "archived",
+  "deleted",
+  "memory_mode_conflict",
+  "login_required",
+  "unavailable",
+  "busy",
+  "conflict"
+];
+const CONVERSATION_EMBED_RECEIPT_ERRORS = [
+  ...CONVERSATION_EMBED_ERROR_CODES,
+  "timeout",
+  "handshake_timeout",
+  "disposed",
+  "unsupported",
+  "expired",
+  "delivery_failed",
+  "execution_failed"
+];
+const CONVERSATION_EMBED_RECEIPT_STATUSES = [
+  "queued",
+  "accepted",
+  "running",
+  "waiting_user",
+  "completed",
+  "failed",
+  "not_found",
+  "unknown"
+];
 const TURN_MODES = ["idle", "running", "interrupted", "paused", "answer"];
 const MAX_EMBED_TEXT = 64 * 1024;
 const MAX_EMBED_ATTACHMENTS = 32;
@@ -1626,17 +1657,59 @@ const readEmbedSend = (p) => {
     return null;
   if (p.attachments === void 0)
     return { text: p.text };
-  if (!Array.isArray(p.attachments) || p.attachments.length > MAX_EMBED_ATTACHMENTS || !p.attachments.every(isTransferableRef))
+  if (!Array.isArray(p.attachments) || p.attachments.length > MAX_EMBED_ATTACHMENTS)
     return null;
-  return { text: p.text, attachments: p.attachments };
+  const attachments = [];
+  for (const ref of p.attachments) {
+    if (!isTransferableRef(ref) || ref.version !== void 0 && typeof ref.version !== "string")
+      return null;
+    const version = ref.version === void 0 ? {} : { version: ref.version };
+    attachments.push(ref.kind === "cyfs-path" ? { kind: ref.kind, path: ref.path, ...version } : { kind: ref.kind, objectId: ref.objectId, ...ref.innerPath ? { innerPath: ref.innerPath } : {}, ...version });
+  }
+  return { text: p.text, attachments };
 };
+function embedId(value, max) {
+  return typeof value === "string" && value.length > 0 && value.length <= max * 2 && value.trim() === value && !/[\u0000-\u001f\u007f-\u009f]/u.test(value) && Array.from(value).length <= max;
+}
+function readRequestId(value) {
+  const id = typeof value === "string" ? value.trim() : void 0;
+  return embedId(id, 128) ? id : void 0;
+}
+function readReceipt(value, requestId) {
+  if (!isObject(value) || value.requestId !== requestId)
+    return;
+  const { status, sessionId, messageId, error, retryable } = value;
+  if (!CONVERSATION_EMBED_RECEIPT_STATUSES.includes(status) || status === "queued")
+    return;
+  if (sessionId !== void 0 && !embedId(sessionId, 512))
+    return;
+  if (messageId !== void 0 && !embedId(messageId, 512))
+    return;
+  if (status === "accepted" && (!sessionId || !messageId))
+    return;
+  if (error !== void 0 && !CONVERSATION_EMBED_RECEIPT_ERRORS.includes(error))
+    return;
+  if (retryable !== void 0 && typeof retryable !== "boolean")
+    return;
+  return {
+    requestId,
+    status,
+    ...sessionId ? { sessionId } : {},
+    ...messageId ? { messageId } : {},
+    ...error ? { error } : {},
+    ...retryable !== void 0 ? { retryable } : {}
+  };
+}
 class ConversationEmbed {
   constructor(options) {
     this.options = options;
     this.nonce = crypto.randomUUID();
     this.listener = (event) => this.receive(event);
     this.ready = false;
-    this.outbox = [];
+    this.loginRequired = false;
+    this.disposed = false;
+    this.outbox = /* @__PURE__ */ new Map();
+    this.pending = /* @__PURE__ */ new Map();
     this.origin = new URL(options.systemOrigin).origin;
     this.init = options.init;
     this.url = `${this.origin}${CONVERSATION_EMBED_PATH}#bce=${this.nonce}&po=${encodeURIComponent(window.location.origin)}`;
@@ -1647,31 +1720,55 @@ class ConversationEmbed {
     (_b = (_a = this.options.frame()) == null ? void 0 : _a.contentWindow) == null ? void 0 : _b.postMessage(embedEnvelope(type, payload, CONVERSATION_EMBED), this.origin);
   }
   receive(event) {
-    var _a, _b, _c, _d, _e, _f, _g;
-    if (event.origin !== this.origin || event.source !== ((_a = this.options.frame()) == null ? void 0 : _a.contentWindow) || !isEmbedMessage(event.data, CONVERSATION_EMBED))
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i;
+    if (this.disposed || event.origin !== this.origin || event.source !== ((_a = this.options.frame()) == null ? void 0 : _a.contentWindow) || !isEmbedMessage(event.data, CONVERSATION_EMBED))
       return;
     const { type, payload: p } = event.data;
+    if (type === "embed.login_required") {
+      if (p.nonce !== this.nonce)
+        return;
+      this.ready = false;
+      this.loginRequired = true;
+      for (const callId of this.outbox.keys()) {
+        const pending = this.pending.get(callId);
+        if (pending)
+          this.settle(callId, { requestId: pending.requestId, status: "failed", error: "login_required", retryable: true });
+      }
+      (_c = (_b = this.options).onState) == null ? void 0 : _c.call(_b, { status: "error", error: "login_required" });
+      return;
+    }
     if (type === "embed.hello") {
       if (p.nonce !== this.nonce)
         return;
       this.ready = true;
+      this.loginRequired = false;
       this.post("embed.init", { ...this.init, nonce: this.nonce });
-      const queued = this.outbox;
-      this.outbox = [];
-      queued.forEach((message) => this.post("embed.send", message));
+      for (const item of this.outbox.values())
+        this.post(item.type, item.payload);
+      this.outbox.clear();
+      return;
+    }
+    if (type === "embed.receipt" && this.ready && typeof p.callId === "string") {
+      const pending = this.pending.get(p.callId);
+      if (!pending)
+        return;
+      const receipt = readReceipt(p, pending.requestId);
+      if (receipt)
+        this.settle(p.callId, receipt);
       return;
     }
     if (type === "embed.state" && (p.status === "loading" || p.status === "ready" || p.status === "error")) {
-      (_c = (_b = this.options).onState) == null ? void 0 : _c.call(_b, {
+      (_e = (_d = this.options).onState) == null ? void 0 : _e.call(_d, {
         status: p.status,
         sessionId: typeof p.sessionId === "string" ? p.sessionId.slice(0, 512) : void 0,
+        ...typeof p.created === "boolean" ? { created: p.created } : {},
         error: typeof p.error === "string" ? p.error.slice(0, 128) : void 0
       });
     }
     if (type === "embed.turn" && TURN_MODES.includes(p.mode))
-      (_e = (_d = this.options).onTurn) == null ? void 0 : _e.call(_d, p.mode);
+      (_g = (_f = this.options).onTurn) == null ? void 0 : _g.call(_f, p.mode);
     if (type === "embed.error" && CONVERSATION_EMBED_ERROR_CODES.includes(p.code))
-      (_g = (_f = this.options).onError) == null ? void 0 : _g.call(_f, p.code);
+      (_i = (_h = this.options).onError) == null ? void 0 : _i.call(_h, p.code);
   }
   update(patch) {
     this.init = { ...this.init, ...patch };
@@ -1681,30 +1778,98 @@ class ConversationEmbed {
   /** Sends a message in the user's name. Before the handshake it waits and goes out right after `embed.init`. */
   send(message) {
     var _a;
+    if (this.disposed)
+      return;
     const payload = { text: message.text, ...((_a = message.attachments) == null ? void 0 : _a.length) ? { attachments: message.attachments } : {} };
     if (this.ready)
       this.post("embed.send", payload);
     else
-      this.outbox.push(payload);
+      this.outbox.set(crypto.randomUUID(), { type: "embed.send", payload });
+  }
+  /** Submit once and await the system's receipt. An older host cannot interpret this as an ordinary send. */
+  sendWithReceipt(message) {
+    return this.call("embed.request", message.requestId, readEmbedSend(message));
+  }
+  /** Read a prior request in this conversation. A miss never sends a message. */
+  getRequestStatus(requestId) {
+    return this.call("embed.query", requestId);
+  }
+  call(type, id, message) {
+    var _a;
+    const requestId = readRequestId(id);
+    if (!requestId || type === "embed.request" && !(message == null ? void 0 : message.text.trim()) && !((_a = message == null ? void 0 : message.attachments) == null ? void 0 : _a.length)) {
+      return Promise.resolve(this.notify({ requestId: typeof id === "string" ? id.trim() : "", status: "failed", error: "invalid_params", retryable: false }));
+    }
+    if (this.disposed)
+      return Promise.resolve(this.notify({ requestId, status: "unknown", error: "disposed" }));
+    if (this.loginRequired)
+      return Promise.resolve(this.notify({ requestId, status: "failed", error: "login_required", retryable: true }));
+    const callId = crypto.randomUUID();
+    const payload = { callId, requestId, ...message };
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => this.settle(callId, {
+        requestId,
+        status: "unknown",
+        error: this.outbox.has(callId) ? "handshake_timeout" : "timeout",
+        retryable: true
+      }), this.options.receiptTimeoutMs ?? 3e4);
+      this.pending.set(callId, { requestId, timer, resolve });
+      if (type === "embed.request")
+        this.notify({ requestId, status: "queued" });
+      if (this.ready)
+        this.post(type, payload);
+      else
+        this.outbox.set(callId, { type, payload });
+    });
+  }
+  notify(receipt) {
+    const callback = this.options.onReceipt;
+    if (callback)
+      queueMicrotask(() => callback({ ...receipt }));
+    return receipt;
+  }
+  settle(callId, receipt) {
+    const pending = this.pending.get(callId);
+    if (!pending)
+      return;
+    clearTimeout(pending.timer);
+    this.pending.delete(callId);
+    this.outbox.delete(callId);
+    pending.resolve(this.notify(receipt));
   }
   dispose() {
+    this.disposed = true;
+    this.ready = false;
     window.removeEventListener("message", this.listener);
-    this.outbox = [];
+    this.outbox.clear();
+    for (const [callId, { requestId }] of this.pending)
+      this.settle(callId, { requestId, status: "unknown", error: "disposed" });
   }
+}
+function conversationParent(accept) {
+  if (window.parent === window)
+    return;
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const nonce = params.get("bce");
+  if (!embedId(nonce, 128))
+    return;
+  let origin;
+  try {
+    origin = new URL(params.get("po") ?? "").origin;
+  } catch {
+    return;
+  }
+  if (origin !== "null" && accept(origin))
+    return { origin, nonce };
 }
 class ConversationEmbedHost {
   constructor(options) {
     this.options = options;
     this.ready = false;
     this.listener = (event) => this.receive(event);
-    const params = new URLSearchParams(window.location.hash.slice(1));
-    this.nonce = params.get("bce");
-    let parentOrigin = null;
-    try {
-      parentOrigin = new URL(params.get("po") ?? "").origin;
-    } catch {
-    }
-    this.parentOrigin = window.parent !== window && this.nonce && parentOrigin && options.accept(parentOrigin) ? parentOrigin : null;
+    const parent = conversationParent(options.accept);
+    this.nonce = (parent == null ? void 0 : parent.nonce) ?? null;
+    this.parentOrigin = (parent == null ? void 0 : parent.origin) ?? null;
     if (!this.parentOrigin)
       return;
     window.addEventListener("message", this.listener);
@@ -1714,6 +1879,12 @@ class ConversationEmbedHost {
       if (!this.ready)
         hello();
     }, 250);
+  }
+  /** Call before redirecting to root-domain login. No handshake or message listener starts here. */
+  static loginRequired(accept) {
+    const parent = conversationParent(accept);
+    if (parent)
+      window.parent.postMessage(embedEnvelope("embed.login_required", { nonce: parent.nonce }, CONVERSATION_EMBED), parent.origin);
   }
   receive(event) {
     var _a, _b, _c, _d;
@@ -1751,13 +1922,42 @@ class ConversationEmbedHost {
       else
         this.error("invalid_params");
     }
+    if (type === "embed.request" || type === "embed.query")
+      void this.answer(type, p);
+  }
+  async answer(type, p) {
+    var _a;
+    const callId = p.callId;
+    if (!embedId(callId, 128))
+      return this.error("invalid_params");
+    const requestId = readRequestId(p.requestId);
+    const refuse = (error) => this.post("embed.receipt", { callId, requestId: requestId ?? "", status: "failed", error, retryable: false });
+    if (!requestId)
+      return refuse("invalid_params");
+    let receipt;
+    try {
+      if (type === "embed.query") {
+        if (!this.options.onQuery)
+          return refuse("unsupported");
+        receipt = readReceipt(await this.options.onQuery(requestId), requestId);
+      } else {
+        const message = readEmbedSend(p);
+        if (!message || !message.text.trim() && !((_a = message.attachments) == null ? void 0 : _a.length))
+          return refuse("invalid_params");
+        if (!this.options.onRequest)
+          return refuse("unsupported");
+        receipt = readReceipt(await this.options.onRequest({ requestId, ...message }), requestId);
+      }
+    } catch {
+    }
+    this.post("embed.receipt", { callId, ...receipt ?? { requestId, status: "unknown", error: "unavailable", retryable: true } });
   }
   post(type, payload) {
     if (this.ready && this.parentOrigin)
       window.parent.postMessage(embedEnvelope(type, payload, CONVERSATION_EMBED), this.parentOrigin);
   }
-  state(state) {
-    this.post("embed.state", state);
+  state({ status, sessionId, created, error }) {
+    this.post("embed.state", { status, sessionId, created, error });
   }
   turn(mode) {
     this.post("embed.turn", { mode });
@@ -1766,6 +1966,7 @@ class ConversationEmbedHost {
     this.post("embed.error", { code });
   }
   dispose() {
+    this.ready = false;
     clearInterval(this.hello);
     window.removeEventListener("message", this.listener);
   }
@@ -1777,6 +1978,8 @@ export {
   AppFrameHost,
   CONVERSATION_EMBED_ERROR_CODES,
   CONVERSATION_EMBED_PATH,
+  CONVERSATION_EMBED_RECEIPT_ERRORS,
+  CONVERSATION_EMBED_RECEIPT_STATUSES,
   ConversationEmbed,
   ConversationEmbedHost,
   HEADER_V2_CAPABILITY,

@@ -701,15 +701,20 @@ export declare class SelectEmbedHost {
 }
 export declare const CONVERSATION_EMBED_PATH = "/embed/conversation";
 /**
- * `agent`: the conversation with this Agent (the owner's default Agent when `agentDid` is left out) that this App
- * started; without one, the first message starts it. With a `memoryMode`, only a conversation in that mode counts, and
- * the one the first message starts has it (`normal` when left out). `session`: an existing conversation, when the
- * system allows this App to open it.
+ * By default, `agent` opens the most recent conversation this App started with the Agent in the requested
+ * memory mode, or starts one on the first message. `session` reopens a conversation that belongs to this App.
  */
 export type ConversationEmbedTarget = {
     kind: 'agent';
+    /** Defaults to the owner's Agent. */
     agentDid?: string;
     memoryMode?: ConversationMemoryMode;
+    /** Open or create a conversation for an App business object. Trimmed, 1–128 Unicode characters. */
+    conversationKey?: string;
+    /** Always start a fresh conversation. Cannot be true with conversationKey. */
+    newSession?: boolean;
+    /** Initial title, up to 64 Unicode characters. Reopening preserves a user's edits. */
+    title?: string;
 } | {
     kind: 'session';
     sessionId: string;
@@ -737,10 +742,16 @@ export interface ConversationEmbedSend {
     text: string;
     attachments?: TransferableContentRef[];
 }
+export interface ConversationEmbedRequest extends ConversationEmbedSend {
+    /** Reuse this ID with the same input when retrying in this conversation. Trimmed, 1–128 Unicode characters. */
+    requestId: string;
+}
 export interface ConversationEmbedState {
     status: 'loading' | 'ready' | 'error';
     /** The conversation shown, once there is one. */
     sessionId?: string;
+    /** True for a newly created conversation, false when reopening one. Older system pages omit this. */
+    created?: boolean;
     error?: string;
 }
 /**
@@ -749,8 +760,21 @@ export interface ConversationEmbedState {
  * user's answer.
  */
 export type ConversationEmbedTurnMode = 'idle' | 'running' | 'interrupted' | 'paused' | 'answer';
-export declare const CONVERSATION_EMBED_ERROR_CODES: readonly ["invalid_params", "not_found", "denied"];
+export declare const CONVERSATION_EMBED_ERROR_CODES: readonly ["invalid_params", "not_found", "denied", "archived", "deleted", "memory_mode_conflict", "login_required", "unavailable", "busy", "conflict"];
 export type ConversationEmbedErrorCode = typeof CONVERSATION_EMBED_ERROR_CODES[number];
+export declare const CONVERSATION_EMBED_RECEIPT_ERRORS: readonly ["invalid_params", "not_found", "denied", "archived", "deleted", "memory_mode_conflict", "login_required", "unavailable", "busy", "conflict", "timeout", "handshake_timeout", "disposed", "unsupported", "expired", "delivery_failed", "execution_failed"];
+export type ConversationEmbedReceiptError = typeof CONVERSATION_EMBED_RECEIPT_ERRORS[number];
+export declare const CONVERSATION_EMBED_RECEIPT_STATUSES: readonly ["queued", "accepted", "running", "waiting_user", "completed", "failed", "not_found", "unknown"];
+export type ConversationEmbedReceiptStatus = typeof CONVERSATION_EMBED_RECEIPT_STATUSES[number];
+/** A snapshot. Only the SDK emits queued. An unknown outcome can be checked with getRequestStatus. */
+export interface ConversationEmbedReceipt {
+    requestId: string;
+    status: ConversationEmbedReceiptStatus;
+    sessionId?: string;
+    messageId?: string;
+    error?: ConversationEmbedReceiptError;
+    retryable?: boolean;
+}
 /** App side: owns the iframe that shows the system conversation. */
 export declare class ConversationEmbed {
     private options;
@@ -760,7 +784,10 @@ export declare class ConversationEmbed {
     private readonly listener;
     private init;
     private ready;
+    private loginRequired;
+    private disposed;
     private outbox;
+    private pending;
     constructor(options: {
         systemOrigin: string;
         frame: () => HTMLIFrameElement | null;
@@ -768,12 +795,23 @@ export declare class ConversationEmbed {
         onState?: (state: ConversationEmbedState) => void;
         onTurn?: (mode: ConversationEmbedTurnMode) => void;
         onError?: (code: ConversationEmbedErrorCode) => void;
+        /** Local queue notifications and results of sendWithReceipt and getRequestStatus. */
+        onReceipt?: (receipt: ConversationEmbedReceipt) => void;
+        /** Per call, including time waiting for the handshake. Defaults to 30 seconds. */
+        receiptTimeoutMs?: number;
     });
     private post;
     private receive;
     update(patch: Partial<Pick<ConversationEmbedInit, 'theme' | 'locale'>>): void;
     /** Sends a message in the user's name. Before the handshake it waits and goes out right after `embed.init`. */
     send(message: ConversationEmbedSend): void;
+    /** Submit once and await the system's receipt. An older host cannot interpret this as an ordinary send. */
+    sendWithReceipt(message: ConversationEmbedRequest): Promise<ConversationEmbedReceipt>;
+    /** Read a prior request in this conversation. A miss never sends a message. */
+    getRequestStatus(requestId: string): Promise<ConversationEmbedReceipt>;
+    private call;
+    private notify;
+    private settle;
     dispose(): void;
 }
 /** System side: the component-only page at `CONVERSATION_EMBED_PATH`. Accepts one embedding App whose origin `accept` admits. */
@@ -784,15 +822,20 @@ export declare class ConversationEmbedHost {
     private ready;
     private readonly hello?;
     private readonly listener;
+    /** Call before redirecting to root-domain login. No handshake or message listener starts here. */
+    static loginRequired(accept: (origin: string) => boolean): void;
     constructor(options: {
         accept: (origin: string) => boolean;
         onInit: (init: ConversationEmbedHostInit) => void;
         onUpdate?: (patch: Partial<Pick<ConversationEmbedInit, 'theme' | 'locale'>>) => void;
         onSend?: (message: ConversationEmbedSend) => void;
+        onRequest?: (message: ConversationEmbedRequest) => Promise<ConversationEmbedReceipt>;
+        onQuery?: (requestId: string) => Promise<ConversationEmbedReceipt>;
     });
     private receive;
+    private answer;
     private post;
-    state(state: ConversationEmbedState): void;
+    state({ status, sessionId, created, error }: ConversationEmbedState): void;
     turn(mode: ConversationEmbedTurnMode): void;
     error(code: ConversationEmbedErrorCode): void;
     dispose(): void;

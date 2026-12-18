@@ -1548,17 +1548,26 @@ export class SelectEmbedHost {
  * `<systemOrigin>/embed/conversation` (component only, no shell); the handshake is the Preview embed's
  * (`embed.hello` → `embed.init`). The system page works with its own Zone-root session and derives the App from the
  * embedder's origin, never from anything the App says: no token crosses origins, and message contents never travel
- * back to the App (it reads them with its own session if it needs them).
+ * back to the App. Receipts only describe requests submitted by this App.
  */
 const CONVERSATION_EMBED = 'buckyos.conversation-embed'
 export const CONVERSATION_EMBED_PATH = '/embed/conversation'
 /**
- * `agent`: the conversation with this Agent (the owner's default Agent when `agentDid` is left out) that this App
- * started; without one, the first message starts it. With a `memoryMode`, only a conversation in that mode counts, and
- * the one the first message starts has it (`normal` when left out). `session`: an existing conversation, when the
- * system allows this App to open it.
+ * By default, `agent` opens the most recent conversation this App started with the Agent in the requested
+ * memory mode, or starts one on the first message. `session` reopens a conversation that belongs to this App.
  */
-export type ConversationEmbedTarget = { kind: 'agent'; agentDid?: string; memoryMode?: ConversationMemoryMode } | { kind: 'session'; sessionId: string }
+export type ConversationEmbedTarget = {
+  kind: 'agent'
+  /** Defaults to the owner's Agent. */
+  agentDid?: string
+  memoryMode?: ConversationMemoryMode
+  /** Open or create a conversation for an App business object. Trimmed, 1–128 Unicode characters. */
+  conversationKey?: string
+  /** Always start a fresh conversation. Cannot be true with conversationKey. */
+  newSession?: boolean
+  /** Initial title, up to 64 Unicode characters. Reopening preserves a user's edits. */
+  title?: string
+} | { kind: 'session'; sessionId: string }
 /**
  * Whether what is said in a conversation with an Agent, and what the work it starts finds, reaches the Agent's
  * long-term memory (`no_write`: it does not), and whether that memory reaches the conversation (`no_read_write`:
@@ -1577,10 +1586,16 @@ export interface ConversationEmbedInit {
 export type ConversationEmbedHostInit = Omit<ConversationEmbedInit, 'target'> & { target: unknown }
 /** A message the App sends in the user's name; `attachments` are content the user can read in the Zone. */
 export interface ConversationEmbedSend { text: string; attachments?: TransferableContentRef[] }
+export interface ConversationEmbedRequest extends ConversationEmbedSend {
+  /** Reuse this ID with the same input when retrying in this conversation. Trimmed, 1–128 Unicode characters. */
+  requestId: string
+}
 export interface ConversationEmbedState {
   status: 'loading' | 'ready' | 'error'
   /** The conversation shown, once there is one. */
   sessionId?: string
+  /** True for a newly created conversation, false when reopening one. Older system pages omit this. */
+  created?: boolean
   error?: string
 }
 /**
@@ -1589,16 +1604,70 @@ export interface ConversationEmbedState {
  * user's answer.
  */
 export type ConversationEmbedTurnMode = 'idle' | 'running' | 'interrupted' | 'paused' | 'answer'
-export const CONVERSATION_EMBED_ERROR_CODES = ['invalid_params', 'not_found', 'denied'] as const
+export const CONVERSATION_EMBED_ERROR_CODES = [
+  'invalid_params', 'not_found', 'denied', 'archived', 'deleted', 'memory_mode_conflict',
+  'login_required', 'unavailable', 'busy', 'conflict',
+] as const
 export type ConversationEmbedErrorCode = typeof CONVERSATION_EMBED_ERROR_CODES[number]
+export const CONVERSATION_EMBED_RECEIPT_ERRORS = [
+  ...CONVERSATION_EMBED_ERROR_CODES, 'timeout', 'handshake_timeout', 'disposed', 'unsupported', 'expired',
+  'delivery_failed', 'execution_failed',
+] as const
+export type ConversationEmbedReceiptError = typeof CONVERSATION_EMBED_RECEIPT_ERRORS[number]
+export const CONVERSATION_EMBED_RECEIPT_STATUSES = [
+  'queued', 'accepted', 'running', 'waiting_user', 'completed', 'failed', 'not_found', 'unknown',
+] as const
+export type ConversationEmbedReceiptStatus = typeof CONVERSATION_EMBED_RECEIPT_STATUSES[number]
+/** A snapshot. Only the SDK emits queued. An unknown outcome can be checked with getRequestStatus. */
+export interface ConversationEmbedReceipt {
+  requestId: string
+  status: ConversationEmbedReceiptStatus
+  sessionId?: string
+  messageId?: string
+  error?: ConversationEmbedReceiptError
+  retryable?: boolean
+}
 const TURN_MODES: readonly ConversationEmbedTurnMode[] = ['idle', 'running', 'interrupted', 'paused', 'answer']
 const MAX_EMBED_TEXT = 64 * 1024
 const MAX_EMBED_ATTACHMENTS = 32
-const readEmbedSend = (p: Record<string, unknown>): ConversationEmbedSend | null => {
+const readEmbedSend = (p: { text?: unknown; attachments?: unknown }): ConversationEmbedSend | null => {
   if (typeof p.text !== 'string' || p.text.length > MAX_EMBED_TEXT) return null
   if (p.attachments === undefined) return { text: p.text }
-  if (!Array.isArray(p.attachments) || p.attachments.length > MAX_EMBED_ATTACHMENTS || !p.attachments.every(isTransferableRef)) return null
-  return { text: p.text, attachments: p.attachments as TransferableContentRef[] }
+  if (!Array.isArray(p.attachments) || p.attachments.length > MAX_EMBED_ATTACHMENTS) return null
+  const attachments: TransferableContentRef[] = []
+  for (const ref of p.attachments) {
+    if (!isTransferableRef(ref) || (ref.version !== undefined && typeof ref.version !== 'string')) return null
+    const version = ref.version === undefined ? {} : { version: ref.version }
+    attachments.push(ref.kind === 'cyfs-path'
+      ? { kind: ref.kind, path: ref.path, ...version }
+      : { kind: ref.kind, objectId: ref.objectId, ...(ref.innerPath ? { innerPath: ref.innerPath } : {}), ...version })
+  }
+  return { text: p.text, attachments }
+}
+function embedId(value: unknown, max: number): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= max * 2 && value.trim() === value &&
+    !/[\u0000-\u001f\u007f-\u009f]/u.test(value) && Array.from(value).length <= max
+}
+function readRequestId(value: unknown): string | undefined {
+  const id = typeof value === 'string' ? value.trim() : undefined
+  return embedId(id, 128) ? id : undefined
+}
+// Apply the same allowlist on both sides of the frame. A backend response can contain private data.
+function readReceipt(value: unknown, requestId: string): ConversationEmbedReceipt | undefined {
+  if (!isObject(value) || value.requestId !== requestId) return
+  const { status, sessionId, messageId, error, retryable } = value
+  if (!CONVERSATION_EMBED_RECEIPT_STATUSES.includes(status as ConversationEmbedReceiptStatus) || status === 'queued') return
+  if (sessionId !== undefined && !embedId(sessionId, 512)) return
+  if (messageId !== undefined && !embedId(messageId, 512)) return
+  if (status === 'accepted' && (!sessionId || !messageId)) return
+  if (error !== undefined && !CONVERSATION_EMBED_RECEIPT_ERRORS.includes(error as ConversationEmbedReceiptError)) return
+  if (retryable !== undefined && typeof retryable !== 'boolean') return
+  return {
+    requestId, status: status as ConversationEmbedReceiptStatus,
+    ...(sessionId ? { sessionId } : {}), ...(messageId ? { messageId } : {}),
+    ...(error ? { error: error as ConversationEmbedReceiptError } : {}),
+    ...(retryable !== undefined ? { retryable } : {}),
+  }
 }
 
 /** App side: owns the iframe that shows the system conversation. */
@@ -1609,7 +1678,15 @@ export class ConversationEmbed {
   private readonly listener = (event: MessageEvent) => this.receive(event)
   private init: Omit<ConversationEmbedInit, 'nonce'>
   private ready = false
-  private outbox: ConversationEmbedSend[] = []
+  private loginRequired = false
+  private disposed = false
+  // Preserve ordering across all three APIs. Timed-out requests must not go out on a late handshake.
+  private outbox = new Map<string, { type: string; payload: unknown }>()
+  private pending = new Map<string, {
+    requestId: string
+    timer: ReturnType<typeof setTimeout>
+    resolve: (receipt: ConversationEmbedReceipt) => void
+  }>()
   constructor(private options: {
     systemOrigin: string
     frame: () => HTMLIFrameElement | null
@@ -1617,6 +1694,10 @@ export class ConversationEmbed {
     onState?: (state: ConversationEmbedState) => void
     onTurn?: (mode: ConversationEmbedTurnMode) => void
     onError?: (code: ConversationEmbedErrorCode) => void
+    /** Local queue notifications and results of sendWithReceipt and getRequestStatus. */
+    onReceipt?: (receipt: ConversationEmbedReceipt) => void
+    /** Per call, including time waiting for the handshake. Defaults to 30 seconds. */
+    receiptTimeoutMs?: number
   }) {
     this.origin = new URL(options.systemOrigin).origin
     this.init = options.init
@@ -1627,20 +1708,40 @@ export class ConversationEmbed {
     this.options.frame()?.contentWindow?.postMessage(embedEnvelope(type, payload, CONVERSATION_EMBED), this.origin)
   }
   private receive(event: MessageEvent): void {
-    if (event.origin !== this.origin || event.source !== this.options.frame()?.contentWindow || !isEmbedMessage(event.data, CONVERSATION_EMBED)) return
+    if (this.disposed || event.origin !== this.origin || event.source !== this.options.frame()?.contentWindow || !isEmbedMessage(event.data, CONVERSATION_EMBED)) return
     const { type, payload: p } = event.data
+    if (type === 'embed.login_required') {
+      if (p.nonce !== this.nonce) return
+      this.ready = false
+      this.loginRequired = true
+      // Never report failure for a call that already went out. Its outcome is still unknown.
+      for (const callId of this.outbox.keys()) {
+        const pending = this.pending.get(callId)
+        if (pending) this.settle(callId, { requestId: pending.requestId, status: 'failed', error: 'login_required', retryable: true })
+      }
+      this.options.onState?.({ status: 'error', error: 'login_required' })
+      return
+    }
     if (type === 'embed.hello') {
       if (p.nonce !== this.nonce) return
       this.ready = true
+      this.loginRequired = false
       this.post('embed.init', { ...this.init, nonce: this.nonce })
-      const queued = this.outbox
-      this.outbox = []
-      queued.forEach(message => this.post('embed.send', message))
+      for (const item of this.outbox.values()) this.post(item.type, item.payload)
+      this.outbox.clear()
+      return
+    }
+    if (type === 'embed.receipt' && this.ready && typeof p.callId === 'string') {
+      const pending = this.pending.get(p.callId)
+      if (!pending) return
+      const receipt = readReceipt(p, pending.requestId)
+      if (receipt) this.settle(p.callId, receipt)
       return
     }
     if (type === 'embed.state' && (p.status === 'loading' || p.status === 'ready' || p.status === 'error')) {
       this.options.onState?.({ status: p.status,
         sessionId: typeof p.sessionId === 'string' ? p.sessionId.slice(0, 512) : undefined,
+        ...(typeof p.created === 'boolean' ? { created: p.created } : {}),
         error: typeof p.error === 'string' ? p.error.slice(0, 128) : undefined })
     }
     if (type === 'embed.turn' && TURN_MODES.includes(p.mode as ConversationEmbedTurnMode)) this.options.onTurn?.(p.mode as ConversationEmbedTurnMode)
@@ -1652,11 +1753,69 @@ export class ConversationEmbed {
   }
   /** Sends a message in the user's name. Before the handshake it waits and goes out right after `embed.init`. */
   send(message: ConversationEmbedSend): void {
+    if (this.disposed) return
     const payload: ConversationEmbedSend = { text: message.text, ...(message.attachments?.length ? { attachments: message.attachments } : {}) }
     if (this.ready) this.post('embed.send', payload)
-    else this.outbox.push(payload)
+    else this.outbox.set(crypto.randomUUID(), { type: 'embed.send', payload })
   }
-  dispose(): void { window.removeEventListener('message', this.listener); this.outbox = [] }
+  /** Submit once and await the system's receipt. An older host cannot interpret this as an ordinary send. */
+  sendWithReceipt(message: ConversationEmbedRequest): Promise<ConversationEmbedReceipt> {
+    return this.call('embed.request', message.requestId, readEmbedSend(message))
+  }
+  /** Read a prior request in this conversation. A miss never sends a message. */
+  getRequestStatus(requestId: string): Promise<ConversationEmbedReceipt> {
+    return this.call('embed.query', requestId)
+  }
+  private call(type: 'embed.request' | 'embed.query', id: string, message?: ConversationEmbedSend | null): Promise<ConversationEmbedReceipt> {
+    const requestId = readRequestId(id)
+    if (!requestId || (type === 'embed.request' && !message?.text.trim() && !message?.attachments?.length)) {
+      return Promise.resolve(this.notify({ requestId: typeof id === 'string' ? id.trim() : '', status: 'failed', error: 'invalid_params', retryable: false }))
+    }
+    if (this.disposed) return Promise.resolve(this.notify({ requestId, status: 'unknown', error: 'disposed' }))
+    if (this.loginRequired) return Promise.resolve(this.notify({ requestId, status: 'failed', error: 'login_required', retryable: true }))
+    // A send and a query (or two retries) can share a requestId and arrive back out of order.
+    const callId = crypto.randomUUID()
+    const payload = { callId, requestId, ...message }
+    return new Promise(resolve => {
+      const timer = setTimeout(() => this.settle(callId, {
+        requestId, status: 'unknown', error: this.outbox.has(callId) ? 'handshake_timeout' : 'timeout', retryable: true,
+      }), this.options.receiptTimeoutMs ?? 30_000)
+      this.pending.set(callId, { requestId, timer, resolve })
+      if (type === 'embed.request') this.notify({ requestId, status: 'queued' })
+      if (this.ready) this.post(type, payload)
+      else this.outbox.set(callId, { type, payload })
+    })
+  }
+  private notify(receipt: ConversationEmbedReceipt): ConversationEmbedReceipt {
+    const callback = this.options.onReceipt
+    if (callback) queueMicrotask(() => callback({ ...receipt }))
+    return receipt
+  }
+  private settle(callId: string, receipt: ConversationEmbedReceipt): void {
+    const pending = this.pending.get(callId)
+    if (!pending) return
+    clearTimeout(pending.timer)
+    this.pending.delete(callId)
+    this.outbox.delete(callId)
+    pending.resolve(this.notify(receipt))
+  }
+  dispose(): void {
+    this.disposed = true
+    this.ready = false
+    window.removeEventListener('message', this.listener)
+    this.outbox.clear()
+    for (const [callId, { requestId }] of this.pending) this.settle(callId, { requestId, status: 'unknown', error: 'disposed' })
+  }
+}
+
+function conversationParent(accept: (origin: string) => boolean) {
+  if (window.parent === window) return
+  const params = new URLSearchParams(window.location.hash.slice(1))
+  const nonce = params.get('bce')
+  if (!embedId(nonce, 128)) return
+  let origin: string
+  try { origin = new URL(params.get('po') ?? '').origin } catch { return }
+  if (origin !== 'null' && accept(origin)) return { origin, nonce }
 }
 
 /** System side: the component-only page at `CONVERSATION_EMBED_PATH`. Accepts one embedding App whose origin `accept` admits. */
@@ -1666,17 +1825,22 @@ export class ConversationEmbedHost {
   private ready = false
   private readonly hello?: ReturnType<typeof setInterval>
   private readonly listener = (event: MessageEvent) => this.receive(event)
+  /** Call before redirecting to root-domain login. No handshake or message listener starts here. */
+  static loginRequired(accept: (origin: string) => boolean): void {
+    const parent = conversationParent(accept)
+    if (parent) window.parent.postMessage(embedEnvelope('embed.login_required', { nonce: parent.nonce }, CONVERSATION_EMBED), parent.origin)
+  }
   constructor(private options: {
     accept: (origin: string) => boolean
     onInit: (init: ConversationEmbedHostInit) => void
     onUpdate?: (patch: Partial<Pick<ConversationEmbedInit, 'theme' | 'locale'>>) => void
     onSend?: (message: ConversationEmbedSend) => void
+    onRequest?: (message: ConversationEmbedRequest) => Promise<ConversationEmbedReceipt>
+    onQuery?: (requestId: string) => Promise<ConversationEmbedReceipt>
   }) {
-    const params = new URLSearchParams(window.location.hash.slice(1))
-    this.nonce = params.get('bce')
-    let parentOrigin: string | null = null
-    try { parentOrigin = new URL(params.get('po') ?? '').origin } catch {}
-    this.parentOrigin = window.parent !== window && this.nonce && parentOrigin && options.accept(parentOrigin) ? parentOrigin : null
+    const parent = conversationParent(options.accept)
+    this.nonce = parent?.nonce ?? null
+    this.parentOrigin = parent?.origin ?? null
     if (!this.parentOrigin) return
     window.addEventListener('message', this.listener)
     const hello = () => window.parent.postMessage(embedEnvelope('embed.hello', { nonce: this.nonce }, CONVERSATION_EMBED), this.parentOrigin!)
@@ -1705,12 +1869,38 @@ export class ConversationEmbedHost {
       if (message) this.options.onSend?.(message)
       else this.error('invalid_params')
     }
+    if (type === 'embed.request' || type === 'embed.query') void this.answer(type, p)
+  }
+  private async answer(type: 'embed.request' | 'embed.query', p: Record<string, unknown>): Promise<void> {
+    const callId = p.callId
+    if (!embedId(callId, 128)) return this.error('invalid_params')
+    const requestId = readRequestId(p.requestId)
+    const refuse = (error: ConversationEmbedReceiptError) =>
+      this.post('embed.receipt', { callId, requestId: requestId ?? '', status: 'failed', error, retryable: false })
+    if (!requestId) return refuse('invalid_params')
+    let receipt: ConversationEmbedReceipt | undefined
+    try {
+      if (type === 'embed.query') {
+        if (!this.options.onQuery) return refuse('unsupported')
+        receipt = readReceipt(await this.options.onQuery(requestId), requestId)
+      } else {
+        const message = readEmbedSend(p)
+        if (!message || (!message.text.trim() && !message.attachments?.length)) return refuse('invalid_params')
+        if (!this.options.onRequest) return refuse('unsupported')
+        receipt = readReceipt(await this.options.onRequest({ requestId, ...message }), requestId)
+      }
+    } catch {
+      // The operation may already have committed. Keep exception text in the system page.
+    }
+    this.post('embed.receipt', { callId, ...(receipt ?? { requestId, status: 'unknown', error: 'unavailable', retryable: true }) })
   }
   private post(type: string, payload: unknown): void {
     if (this.ready && this.parentOrigin) window.parent.postMessage(embedEnvelope(type, payload, CONVERSATION_EMBED), this.parentOrigin)
   }
-  state(state: ConversationEmbedState): void { this.post('embed.state', state) }
+  state({ status, sessionId, created, error }: ConversationEmbedState): void {
+    this.post('embed.state', { status, sessionId, created, error })
+  }
   turn(mode: ConversationEmbedTurnMode): void { this.post('embed.turn', { mode }) }
   error(code: ConversationEmbedErrorCode): void { this.post('embed.error', { code }) }
-  dispose(): void { clearInterval(this.hello); window.removeEventListener('message', this.listener) }
+  dispose(): void { this.ready = false; clearInterval(this.hello); window.removeEventListener('message', this.listener) }
 }

@@ -227,6 +227,43 @@ const frame = new AppFrameClient({
 - 在 Web Desktop 中打开带 `#fragment` 的页面时，应用可直接读取原始 `location.hash`。当前 `AppFrameClient` 从 iframe 名称读取握手标识。只从 `#bfp` 读取标识的旧 SDK 需要升级才能在这种入口完成握手。
 - `selectContent()` 选文件：宿主提供选择器就用宿主的，客户端没有时把 Zone 的 `/embed/sysdlg/select` 嵌在应用页面上，所以要给 `systemOrigin`。
 
+### 在应用内按业务键打开 Agent 会话并确认发送
+
+例如一局棋用一个 `conversationKey`，每手棋用一个 `requestId`。发送前先把这两个 ID 和本手输入一起存好。以下示例在应用登录后执行，页面中有一个 `<iframe id="agent"></iframe>`。
+
+```ts
+import { buckyos } from 'buckyos'
+import { ConversationEmbed } from 'buckyos/app-frame'
+
+const iframe = document.querySelector<HTMLIFrameElement>('#agent')!
+const embed = new ConversationEmbed({
+  systemOrigin: `${location.protocol}//${buckyos.getZoneHostName()}`,
+  frame: () => iframe,
+  init: {
+    target: { kind: 'agent', conversationKey: 'game:12', title: '第 12 局', memoryMode: 'no_read_write' },
+    theme: 'light', locale: 'zh-CN',
+  },
+  onState: state => console.log(state.sessionId, state.created),
+  onReceipt: receipt => console.log(receipt.requestId, receipt.status),
+})
+iframe.src = embed.url
+
+const move = { requestId: 'move:1', text: '黑棋落在 H8，请下白棋。' }
+const receipt = await embed.sendWithReceipt(move)
+if (receipt.status === 'unknown') {
+  const current = await embed.getRequestStatus(move.requestId)
+  console.log(current.status, current.error)
+}
+```
+
+- 同一个用户、应用、Agent 下，相同业务键重开原会话。新建时才用 `title`，更换记忆模式会报冲突。每次都需要新会话可改用 `newSession: true` 并去掉 `conversationKey`。两者都省略时继续按最近活跃会话选择。
+- `queued` 表示 SDK 本地排队。`accepted` 表示系统受理并返回 `sessionId` 和 `messageId`。要跟踪该手的状态，可随时按请求号查询。页面刷新后先重开原会话，直接调用 `getRequestStatus`，跳过示例里的发送步骤。
+- 请求号和业务键去除首尾空白后各为 1 到 128 个 Unicode 字符，不能含控制字符。保留期内，同一用户、应用、会话里重试要复用原请求号和输入。换内容会报 `conflict`。查不到记录时，原请求可能仍在提交，也可能已过保留期。查询本身不会发起推理。
+- 根域未登录时，系统页可通过 `onState` 报告 `login_required`。此时尚在 SDK 排队的带回执请求返回 `failed` 和 `login_required`，登录后可用原号再试。旧版 `send` 仍排队等握手，SDK 不会把带回执的请求自动转成普通发送。
+- 每次调用默认等待 30 秒，含握手时间，可用 `receiptTimeoutMs` 调整。移除 iframe 时调用 `embed.dispose()`。超时和关闭都不能撤回已提交的输入。
+
+会话归属、保留期及错误恢复见[嵌入会话协议](https://github.com/buckyos/buckyos/blob/main/sdk/zh_CN/app-conversation-embed.md)。
+
 ### 经 Desktop 与其他应用交付内容（`transfer.v1`）
 
 不同子域的应用之间，浏览器不保证原生拖放能到达对方。给 `AppFrameClient` 传 `transfer` 处理器就声明了 `transfer.v1`；宿主也列出它时，握手后 SDK 自己建一条 `MessageChannel` 交给宿主，之后的传输消息都走这个端口（客户端里走 `BuckyApi`，本机 `File` 过不去）。
