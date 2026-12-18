@@ -350,6 +350,28 @@ describe('canonical AICC contract', () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 
+  it('passes every declared routing.preview and usage.query field through unchanged', async () => {
+    const fetcher = echoingFetcher({ settings_revision: 1, entries: [] })
+    const client = new AiccClient(new kRPCClient('/kapi/aicc/', null, 1, { fetcher }))
+    await client.previewRouting({ paths: ['llm.chat'], explain: true })
+    expect(lastSent(fetcher).params).toEqual({ paths: ['llm.chat'], explain: true })
+    // The server checks who may preview which view; the SDK only forwards it.
+    for (const view of ['self', 'zone', 'app:gomoku', 'group:rg_1']) {
+      await client.previewRouting({ view, paths: ['llm.chat'], explain: true })
+      expect(lastSent(fetcher).params).toEqual({ view, paths: ['llm.chat'], explain: true })
+    }
+    expect(fetcher).toHaveBeenCalledTimes(5)
+    expect(() => client.previewRouting({ view: 'self', app_id: 'gomoku' } as never)).toThrow('unknown field `app_id`')
+
+    const usage: QueryUsageRequest = {
+      time_range: { kind: 'last1d' }, group_by: ['provider_model'], group_limit: 50, group_offset: 100, sort_order: 'asc', cursor: 'c1',
+    }
+    await client.queryUsage(usage)
+    expect(lastSent(fetcher).params).toEqual(usage)
+    expect(() => client.queryUsage({ time_range: { kind: 'last1d' }, group_page: 2 } as never)).toThrow('unknown field `group_page`')
+    expect(fetcher).toHaveBeenCalledTimes(6)
+  })
+
   it('round-trips canonical resources, routing, responses, errors, provider, usage, and trace DTOs', () => {
     const resource: ResourceRef = { kind: 'named_object', obj_id: 'chunk:123456' }
     const money: Money = { amount: 1.25, currency: 'USD' }

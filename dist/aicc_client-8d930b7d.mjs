@@ -449,10 +449,10 @@ const schemas = {
   [AICC_CORE_METHODS.INFERENCE_LOOKUP]: ["method", "idempotency_key"],
   [AICC_CORE_METHODS.CANCEL]: ["task_id"],
   [AICC_MANAGEMENT_METHODS.SERVICE_RELOAD_SETTINGS]: [],
-  [AICC_MANAGEMENT_METHODS.USAGE_QUERY]: ["time_range", "filters", "group_by", "time_bucket", "output_mode", "limit", "cursor", "zone_wide"],
+  [AICC_MANAGEMENT_METHODS.USAGE_QUERY]: ["time_range", "filters", "group_by", "group_limit", "group_offset", "time_bucket", "output_mode", "limit", "cursor", "sort_order", "zone_wide"],
   [AICC_MANAGEMENT_METHODS.TRACE_QUERY]: ["limit", "cursor", "start_time_ms", "end_time_ms", "task_ids", "request_ids", "api_types", "provider_instance_names", "selected_exact_models", "scheduler_profiles", "query", "outcome"],
   [AICC_MANAGEMENT_METHODS.ROUTING_GET]: [],
-  [AICC_MANAGEMENT_METHODS.ROUTING_PREVIEW]: ["paths", "explain", "requirements"],
+  [AICC_MANAGEMENT_METHODS.ROUTING_PREVIEW]: ["view", "paths", "explain", "requirements"],
   [AICC_MANAGEMENT_METHODS.ROUTING_UPDATE]: ["settings_revision", "provider_weights", "routing_commands"],
   [AICC_MANAGEMENT_METHODS.PROVIDER_PREVIEW_RULES]: ["provider_instance_name", "rules_catalog", "model_ids"],
   [AICC_MANAGEMENT_METHODS.PROVIDER_CATALOG]: [],
@@ -1188,4 +1188,4 @@ export {
   AiccClient as y,
   decisionRequirements as z
 };
-//# sourceMappingURL=aicc_client-4a257a97.mjs.map
+//# sourceMappingURL=aicc_client-8d930b7d.mjs.map
