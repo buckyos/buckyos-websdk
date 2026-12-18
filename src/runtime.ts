@@ -458,6 +458,8 @@ export class BuckyOSRuntime {
   private refreshToken: string | null
   private renewTimer: ReturnType<typeof setInterval> | null
   private browserRefreshPromise: Promise<string | null> | null
+  private appLoginAssertion: string | null = null
+  private managedRenewal: Promise<void> | null = null
   private authStateRevision: number
   private initialized: boolean
   private profile: RuntimeProfile
@@ -624,6 +626,7 @@ export class BuckyOSRuntime {
 
   clearAuthState() {
     this.authStateRevision += 1
+    this.appLoginAssertion = null
     this.sessionToken = null
     this.refreshToken = null
     this.stopAutoRenew()
@@ -715,8 +718,17 @@ export class BuckyOSRuntime {
     if (!this.profile.supportsManagedSessionRenewal()) {
       return
     }
+    // Login assertions and rotating refresh tokens can only be used once.
+    // Concurrent clients and the renewal timer share the same exchange.
+    if (!this.managedRenewal) {
+      this.managedRenewal = this.renewManagedSession().finally(() => { this.managedRenewal = null })
+    }
+    return this.managedRenewal
+  }
 
-    const sessionToken = this.sessionToken
+  private async renewManagedSession(): Promise<void> {
+    const revision = this.authStateRevision
+    const sessionToken = this.sessionToken ?? this.appLoginAssertion
     if (!sessionToken) {
       return
     }
@@ -743,9 +755,20 @@ export class BuckyOSRuntime {
         target: this.getAuthTarget(),
       })
 
-    this.sessionToken = trimToNull(tokenPair.session_token)
+    if (revision !== this.authStateRevision) return
+    const nextToken = trimToNull(tokenPair.session_token)
+    if (!nextToken) throw new Error('verify-hub returned no session token')
+    if (this.appLoginAssertion) {
+      const next = parseSessionTokenClaims(nextToken)
+      if (next?.iss !== 'verify-hub' || next.principal_kind !== 'app'
+        || next.target_kind !== 'app' || next.token_use !== 'session') {
+        throw new Error('verify-hub did not issue an AppService session')
+      }
+    }
+    this.validateSessionToken(nextToken)
+    this.appLoginAssertion = null
+    this.sessionToken = nextToken
     this.refreshToken = trimToNull(tokenPair.refresh_token)
-    this.validateSessionToken()
   }
 
   async ensureSessionTokenReady(): Promise<string | null> {
@@ -764,8 +787,21 @@ export class BuckyOSRuntime {
   }
 
   ensureAppServiceSessionToken() {
-    if (!this.sessionToken) {
-      this.sessionToken = this.loadAppServiceSessionTokenFromEnv()
+    if (this.sessionToken) return
+    const token = this.loadAppServiceSessionTokenFromEnv()
+    const claims = parseSessionTokenClaims(token)
+    // AppLoader's device-signed LoginAssertion has no session target. Keep
+    // it out of account info and kRPC sys until verify-hub has exchanged it.
+    if (claims?.iss && claims.iss !== 'verify-hub' && claims.token_use === undefined
+      && claims.target_kind === undefined && claims.app_instance_id === undefined) {
+      const target = this.getAuthTarget()
+      if (claims.appid !== this.getAppId() || claims.sub !== this.getOwnerUserId()
+        || target.kind !== 'app' || target.app_instance_id !== this.getAppInstanceId()) {
+        throw new Error('AppService login assertion does not match the app instance')
+      }
+      this.appLoginAssertion = token
+    } else {
+      this.sessionToken = token
     }
   }
 
@@ -866,12 +902,12 @@ export class BuckyOSRuntime {
     }
   }
 
-  private validateSessionToken() {
-    if (!this.sessionToken) {
+  private validateSessionToken(token = this.sessionToken) {
+    if (!token) {
       return
     }
 
-    const claims = parseSessionTokenClaims(this.sessionToken)
+    const claims = parseSessionTokenClaims(token)
     if (this.config.runtimeType === RuntimeType.AppService && !claims) {
       throw new Error('AppService session token must be a JWT with identity claims')
     }
@@ -1206,7 +1242,9 @@ export class BuckyOSRuntime {
       roots.push(explicitClientDir)
     }
 
-    const homeDir = trimToNull(env.HOME) ?? trimToNull(env.USERPROFILE) ?? trimToNull(os.homedir?.())
+    // Native Deno Apps may have neither HOME nor permission to query homedir.
+    const homeDir = trimToNull(env.HOME) ?? trimToNull(env.USERPROFILE)
+      ?? (this.config.runtimeType === RuntimeType.AppService ? null : trimToNull(os.homedir?.()))
     if (homeDir) {
       roots.push(path.join(homeDir, '.buckyos'))
       roots.push(path.join(homeDir, '.buckycli'))

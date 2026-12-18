@@ -1,19 +1,287 @@
-import { c as createSDKModule } from "./aiws_write-76c573a5.mjs";
-import { ae, aL, aQ, ah, aR, am, al, an, ao, aT, aS, aV, aU, bZ, bO, bP, bK, bL, bM, bN, bQ, g, B, bS, bR, bW, bU, m, cb, ca, c9, c8, a6, a5, a4, a3, bh, ad, aB, E, cc, cf, cd, a2, aA, aM, bE, bD, v, M, F, G, C, z, y, J, I, N, H, A, D, aN, aO, cg, az, q, R, aC, bl, S, b1, b0, a$, b4, b2, a_, aW, aX, b3, aY, b5, aZ, aw, ax, av, b6, ay, aP, ck, bi, bf, bk, bm, ba, bj, bn, be, bb, bd, a9, a8, V, W, a7, aJ, aF, aK, aD, aH, aI, bo, aE, aG, bC, bv, bp, by, bt, bx, bs, bq, bu, bw, bB, bA, bz, br, Z, ag, b_, a0, bH, bF, cm, bY, bg, cU, b, f, cs, cT, cA, $, cV, au, aa, ab, bI, e, bT, c6, ce, cE, cz, cS, j, l, k, h, c5, c3, ak, aj, ct, P, u, K, bc, ac, aq, ap, cx, c4, at, w, x, cW, cP, Y, a, d, n, T, O, L, _, X, c7, cF, cv, ch, cj, cu, cy, af, bG, bJ, ar, ai, o, t, c0, i, cQ, p, Q, as, ci, bX, cO, r, c1, cR, s, b$, c2, cr, cp, cH, cJ, cD, cB, cC, cG, cI, b9, b7, b8, cK, cN, cM, cL, cq, cl, cw, cn, co, U, a1, bV } from "./aiws_write-76c573a5.mjs";
+import { R as RuntimeType, o as parseSessionTokenClaims, c as createSDKModule } from "./aiws_write-5726fde2.mjs";
+import { ae, aL, aQ, ah, aR, am, al, an, ao, aT, aS, aV, aU, bZ, bO, bP, bK, bL, bM, bN, bQ, g, B, bS, bR, bW, bU, m, cb, ca, c9, c8, a6, a5, a4, a3, bh, ad, aB, E, cc, cf, cd, a2, aA, aM, bE, bD, v, M, F, G, C, z, y, J, I, N, H, A, D, aN, aO, cg, az, q, aC, bl, S, b1, b0, a$, b4, b2, a_, aW, aX, b3, aY, b5, aZ, aw, ax, av, b6, ay, aP, ck, bi, bf, bk, bm, ba, bj, bn, be, bb, bd, a9, a8, V, W, a7, aJ, aF, aK, aD, aH, aI, bo, aE, aG, bC, bv, bp, by, bt, bx, bs, bq, bu, bw, bB, bA, bz, br, Z, ag, b_, a0, bH, bF, cm, bY, bg, cU, b, f, cs, cT, cA, $, cV, au, aa, ab, bI, e, bT, c6, ce, cE, cz, cS, j, l, k, h, c5, c3, ak, aj, ct, P, u, K, bc, ac, aq, ap, cx, c4, at, w, x, cW, cP, Y, a, d, n, T, O, L, _, X, c7, cF, cv, ch, cj, cu, cy, af, bG, bJ, ar, ai, t, c0, i, cQ, p, Q, as, ci, bX, cO, r, c1, cR, s, b$, c2, cr, cp, cH, cJ, cD, cB, cC, cG, cI, b9, b7, b8, cK, cN, cM, cL, cq, cl, cw, cn, co, U, a1, bV } from "./aiws_write-5726fde2.mjs";
 import { h as h2 } from "./account-089abd2e.mjs";
-import { a as a10, D as D2, N as N2, r as r2, q as q2, g as g2, j as j2, f as f2, c, e as e2, b as b10, d as d2, k as k2, h as h3, i as i2, n as n2, o as o2, m as m2, l as l2, p as p2 } from "./ndn_types-3bdb04a8.mjs";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { Buffer } from "node:buffer";
+import { I as kRPCClient, R as RPCError, J as RPC_TRANSPORT_ERROR_CODE, K as RPC_HTTP_ERROR_CODE } from "./aicc_client-4a257a97.mjs";
+import { c, i as i2, r as r2, p as p2, q as q2, d as d2, l as l2, k as k2, e as e2, j as j2, f as f2, m as m2, g as g2, a as a10, b as b10, A as A2, h as h3, y as y2, P as P2, n as n2, w as w2, v as v2, o, u as u2, z as z2, t as t2, s as s2, D as D2, x as x2, C as C2, B as B2, G as G2, F as F2, E as E2, H as H2 } from "./aicc_client-4a257a97.mjs";
+import { a as a11, D as D3, N as N2, r as r3, q as q3, g as g3, j as j3, f as f3, c as c10, e as e3, b as b11, d as d3, k as k3, h as h4, i as i3, n as n3, o as o2, m as m3, l as l3, p as p3 } from "./ndn_types-3bdb04a8.mjs";
 import { APP_OPEN_ACTION, appWindowId, formatAppOpenUrl, isAppPath, parseAppOpenUrl, parseAppWindowId, parseBuckyosUrl, parseSystemOpenApp, readAppOpenRequest, readAppWindowDeclaration, resolveOpenApp, systemAppUrl, systemOpenAppUrl } from "./open-app.mjs";
-import { g as g3, a as a11, r as r3 } from "./user_preferences-1d49850a.mjs";
+import { g as g4, a as a12, r as r4 } from "./user_preferences-1d49850a.mjs";
 import { o as o3 } from "./object_url-9f48e397.mjs";
-import { bt as bt2, bq as bq2, br as br2, bw as bw2, bv as bv2, bs as bs2, bu as bu2, bH as bH2, by as by2, V as V2, bx as bx2, a as a12, bz as bz2, bd as bd2, J as J2, aH as aH2, ak as ak2, K as K2, P as P2, aS as aS2, R as R2, M as M2, N as N3, L as L2, S as S2, be as be2, aj as aj2, aE as aE2, O as O2, T as T2, Q as Q2, U as U2, W as W2, aL as aL2, bF as bF2, e as e3, f as f3, bR as bR2, bf as bf2, bn as bn2, bo as bo2, c2 as c22, bJ as bJ2, a0 as a02, aw as aw2, ae as ae2, bh as bh2, bp as bp2, bN as bN2, bM as bM2, bL as bL2, bY as bY2, l as l3, b5 as b52, bP as bP2, c5 as c52, c6 as c62, bm as bm2, u as u2, t as t2, d as d3, r as r4, bi as bi2, bk as bk2, ad as ad2, H as H2, bU as bU2, az as az2, aB as aB2, aA as aA2, at as at2, ay as ay2, aD as aD2, aC as aC2, C as C2, bT as bT2, bV as bV2, aF as aF2, bB as bB2, aP as aP2, aI as aI2, aJ as aJ2, aO as aO2, aK as aK2, n as n3, aX as aX2, aY as aY2, bW as bW2, bC as bC2, bD as bD2, aM as aM2, ac as ac2, af as af2, o as o4, q as q3, a4 as a42, aZ as aZ2, bK as bK2, i as i3, bA as bA2, au as au2, B as B2, a7 as a72, bg as bg2, F as F2, as as as2, a5 as a52, a6 as a62, E as E2, bI as bI2, G as G2, p as p3, aV as aV2, aW as aW2, a_ as a_2, ax as ax2, aa as aa2, aQ as aQ2, a1 as a13, c3 as c32, c0 as c02, aR as aR2, a8 as a82, a9 as a92, I as I2, aN as aN2, b0 as b02, aU as aU2, aT as aT2, b1 as b12, b9 as b92, b6 as b62, a$ as a$2, bl as bl2, b2 as b22, b3 as b32, b4 as b42, aG as aG2, X as X2, D as D3, ab as ab2, bc as bc2, b8 as b82, bO as bO2, b7 as b72, am as am2, bE as bE2, b_ as b_2, bG as bG2, a2 as a22, a3 as a32, al as al2, bj as bj2, bQ as bQ2, bb as bb2, ba as ba2, an as an2, _ as _2, ao as ao2, ah as ah2, Y as Y2, ag as ag2, aq as aq2, ai as ai2, Z as Z2, ap as ap2, ar as ar2, $ as $2, b$ as b$2, bS as bS2, av as av2, x as x2, c4 as c42, w as w2, c1 as c12, bX as bX2, bZ as bZ2, y as y2, v as v2, z as z2 } from "./aiws_ext-ca19a95e.mjs";
+import { bt as bt2, bq as bq2, br as br2, bw as bw2, bv as bv2, bs as bs2, bu as bu2, bH as bH2, by as by2, V as V2, bx as bx2, a as a13, bz as bz2, bd as bd2, J as J2, aH as aH2, ak as ak2, K as K2, P as P3, aS as aS2, R, M as M2, N as N3, L as L2, S as S2, be as be2, aj as aj2, aE as aE2, O as O2, T as T2, Q as Q2, U as U2, W as W2, aL as aL2, bF as bF2, e as e4, f as f4, bR as bR2, bf as bf2, bn as bn2, bo as bo2, c2 as c22, bJ as bJ2, a0 as a02, aw as aw2, ae as ae2, bh as bh2, bp as bp2, bN as bN2, bM as bM2, bL as bL2, bY as bY2, l as l4, b5 as b52, bP as bP2, c5 as c52, c6 as c62, bm as bm2, u as u3, t as t3, d as d4, r as r5, bi as bi2, bk as bk2, ad as ad2, H as H3, bU as bU2, az as az2, aB as aB2, aA as aA2, at as at2, ay as ay2, aD as aD2, aC as aC2, C as C3, bT as bT2, bV as bV2, aF as aF2, bB as bB2, aP as aP2, aI as aI2, aJ as aJ2, aO as aO2, aK as aK2, n as n4, aX as aX2, aY as aY2, bW as bW2, bC as bC2, bD as bD2, aM as aM2, ac as ac2, af as af2, o as o4, q as q4, a4 as a42, aZ as aZ2, bK as bK2, i as i4, bA as bA2, au as au2, B as B3, a7 as a72, bg as bg2, F as F3, as as as2, a5 as a52, a6 as a62, E as E3, bI as bI2, G as G3, p as p4, aV as aV2, aW as aW2, a_ as a_2, ax as ax2, aa as aa2, aQ as aQ2, a1 as a14, c3 as c32, c0 as c02, aR as aR2, a8 as a82, a9 as a92, I as I2, aN as aN2, b0 as b02, aU as aU2, aT as aT2, b1 as b12, b9 as b92, b6 as b62, a$ as a$2, bl as bl2, b2 as b22, b3 as b32, b4 as b42, aG as aG2, X as X2, D as D4, ab as ab2, bc as bc2, b8 as b82, bO as bO2, b7 as b72, am as am2, bE as bE2, b_ as b_2, bG as bG2, a2 as a22, a3 as a32, al as al2, bj as bj2, bQ as bQ2, bb as bb2, ba as ba2, an as an2, _ as _2, ao as ao2, ah as ah2, Y as Y2, ag as ag2, aq as aq2, ai as ai2, Z as Z2, ap as ap2, ar as ar2, $ as $2, b$ as b$2, bS as bS2, av as av2, x as x3, c4 as c42, w as w3, c1 as c12, bX as bX2, bZ as bZ2, y as y3, v as v3, z as z3 } from "./aiws_ext-ca19a95e.mjs";
 import { SCENE_OBJ_TYPE_KEY, SCENE_SCHEMA_BASE, SCENE_SCHEMA_DIALECT, SCHEMA_OBJ_TYPE, SceneValidator, formatSceneProblems, isFinalSchemaUrl, normalizeAjvErrors, sceneInstanceObjId, sceneProblems, schemaDocumentProblem, schemaMatches, schemaObjId } from "./aiws_scene.mjs";
 import { NfspClient } from "./nfsp.mjs";
-import { c as c10, i as i4, r as r5, p as p4, q as q4, d as d4, l as l4, k as k3, e as e4, j as j3, f as f4, m as m3, g as g4, a as a14, b as b11, A as A2, h as h4, y as y3, P as P3, R as R3, n as n4, w as w3, v as v3, o as o5, u as u3, z as z3, t as t3, s as s2, D as D4, x as x3, C as C3, B as B3, G as G3, F as F3, E as E3, H as H3 } from "./aicc_client-c43e5f3e.mjs";
 import { DEFAULT_JUMP_BASE_URL, JUMP_ACTION_PATHS, buildJumpUrl, normalizeZoneHostname, zoneActionUrl } from "./invoke.mjs";
 import "./content.mjs";
 import "./_md-9f003b9a.mjs";
+class RdbError extends Error {
+  constructor(code, retryable = false) {
+    super(`RDB: ${code}`);
+    this.code = code;
+    this.retryable = retryable;
+    this.name = "RdbError";
+  }
+}
+function record(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+function acknowledged(value) {
+  return value === null || value === true || record(value) && (value.ok === true || !Object.keys(value).length);
+}
+function validNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value));
+}
+function encode(value) {
+  if (value === null || typeof value === "string" || validNumber(value))
+    return value;
+  if (typeof value === "bigint" && BigInt.asIntN(64, value) === value) {
+    return { type: "i64", value: value.toString() };
+  }
+  if (value instanceof Uint8Array)
+    return { type: "bytes", value: Buffer.from(value).toString("base64") };
+  throw new RdbError("invalid_parameter");
+}
+function decode(cell) {
+  if (cell === null || typeof cell === "string" || validNumber(cell))
+    return cell;
+  if (record(cell) && typeof cell.value === "string") {
+    if (cell.type === "i64" && /^-?(0|[1-9][0-9]{0,18})$/.test(cell.value)) {
+      const n5 = BigInt(cell.value);
+      if (BigInt.asIntN(64, n5) === n5)
+        return n5;
+    }
+    if (cell.type === "bytes") {
+      const bytes = Buffer.from(cell.value, "base64");
+      if (bytes.toString("base64") === cell.value)
+        return new Uint8Array(bytes);
+    }
+  }
+  throw new RdbError("invalid_response");
+}
+function openParams(name, options) {
+  if (typeof name !== "string" || !name.trim() || name === "." || name === ".." || /[/\\\0]/.test(name)) {
+    throw new RdbError("invalid_instance_name");
+  }
+  if (!record(options) || Object.keys(options).some((k4) => k4 !== "partition" && k4 !== "create")) {
+    throw new RdbError("invalid_options");
+  }
+  const { partition, create } = options;
+  if (partition !== void 0 && partition !== "user_data" && partition !== "cache") {
+    throw new RdbError("partition_not_allowed_for_app");
+  }
+  if (create !== void 0 && (!record(create) || Object.entries(create).some(([backend, ddl]) => backend !== "sqlite" && backend !== "postgres" || typeof ddl !== "string" || !ddl.trim()))) {
+    throw new RdbError("invalid_options");
+  }
+  return { name, partition, create: create && { ...create } };
+}
+function endpoint() {
+  try {
+    const url = new URL(process.env.BUCKYOS_RDB_ENDPOINT ?? "");
+    const host = url.hostname;
+    const local = host === "localhost" || host === "[::1]" || host === "host.docker.internal" || host === process.env.BUCKYOS_HOST_GATEWAY || /^127\.\d+\.\d+\.\d+$/.test(host);
+    if (local && (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password && !url.search && !url.hash)
+      return url.href;
+  } catch {
+  }
+  throw new RdbError("rdb_unavailable");
+}
+function createCall(sdk) {
+  const config = sdk.getBuckyOSConfig();
+  if ((config == null ? void 0 : config.runtimeType) !== RuntimeType.AppService || !config.appInstanceId) {
+    throw new RdbError("app_service_required");
+  }
+  const tokenForRuntime = sdk.createSessionTokenProvider();
+  const rpc = new kRPCClient(endpoint(), null, null, {
+    fetcher: (url, init) => fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(3e4) }),
+    sessionTokenProvider: async () => {
+      let token;
+      try {
+        token = await tokenForRuntime();
+      } catch {
+        throw new RdbError("session_unavailable");
+      }
+      const claims = parseSessionTokenClaims(token);
+      if (!token || (claims == null ? void 0 : claims.iss) !== "verify-hub" || claims.principal_kind !== "app" || claims.target_kind !== "app" || claims.token_use !== "session" || claims.app_instance_id !== config.appInstanceId || claims.app_owner_user_id !== config.ownerUserId || claims.appid !== config.appId || typeof claims.exp !== "number" || claims.exp <= Date.now() / 1e3) {
+        throw new RdbError("session_unavailable");
+      }
+      return token;
+    }
+  });
+  return async (method, params) => {
+    try {
+      return await rpc.call("rdb." + method, params);
+    } catch (error) {
+      if (error instanceof RdbError)
+        throw error;
+      if (error instanceof RPCError && error.code && /^[a-z][a-z0-9_]{0,63}$/.test(error.code) && error.code !== RPC_TRANSPORT_ERROR_CODE && error.code !== RPC_HTTP_ERROR_CODE) {
+        if (error.code === "method_not_found" || error.code === "unknown_method")
+          throw new RdbError("rdb_unavailable");
+        const retryable = error.code !== "outcome_unknown" && record(error.data) && error.data.retryable === true;
+        throw new RdbError(error.code, retryable);
+      }
+      if (method === "commit" || method === "execute" && !params.txId)
+        throw new RdbError("outcome_unknown");
+      throw new RdbError("rdb_unavailable", true);
+    }
+  };
+}
+function statements(call, schedule, handle, txId) {
+  function run(method, sql, params, read) {
+    let args;
+    try {
+      if (typeof sql !== "string" || !sql.trim() || sql.includes("\0"))
+        throw new RdbError("invalid_sql");
+      if (!Array.isArray(params))
+        throw new RdbError("invalid_parameter");
+      args = Array.from(params, encode);
+    } catch (error) {
+      return schedule(async () => {
+        throw error;
+      });
+    }
+    return schedule(async () => read(await call(method, { handle, txId, sql, params: args })));
+  }
+  return {
+    query: (sql, params = []) => run("query", sql, params, (result) => {
+      const rows = record(result) ? result.rows : result;
+      if (!Array.isArray(rows))
+        throw new RdbError("invalid_response");
+      return rows.map((row) => {
+        if (!record(row))
+          throw new RdbError("invalid_response");
+        return Object.fromEntries(Object.entries(row).map(([key, cell]) => [key, decode(cell)]));
+      });
+    }),
+    execute: (sql, params = []) => run("execute", sql, params, (result) => {
+      const n5 = record(result) ? result.rowsAffected : null;
+      if (typeof n5 !== "number" || !Number.isSafeInteger(n5) || n5 < 0) {
+        throw new RdbError(txId ? "invalid_response" : "outcome_unknown");
+      }
+      return { rowsAffected: n5 };
+    })
+  };
+}
+function database(call, handle, metadata) {
+  let tail = Promise.resolve();
+  let closing;
+  let unusable = false;
+  const context = new AsyncLocalStorage();
+  function rejectReentry(tx) {
+    const error = new RdbError("transaction_active");
+    tx.failure ?? (tx.failure = error);
+    return Promise.reject(error);
+  }
+  function schedule(work) {
+    const tx = context.getStore();
+    if (tx == null ? void 0 : tx.active)
+      return rejectReentry(tx);
+    if (closing)
+      return Promise.reject(new RdbError("handle_closed"));
+    const result = tail.then(() => {
+      if (unusable)
+        throw new RdbError("handle_closed");
+      return work();
+    });
+    tail = result.then(() => {
+    }, () => {
+    });
+    return result;
+  }
+  async function transaction(fn) {
+    const begin = await call("begin", { handle }).catch((error) => {
+      if (error instanceof RdbError && error.code === "rdb_unavailable")
+        unusable = true;
+      throw error;
+    });
+    const txId = record(begin) ? begin.txId : begin;
+    if (typeof txId !== "string" || !txId) {
+      unusable = true;
+      throw new RdbError("invalid_response");
+    }
+    const state = { active: true };
+    let pending = Promise.resolve();
+    const enqueue = (work) => {
+      if (!state.active)
+        return Promise.reject(new RdbError("transaction_closed"));
+      const result = pending.then(() => {
+        if (state.failure)
+          throw state.failure;
+        return work();
+      });
+      pending = result.then(() => {
+      }, (error) => {
+        state.failure ?? (state.failure = error);
+      });
+      return result;
+    };
+    let committing = false;
+    try {
+      const tx = statements(call, enqueue, handle, txId);
+      let value;
+      try {
+        const result = context.run(state, () => fn(tx));
+        value = typeof (result == null ? void 0 : result.then) === "function" ? await result : result;
+      } finally {
+        state.active = false;
+        await pending;
+      }
+      if (state.failure)
+        throw state.failure;
+      committing = true;
+      const ack = await call("commit", { handle, txId });
+      if (!acknowledged(ack))
+        throw new RdbError("outcome_unknown");
+      return value;
+    } catch (error) {
+      if (committing && error instanceof RdbError && error.code === "outcome_unknown") {
+        unusable = true;
+      } else {
+        try {
+          if (!acknowledged(await call("rollback", { handle, txId })))
+            unusable = true;
+        } catch {
+          unusable = true;
+        }
+      }
+      throw error;
+    }
+  }
+  return {
+    ...metadata,
+    ...statements(call, schedule, handle),
+    transaction: (fn) => schedule(() => transaction(fn)),
+    close() {
+      const tx = context.getStore();
+      if (tx == null ? void 0 : tx.active)
+        return rejectReentry(tx);
+      return closing ?? (closing = tail.then(async () => {
+        context.disable();
+        if (!acknowledged(await call("close", { handle })))
+          throw new RdbError("invalid_response");
+      }));
+    }
+  };
+}
+function createOpenRdb(sdk) {
+  return async function openRdb2(name, options = {}) {
+    const params = openParams(name, options);
+    const call = createCall(sdk);
+    const result = await call("open", params);
+    if (!record(result) || typeof result.handle !== "string" || !result.handle)
+      throw new RdbError("invalid_response");
+    const { handle, backend, version, partition } = result;
+    if (backend !== "sqlite" || typeof version !== "number" || !Number.isSafeInteger(version) || version < 1 || partition !== "user_data" && partition !== "cache" || params.partition && params.partition !== partition) {
+      await call("close", { handle }).catch(() => {
+      });
+      throw new RdbError(backend === "sqlite" ? "invalid_response" : "unsupported_backend");
+    }
+    return database(call, handle, { backend, version, partition });
+  };
+}
 const sdkModule = createSDKModule("node");
-const buckyos = sdkModule.buckyos;
+const openRdb = createOpenRdb(sdkModule);
+const buckyos = Object.assign(sdkModule.buckyos, { openRdb });
 const initBuckyOS = sdkModule.initBuckyOS;
 const getBuckyOSConfig = sdkModule.getBuckyOSConfig;
 const getRuntimeType = sdkModule.getRuntimeType;
@@ -52,24 +320,24 @@ const getWorkflowClient = sdkModule.getWorkflowClient;
 export {
   ae as ACCESS_DENIED_ERROR_CODE,
   aL as AGENT_DELEGATE_TASK_SCHEMA_ID,
-  c10 as AICC_AI_METHODS,
-  i4 as AICC_API_TOKEN_METHODS,
-  r5 as AICC_API_TOKEN_PREFIX,
+  c as AICC_AI_METHODS,
+  i2 as AICC_API_TOKEN_METHODS,
+  r2 as AICC_API_TOKEN_PREFIX,
   aQ as AICC_COMPUTE_TASK_SCHEMA_ID,
-  p4 as AICC_CONTRACT_VERSION,
-  q4 as AICC_CONTRACT_VERSION_PARAM,
-  d4 as AICC_CORE_METHODS,
-  l4 as AICC_EXECUTION_MODES,
-  k3 as AICC_FEATURES,
-  e4 as AICC_MANAGEMENT_METHODS,
-  j3 as AICC_METHODS,
-  f4 as AICC_POLICY_METHODS,
-  m3 as AICC_POLICY_REFUSAL_CODES,
-  g4 as AICC_ROUTING_METHODS,
-  a14 as AICC_SERVICE_SERVICE_NAME,
-  b11 as AICC_SERVICE_SERVICE_PORT,
+  p2 as AICC_CONTRACT_VERSION,
+  q2 as AICC_CONTRACT_VERSION_PARAM,
+  d2 as AICC_CORE_METHODS,
+  l2 as AICC_EXECUTION_MODES,
+  k2 as AICC_FEATURES,
+  e2 as AICC_MANAGEMENT_METHODS,
+  j2 as AICC_METHODS,
+  f2 as AICC_POLICY_METHODS,
+  m2 as AICC_POLICY_REFUSAL_CODES,
+  g2 as AICC_ROUTING_METHODS,
+  a10 as AICC_SERVICE_SERVICE_NAME,
+  b10 as AICC_SERVICE_SERVICE_PORT,
   A2 as AICC_SERVICE_UNIQUE_ID,
-  h4 as AICC_VOICE_METHODS,
+  h3 as AICC_VOICE_METHODS,
   bt2 as AIWS_BUILD_STATE_FILE,
   bq2 as AIWS_COMPONENT_FILE,
   br2 as AIWS_COMPOSITION_FILE,
@@ -92,8 +360,8 @@ export {
   aS as APP_UNINSTALL_TASK_SCHEMA_ID,
   aV as APP_UPDATE_BATCH_TASK_SCHEMA_ID,
   aU as APP_UPDATE_TASK_SCHEMA_ID,
-  y3 as AiccClient,
-  a12 as AiwsFailure,
+  y2 as AiccClient,
+  a13 as AiwsFailure,
   bz2 as AiwsSourceError,
   bZ as AudioError,
   bO as BNS_DNS_TXT_DEFAULT_TTL,
@@ -123,8 +391,8 @@ export {
   bh as DEFAULT_CHILD_CONTROL_POLICY,
   DEFAULT_JUMP_BASE_URL,
   ad as DENY_REASONS,
-  a10 as DID_OBJECT_SERVICE_ID,
-  D2 as DID_OBJECT_SERVICE_TYPE,
+  a11 as DID_OBJECT_SERVICE_ID,
+  D3 as DID_OBJECT_SERVICE_TYPE,
   aB as DOWNLOAD_TASK_SCHEMA_ID,
   E as EXTERNAL_PRINCIPAL_CLAIM,
   cc as ExecutorClient,
@@ -157,14 +425,15 @@ export {
   ak2 as OPTION_COLORS,
   cg as ORDER_SCHEMA_ID,
   K2 as PLACE_CATEGORIES,
-  P2 as PLACE_SCHEMA_ID,
-  P3 as PROVIDER_ACCESS_DISABLED_REASON,
+  P3 as PLACE_SCHEMA_ID,
+  P2 as PROVIDER_ACCESS_DISABLED_REASON,
   az as RAW_TASK_SCHEMA_ID,
   aS2 as REL_MAX,
-  R3 as RPCError,
-  R2 as RRuleError,
+  RPCError,
+  R as RRuleError,
+  RdbError,
   q as RepoClient,
-  R as RuntimeType,
+  RuntimeType,
   SCENE_OBJ_TYPE_KEY,
   SCENE_SCHEMA_BASE,
   SCENE_SCHEMA_DIALECT,
@@ -246,14 +515,14 @@ export {
   ag as accessDenialOf,
   b_ as acquireBackgroundAudio,
   aL2 as addFootprint,
-  n4 as aiccErrorOf,
-  w3 as aiccMessageFirstText,
-  v3 as aiccMessageTextContent,
-  o5 as aiccRefusalOf,
-  u3 as aiccTextMessage,
+  n2 as aiccErrorOf,
+  w2 as aiccMessageFirstText,
+  v2 as aiccMessageTextContent,
+  o as aiccRefusalOf,
+  u2 as aiccTextMessage,
   bF2 as aiwsContentDigest,
-  e3 as aiwsPageUrl,
-  f3 as aiwsTarget,
+  e4 as aiwsPageUrl,
+  f4 as aiwsTarget,
   bR2 as aiwsTemplateDigest,
   a0 as answerNotify,
   bH as appDidFromId,
@@ -287,7 +556,7 @@ export {
   bY2 as collectSources,
   $ as commitNotifyAnswer,
   cV as commitOps,
-  l3 as commitWithParts,
+  l4 as commitWithParts,
   b52 as compareRelative,
   bP2 as compatManifest,
   au as completeAppAccessTokenLogin,
@@ -301,17 +570,17 @@ export {
   createSDKModule,
   e as createZoneClients,
   create_event_reader,
-  u2 as dateOf,
-  t2 as dayNumber,
-  d3 as dayOf,
-  r4 as daysInMonth,
-  z3 as decisionRequirements,
+  u3 as dateOf,
+  t3 as dayNumber,
+  d4 as dayOf,
+  r5 as daysInMonth,
+  z2 as decisionRequirements,
   bT as decodeBnsPublishDocumentCalldata,
   bi2 as defaultOnBind,
   bk2 as defaultOnInit,
   c6 as deleteRecording,
   ad2 as deleteRecordsOp,
-  H2 as describeRRule,
+  H3 as describeRRule,
   ce as encodeExecutorControl,
   bU2 as ensureFolder,
   az2 as eventAddOps,
@@ -321,7 +590,7 @@ export {
   ay2 as eventMoveTimes,
   aD2 as eventPostponeOps,
   aC2 as eventSkipOps,
-  C2 as expandSeries,
+  C3 as expandSeries,
   bT2 as exportBundle,
   cE as fieldAdd,
   cz as fieldNamed,
@@ -335,7 +604,7 @@ export {
   aO2 as footprintTimeChoices,
   aK2 as footprintToRecord,
   formatAppOpenUrl,
-  n3 as formatRRule,
+  n4 as formatRRule,
   aX2 as formatRelDate,
   aY2 as formatRelTime,
   formatSceneProblems,
@@ -348,17 +617,17 @@ export {
   getAppId,
   getAppInstanceId,
   getAppSetting,
-  g3 as getBuckyApi,
+  g4 as getBuckyApi,
   getBuckyOSConfig,
   getCurrentIdentity,
   getCurrentWalletUser,
   h as getCurrentWalletUserFromHost,
-  r2 as getDidIdentifier,
-  q2 as getDidMethod,
+  r3 as getDidIdentifier,
+  q3 as getDidMethod,
   getKEventClient,
   c5 as getRecording,
   c3 as getRecordingStatus,
-  a11 as getRuntimeEnvironment,
+  a12 as getRuntimeEnvironment,
   getRuntimeType,
   getServiceRpcClient,
   getSystemConfigClient,
@@ -379,38 +648,38 @@ export {
   initBuckyOS,
   P as inputPrompt,
   ac2 as insertRecordOp,
-  t3 as isAiccAiMethod,
+  t2 as isAiccAiMethod,
   s2 as isAiccApiTokenId,
   isAppPath,
-  g2 as isBuckyOSAgentDocument,
-  j2 as isBuckyOSDIDObjectCard,
-  f2 as isBuckyOSDeviceDocument,
-  c as isBuckyOSDeviceMiniDocument,
-  e2 as isBuckyOSLocalNodeIdentityConfig,
-  b10 as isBuckyOSOwnerDocument,
-  d2 as isBuckyOSZoneBootDocument,
-  k2 as isBuckyOSZoneConfig,
-  h3 as isBuckyOSZoneDocument,
+  g3 as isBuckyOSAgentDocument,
+  j3 as isBuckyOSDIDObjectCard,
+  f3 as isBuckyOSDeviceDocument,
+  c10 as isBuckyOSDeviceMiniDocument,
+  e3 as isBuckyOSLocalNodeIdentityConfig,
+  b11 as isBuckyOSOwnerDocument,
+  d3 as isBuckyOSZoneBootDocument,
+  k3 as isBuckyOSZoneConfig,
+  h4 as isBuckyOSZoneDocument,
   af2 as isClosedStatus,
   o4 as isDate,
   u as isExternalPrincipal,
   isFinalSchemaUrl,
-  q3 as isLeap,
+  q4 as isLeap,
   K as isNotifyClosed,
   a42 as isOrderKey,
   aZ2 as isRelative,
   bK2 as isSourcePath,
   bc as isTerminalTaskPhase,
-  i3 as isTimeZone,
+  i4 as isTimeZone,
   ac as isUserGroupRefTag,
-  i2 as isW3CDIDDocumentBase,
+  i3 as isW3CDIDDocumentBase,
   aq as issueAppCustomerLink,
   ap as issueAppLoginCode,
   bA2 as joinPath,
   cx as liftChildrenOps,
   c4 as listRecordings,
   au2 as localDate,
-  B2 as localDay,
+  B3 as localDay,
   login,
   at as loginByAppAccessToken,
   loginByBrowserSSO,
@@ -422,7 +691,7 @@ export {
   cW as markdownToBlocks,
   cP as move,
   Y as msgMachineData,
-  n2 as namelib,
+  n3 as namelib,
   a as ndm,
   d as ndm_proxy,
   n as ndn,
@@ -436,10 +705,11 @@ export {
   _ as notifyMessageData,
   X as notifyUrl,
   o3 as objectUrl,
-  F2 as occurrenceId,
+  F3 as occurrenceId,
   c7 as onRecordingState,
   onUserPreferencesChanged,
   openExternalUrl,
+  openRdb,
   cF as optionAdd,
   as2 as orderAt,
   cv as orderKeyAt,
@@ -447,7 +717,7 @@ export {
   a62 as orderKeysBetween,
   ch as orderSourceFields,
   cj as orderToSourceRecord,
-  E2 as originalOf,
+  E3 as originalOf,
   cu as outdentPlace,
   cy as outlineText,
   bI2 as packBuildFiles,
@@ -458,26 +728,26 @@ export {
   parseAppOpenUrl,
   parseAppWindowId,
   o2 as parseBuckyOSDIDDocument,
-  m2 as parseBuckyOSDeviceMiniDocument,
-  l2 as parseBuckyOSOwnerDocument,
+  m3 as parseBuckyOSDeviceMiniDocument,
+  l3 as parseBuckyOSOwnerDocument,
   parseBuckyosUrl,
   ai as parseCurrentIdentity,
-  G2 as parseOccurrenceId,
-  p3 as parseRRule,
+  G3 as parseOccurrenceId,
+  p4 as parseRRule,
   aV2 as parseRelDate,
   aW2 as parseRelTime,
   a_2 as parseRelativeInput,
-  o as parseSessionTokenClaims,
+  parseSessionTokenClaims,
   parseSystemOpenApp,
-  D4 as parseVideoPrompt,
-  p2 as parseW3CDIDDocumentBase,
+  D2 as parseVideoPrompt,
+  p3 as parseW3CDIDDocumentBase,
   t as parseZoneUserType,
   c0 as pauseRecording,
   ax2 as pendingEvents,
   aa2 as peopleOf,
   aQ2 as personalFootprints,
   i as pikg,
-  a13 as placeFields,
+  a14 as placeFields,
   cQ as placeViewport,
   p as portableName,
   Q as promptOptions,
@@ -488,7 +758,7 @@ export {
   c02 as readBuildState,
   ci as readOrderSource,
   aR2 as readPersonalFootprints,
-  r3 as readUserPreferences,
+  r4 as readUserPreferences,
   bX as recognizeBuckyosLink,
   a82 as recordRef,
   a92 as recordRefId,
@@ -518,7 +788,7 @@ export {
   schemaDocumentProblem,
   schemaMatches,
   schemaObjId,
-  D3 as seriesStartOf,
+  D4 as seriesStartOf,
   setAppSetting,
   cR as setProps,
   ab2 as setValuesOps,
@@ -577,28 +847,28 @@ export {
   cn as treeOf,
   co as treePath,
   b$2 as unbuiltChanges,
-  x3 as validateAiccMessage,
-  C3 as validateDecisionAnswers,
-  B3 as validateDecisionRequest,
+  x2 as validateAiccMessage,
+  C2 as validateDecisionAnswers,
+  B2 as validateDecisionRequest,
   U as validateNotifyAnswer,
-  G3 as validateVideoEdit,
-  F3 as validateVideoGeneration,
-  E3 as validateVideoOutput,
+  G2 as validateVideoEdit,
+  F2 as validateVideoGeneration,
+  E2 as validateVideoOutput,
   bS2 as verifyBundle,
-  H3 as videoGenerationRequirement,
+  H2 as videoGenerationRequirement,
   av2 as viewerTimeZone,
   a1 as waitNotify,
-  x2 as wallToInstant,
+  x3 as wallToInstant,
   walletSignWithActiveDid,
   bV as walletUserHasSnAccount,
   c42 as watchControl,
-  w2 as weekdayOf,
+  w3 as weekdayOf,
   c12 as writeBuildState,
   bX2 as writeHomeFile,
   bZ2 as writeSourceFile,
-  y2 as ymdOf,
+  y3 as ymdOf,
   zoneActionUrl,
-  v2 as zonedParts,
-  z2 as zonedToUtc
+  v3 as zonedParts,
+  z3 as zonedToUtc
 };
 //# sourceMappingURL=node.mjs.map

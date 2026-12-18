@@ -55,9 +55,11 @@ AppService 不从 `AppDoc.name` 或 `app_instance_config` 推导身份。node-da
 - `BUCKYOS_APP_INSTANCE_ID`：`${appId}@${ownerUserId}`
 - `BUCKYOS_OWNER_USER_ID`
 - `BUCKYOS_DATA_DIR`：绝对路径
-- `BUCKYOS_APP_TOKEN`：包含 `app_instance_id` 与 `app_owner_user_id` claim 的 JWT
+- `BUCKYOS_APP_TOKEN` 是设备为本次启动签发的一次性登录断言。
 
 SDK 初始化时会校验这些字段彼此一致，并通过 `getAppDid()`、`getAppId()`、`getAppInstanceId()`、`getAppDataDir()` 暴露解析结果。
+
+从 `buckyos/node` 调用 `await buckyos.initBuckyOS()` 后，`await buckyos.login()` 用断言向 Verify Hub 换取绑定当前实例的会话和刷新令牌。并发登录或续期共享同一次交换。已自行交换令牌的服务仍可在初始化时传入 `sessionToken` 和 `refreshToken`，不要再次使用断言。
 
 ## 建议的 SDK API 命名
 
@@ -445,6 +447,79 @@ onRecordingState(status => { /* idle | recording | paused | interrupted */ })
 - app_runtime: 除了使用IndexDb和LocalStorage的空间更大外，还可以使用本地的ndn_store/ndn_cache, 来改进NamedData的传输效率
 
 > 这里的状态数据特指“由内核提供，不依赖特定服务“的状态存储
+
+### AppService 按名访问受管 RDB
+
+`buckyos/node` 导出 `buckyos.openRdb`、同名独立函数、`RdbError` 和相关类型。浏览器通过应用的业务 API 访问数据。不要对外暴露 SQL、应用会话或数据库句柄。
+
+> 需要节点实现 [#880](https://github.com/buckyos/buckyos/issues/880) 的私有 kRPC 服务并向原生脚本或 Worker 注入 `BUCKYOS_RDB_ENDPOINT`。缺少这项能力时，SDK 抛出 `rdb_unavailable`，不会从 `BUCKYOS_DATA_DIR` 猜路径或另建数据库。
+
+在 `dapp_meta/app.json` 中按名称声明实例，业务表版本从 1 开始。普通应用的分区可选 `user_data` 和 `cache`，后者只用于可重建的数据。省略列表默认使用 `user_data`。列表不能为空或重复。离线 `pikg doctor` 检查清单，`rdb_backend` 的 `skipped` 表示尚未探测目标节点。首版需要 SQLite，暂不支持的后端返回 `unsupported_backend`。
+
+```json
+{
+  "service_config_tips": {
+    "rdb_instances": {
+      "games": {
+        "backend": "sqlite",
+        "version": 1,
+        "partitions": ["user_data"],
+        "schema": {
+          "sqlite": "CREATE TABLE claims (game_id TEXT NOT NULL, revision BIGINT NOT NULL, request_id TEXT NOT NULL UNIQUE, PRIMARY KEY (game_id, revision))"
+        }
+      }
+    }
+  }
+}
+```
+
+```ts
+import { buckyos } from 'buckyos/node'
+
+await buckyos.initBuckyOS()
+await buckyos.login()
+const db = await buckyos.openRdb('games', { partition: 'user_data' })
+
+async function claim(gameId: string, revision: bigint, requestId: string) {
+  return db.transaction(async tx => {
+    const { rowsAffected } = await tx.execute(
+      'INSERT INTO claims (game_id, revision, request_id) VALUES ($1, $2, $3) ' +
+      'ON CONFLICT (game_id, revision) DO NOTHING',
+      [gameId, revision, requestId],
+    )
+    const [row] = await tx.query(
+      'SELECT request_id FROM claims WHERE game_id = $1 AND revision = $2',
+      [gameId, revision],
+    )
+    return { acquired: rowsAffected === 1, requestId: row.request_id }
+  })
+}
+
+// 在服务停止、退出登录之前调用 await db.close()
+```
+
+同一局的同一版本只能领取一次。等事务提交成功，只有拿到 `acquired: true` 的调用方才发送消息。领取记录证明取得了发送权，消息是否受理要另查回执。
+
+- `openRdb(name, { partition?, create? })` 仅传实例名和可选的分区、首建 DDL。多分区未指定时由节点报 `partition_ambiguous`。节点按登录实例的已安装规格选库，句柄只公开 `backend`、`version`、`partition` 和操作方法。
+- `query` 返回按列名组织的 `RdbRow[]`，`execute` 返回 `{ rowsAffected: number }`。一次传一条语句，用 `$1` 到 `$n` 绑定参数数组。SDK 原样传 SQL，由节点驱动根据预编译结果检查语句和参数。值支持 `null | string | number | bigint | Uint8Array`，整数超出 JS 安全范围时须传有符号 64 位 `bigint`，不接受非有限数。
+- 同一个句柄按调用顺序执行。事务回调里只用 `tx.query` 和 `tx.execute`，不要嵌套或在回调外复用 `tx`。任何一步失败都会请求回滚，即使回调捕获了语句错误。重复 `close()` 共用一次关闭请求。
+- 用 `RdbError.code` 和 `retryable` 判断失败。提交或独立写入响应丢失时返回 `outcome_unknown`，SDK 不重放写入或回调。关闭原句柄，重新打开后按业务唯一键查证，再决定后续动作。
+- 按节点契约，全新空库才执行匹配后端的 `schema` 并同时写入版本。清单未附 DDL 时可传 `create: { sqlite: ddl }`，两者均缺时报 `schema_required`。同版本重开不重建，已有库版本不明或不匹配时报 `schema_mismatch`。应用随包提供业务迁移和失败回滚，系统负责底层备份和恢复。已有私有库需要显式导入并核验数据。
+
+#### 与节点对接
+
+每个请求的 kRPC `sys` 携带当前 AppService 会话。节点须逐次验签并检查实例、启动代次与授权。SDK 只连接加载器指定的本机或 Worker 网关地址，拒绝重定向。每次请求超时为 30 秒。协议约定如下。
+
+| 方法 | 参数 | 成功结果 |
+| --- | --- | --- |
+| `rdb.open` | `{ name, partition?, create? }` | `{ handle, backend, version, partition }` |
+| `rdb.begin` | `{ handle }` | `{ txId }` |
+| `rdb.query` | `{ handle, sql, params, txId? }` | `{ rows }` |
+| `rdb.execute` | `{ handle, sql, params, txId? }` | `{ rowsAffected }` |
+| `rdb.commit`、`rdb.rollback` | `{ handle, txId }` | `null` |
+| `rdb.close` | `{ handle }` | `null` |
+
+`handle` 和 `txId` 为不透明字符串。参数和返回列中的 i64 编为 `{"type":"i64","value":"9223372036854775807"}`，字节编为 `{"type":"bytes","value":"AP8="}`。其余值直接用 JSON 表示。错误按 kRPC 的 `code` 和 `data.retryable` 传递。节点负责 SQL 授权、连接回收和事务超时。
 
 ## 使用 Named Data Network
 

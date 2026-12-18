@@ -50,7 +50,8 @@ extra?: Record<string, unknown>): {
     objectId: string;
 };
 export declare function validatePermissions(value: unknown, label: string): unknown[];
-export declare function validateServiceConfigTips(value: unknown, label: string): Record<string, unknown>;
+/** Pass app_type = 'service' for a system service. Ordinary App rules apply by default. */
+export declare function validateServiceConfigTips(value: unknown, label: string, appType?: string): Record<string, unknown>;
 export declare function appDocObjectId(value: Record<string, unknown>): string;
 export declare function parsePackageMeta(value: Record<string, unknown>): PackageMetaFile;
 export declare function validateAppPresentation(value: unknown, label: string): Record<string, unknown>;

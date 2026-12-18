@@ -21,7 +21,7 @@ try {
   const tarball = join(packDirectory, packResult[0].filename)
   await stat(tarball)
   for (const manager of ['npm', 'pnpm']) await smokeManager(manager, tarball)
-  process.stdout.write('npm tarball smoke passed with npm and pnpm (Node-only PIKG workflow).\n')
+  process.stdout.write('npm tarball smoke passed with npm and pnpm (RDB exports and PIKG workflow).\n')
 } finally {
   await rm(workspace, { recursive: true, force: true })
 }
@@ -38,6 +38,7 @@ async function smokeManager(manager, tarball) {
     ? ['install', '--ignore-scripts', tarball]
     : ['add', '--ignore-scripts', tarball]
   run(manager, installArgs, project)
+  await checkRdbExports(project)
   const binary = join(
     project,
     'node_modules',
@@ -81,6 +82,34 @@ async function smokeManager(manager, tarball) {
       throw new Error(`${manager}: installed CLI did not preserve the trace ID argument`)
     }
   }
+}
+
+async function checkRdbExports(project) {
+  run(process.execPath, ['--conditions=browser', '--input-type=module', '-e', `
+    import assert from 'node:assert/strict'
+    import { createRequire } from 'node:module'
+    const require = createRequire(import.meta.url)
+    for (const name of ['buckyos', 'buckyos/browser', 'buckyos/node']) {
+      for (const sdk of [require(name), await import(name)]) {
+        assert.equal(typeof sdk.buckyos.openRdb, name === 'buckyos/node' ? 'function' : 'undefined')
+        assert.equal(sdk.buckyos.openRdb, sdk.openRdb)
+      }
+    }
+  `], project)
+  await writeFile(join(project, 'rdb.ts'), `
+    import { buckyos, type RdbValue, type RdbRow, type RdbDatabase } from 'buckyos/node'
+    import { buckyos as browser } from 'buckyos/browser'
+    // @ts-expect-error browser clients cannot open a database
+    browser.openRdb('games')
+    async function claim(id: RdbValue): Promise<RdbRow[]> {
+      const db: RdbDatabase = await buckyos.openRdb('games', { partition: 'user_data' })
+      return db.transaction(tx => tx.query('SELECT $1 AS id', [id]))
+    }
+  `)
+  run(process.execPath, [
+    join(packageRoot, 'node_modules', 'typescript', 'bin', 'tsc'),
+    '--noEmit', '--strict', '--skipLibCheck', '--target', 'es2020', '--module', 'node16', 'rdb.ts',
+  ], project)
 }
 
 function run(command, args, cwd) {

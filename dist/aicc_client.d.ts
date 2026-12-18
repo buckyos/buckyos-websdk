@@ -33,6 +33,7 @@ export declare const AICC_CORE_METHODS: {
     readonly HELPER_LLM_CHAT: "helper.llm_chat";
     readonly HELPER_TEXT_TO_IMAGE: "helper.text_to_image";
     readonly HELPER_VIDEO_GENERATE: "helper.video_generate";
+    readonly INFERENCE_LOOKUP: "inference.lookup";
     readonly CANCEL: "cancel";
 };
 export declare const AICC_MANAGEMENT_METHODS: {
@@ -159,6 +160,7 @@ export declare const AICC_METHODS: {
     readonly HELPER_LLM_CHAT: "helper.llm_chat";
     readonly HELPER_TEXT_TO_IMAGE: "helper.text_to_image";
     readonly HELPER_VIDEO_GENERATE: "helper.video_generate";
+    readonly INFERENCE_LOOKUP: "inference.lookup";
     readonly CANCEL: "cancel";
     readonly CHAT_COMPLETIONS_CREATE: "chat.completions.create";
     readonly IMAGES_GENERATE: "images.generate";
@@ -186,6 +188,8 @@ export declare const AICC_METHODS: {
     readonly AGENT_COMPUTER_USE: "agent.computer_use";
 };
 export type AiccAiMethod = typeof AICC_AI_METHODS[keyof typeof AICC_AI_METHODS];
+declare const INFERENCE_HELPERS: readonly ["helper.llm_chat", "helper.text_to_image", "helper.video_generate"];
+export type AiccInferenceMethod = AiccAiMethod | typeof INFERENCE_HELPERS[number];
 export type AiccMethod = typeof AICC_METHODS[keyof typeof AICC_METHODS];
 export type JsonValue = null | boolean | number | string | JsonValue[] | {
     [key: string]: JsonValue;
@@ -685,6 +689,33 @@ export interface InferenceResponse {
     route_trace?: RouteTrace;
     event_ref?: string;
     error?: AiccError;
+}
+export interface InferenceLookupRequest {
+    method: AiccInferenceMethod;
+    idempotency_key: string;
+}
+/** Read-only snapshot of this caller's inference. Unknown usage must not be counted as zero. */
+export interface InferenceLookupResponse {
+    state: 'not_found' | 'submitted' | 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+    task_id?: string;
+    usage_status: 'unknown' | 'reported';
+    usage?: AiUsage;
+    upstream_cancel: 'unknown' | 'unsupported' | 'available' | 'ended' | 'stopped';
+}
+export interface AiccCancelAttempt {
+    /** True only when AICC accepted this cancellation. Upstream confirmation is separate. */
+    accepted: boolean;
+    outcome: 'not_found' | 'already_ended' | 'accepted' | 'unsupported' | 'not_accepted';
+    /** Last lookup, before the cancel RPC if accepted. Call getStatus() for a fresh snapshot. */
+    status: InferenceLookupResponse;
+}
+export interface AiccInferenceHandle<T extends InferenceResponse> {
+    readonly idempotencyKey: string;
+    /** The original RPC promise. The application decides when to stop waiting for it. */
+    readonly result: Promise<T>;
+    getStatus(): Promise<InferenceLookupResponse>;
+    /** Bounded lookup retries cover calls still being admitted. Safe to retry after a miss. */
+    cancel(): Promise<AiccCancelAttempt>;
 }
 interface ChatFields {
     messages: AiMessage[];
@@ -1672,9 +1703,9 @@ export declare const PROVIDER_ACCESS_DISABLED_REASON = "provider_access_disabled
 export interface ProviderAccessDeniedDetails {
     reason: typeof PROVIDER_ACCESS_DISABLED_REASON;
 }
-/** Version of the AICC contract another AICC relies on (inference methods, Provider view, `artifact/open`, protocol
- * servers); 1 is the 0.7.0 interface. Sent by a calling AICC in the reserved kRPC parameter `aicc_contract_version`. */
-export declare const AICC_CONTRACT_VERSION = 1;
+/** AICC contract version. Version 1 is the 0.7.0 interface. Version 2 adds `inference.lookup`.
+ * Sent by a calling AICC in the reserved kRPC parameter `aicc_contract_version`. */
+export declare const AICC_CONTRACT_VERSION = 2;
 export declare const AICC_CONTRACT_VERSION_PARAM = "aicc_contract_version";
 /** API keys are `bkai_<16 lowercase hex token id>_<64 hex secret>`. */
 export declare const AICC_API_TOKEN_PREFIX = "bkai_";
@@ -2246,6 +2277,11 @@ export declare class AiccClient {
     setSeq(seq: number): void;
     private call;
     private inference;
+    lookupInference(r: InferenceLookupRequest): Promise<InferenceLookupResponse>;
+    private cancelInference;
+    private inferenceHandle;
+    helperLlmChatWithHandle(r: LlmChatHelperRequest): AiccInferenceHandle<LlmChatInvokeResponse>;
+    chatCompletionsCreateWithHandle(r: LlmChatInvokeRequest): AiccInferenceHandle<LlmChatInvokeResponse>;
     routeResolve(r: RouteResolveRequest): Promise<RouteResolveResponse>;
     chatCompletionsCreate(r: LlmChatInvokeRequest): Promise<LlmChatInvokeResponse>;
     imagesGenerate(r: TextToImageInvokeRequest): Promise<TextToImageInvokeResponse>;

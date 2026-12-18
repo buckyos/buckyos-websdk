@@ -1,9 +1,16 @@
 import { createSDKModule } from './sdk_core'
 import { hashPassword } from './account'
+import { createOpenRdb } from './rdb_client'
 
 const sdkModule = createSDKModule('node')
 
-export const buckyos = sdkModule.buckyos
+export const openRdb = createOpenRdb(sdkModule)
+export const buckyos = Object.assign(sdkModule.buckyos, { openRdb })
+export { RdbError } from './rdb_client'
+export type {
+  RdbBackend, RdbPartition, RdbOpenOptions, RdbValue, RdbRow, RdbExecuteResult,
+  RdbTransaction, RdbDatabase,
+} from './rdb_client'
 export const initBuckyOS = sdkModule.initBuckyOS
 export const getBuckyOSConfig = sdkModule.getBuckyOSConfig
 export const getRuntimeType = sdkModule.getRuntimeType

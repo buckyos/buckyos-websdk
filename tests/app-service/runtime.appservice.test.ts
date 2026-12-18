@@ -128,4 +128,20 @@ describe('AppService runtime behavior', () => {
     expect(runtime.getSystemConfigServiceURL()).toBe('http://127.0.0.1:3180/kapi/system_config')
     expect(runtime.getZoneServiceURL('verify-hub')).toBe('http://127.0.0.1:3180/kapi/verify-hub')
   })
+
+  it('initializes inside a restricted Deno host without homedir access', async () => {
+    setAppServiceEnv()
+    delete process.env.HOME
+    delete process.env.USERPROFILE
+    delete process.env.BUCKYOS_ZONE_HOST
+    const homedir = jest.spyOn(require('node:os'), 'homedir').mockImplementation(() => {
+      throw new Error('Requires sys access to homedir')
+    })
+    try {
+      await createRuntime().initialize()
+      expect(homedir).not.toHaveBeenCalled()
+    } finally {
+      homedir.mockRestore()
+    }
+  })
 })

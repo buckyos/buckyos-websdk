@@ -332,6 +332,16 @@ export class BuckyOSSDK {
     return this.currentRuntime?.getDataDir() ?? null
   }
 
+  /** Pin long-lived clients to this SDK's runtime, even if another module becomes active. */
+  createSessionTokenProvider() {
+    const runtime = this.currentRuntime
+    return async () => {
+      if (!runtime || runtime !== this.currentRuntime || !runtime.getSessionToken()) return null
+      const token = await runtime.ensureSessionTokenReady()
+      return runtime === this.currentRuntime ? token : null
+    }
+  }
+
   attachEvent(eventName: string, callback: Function) {
     const ignoredEventName = eventName
     const ignoredCallback = callback
@@ -993,6 +1003,7 @@ export function createSDKModule(target: SDKTarget) {
 
   return {
     ...api,
+    createSessionTokenProvider: sdk.createSessionTokenProvider.bind(sdk),
     buckyos: {
       kRPCClient,
       AuthClient,

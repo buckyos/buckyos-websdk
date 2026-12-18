@@ -290,6 +290,83 @@ Deno.test('AppDoc mount points are Linux paths in the container, whatever the ho
   }
 })
 
+Deno.test('AppDoc permits local and storage RDB partitions only for system services', async () => {
+  const fixture = new URL('../fixtures/appdoc-v1.json', import.meta.url)
+  const doc = JSON.parse(await Deno.readTextFile(fixture))
+  const withRdb = (app_type: string, partitions: string[]) => ({
+    ...doc,
+    app_type,
+    service_config_tips: { rdb_instances: { main: { backend: 'sqlite', partitions } } },
+  })
+  validateAppDocShape(withRdb('service', ['local', 'storage']))
+  await assertRejects(() => validateAppDocShape(withRdb('service', [])), 'INVALID_PACKAGE')
+  await assertRejects(() => validateAppDocShape(withRdb('service', ['local', 'local'])), 'INVALID_PACKAGE')
+  await assertRejects(() => validateAppDocShape(withRdb('web', ['cache', 'storage'])), 'INVALID_PACKAGE')
+  await assertRejects(() => validateAppDocShape(withRdb('dapp', ['local'])), 'INVALID_PACKAGE')
+  await assertRejects(() => validateAppDocShape({
+    ...doc,
+    service_config_tips: { rdb_instances: { '../other': { backend: 'sqlite' } } },
+  }), 'INVALID_PACKAGE')
+})
+
+for (const kind of ['script', 'static-web']) {
+  Deno.test(`pikg doctor and build enforce App RDB declarations for ${kind}`, async () => {
+    const root = await Deno.makeTempDir()
+    try {
+      const project = join(root, 'demo')
+      const source = join(project, 'source')
+      await Deno.mkdir(source, { recursive: true })
+      await Deno.writeTextFile(join(source, kind === 'script' ? 'main.ts' : 'index.html'), '"demo"')
+      const io = new CaptureStdio()
+      const app = pikgApp(root, project, io)
+      assertEquals(await app.run([
+        '--non-interactive', 'pikg', 'init', '.', '--owner', 'did:bns:alice',
+        '--kind', kind, '--source', './source',
+      ]), 0, io.stdoutText)
+      io.takeEnvelope()
+      const path = join(project, 'dapp_meta', 'app.json')
+      const meta = JSON.parse(await Deno.readTextFile(path))
+      const doctor = async (options: Record<string, unknown>) => {
+        meta.service_config_tips.rdb_instances = { games: { backend: 'sqlite', version: 1, ...options } }
+        await Deno.writeTextFile(path, JSON.stringify(meta))
+        assertEquals(await app.run(['pikg', 'doctor', 'dapp_meta']), 0, io.stdoutText)
+        return io.takeEnvelope().data
+      }
+      for (const [partitions, reason] of [
+        [['wrong'], 'wrong'], [[], 'non-empty'], [['user_data', 'user_data'], 'duplicate'],
+        [['local'], 'local'], [['storage'], 'storage'],
+      ] as const) {
+        const data = await doctor({ partitions })
+        assertEquals(data.healthy, false)
+        const check = data.checks.find((item: { name: string }) => item.name === 'metadata_schema')
+        assertEquals(check.status, 'error')
+        assert(check.detail.includes('rdb_instances.games.partitions') && check.detail.includes(reason), check.detail)
+      }
+      assertEquals(await app.run(['pikg', 'build']), 2, io.stdoutText)
+      assertEquals(io.takeEnvelope().error.code, 'SCHEMA_VALIDATION_FAILED')
+      assertEquals((await doctor({ version: 0 })).healthy, false)
+      for (const partitions of [undefined, ['user_data'], ['cache'], ['cache', 'user_data']]) {
+        assertEquals((await doctor({ partitions })).healthy, true)
+      }
+      const postgres = await doctor({ backend: 'postgres', partitions: ['user_data'] })
+      assertEquals(postgres.healthy, true)
+      const backend = postgres.checks.find((item: { name: string }) => item.name === 'rdb_backend')
+      assertEquals(backend.status, 'skipped')
+      assertEquals(backend.backends, ['postgres'])
+      const bad = await doctor({ backend: 'postgres', connection: 'postgres://secret@example.org' })
+      assertEquals(bad.healthy, false)
+      assert(!JSON.stringify(bad).includes('secret'))
+      const schema = { sqlite: 'CREATE TABLE games(id INTEGER)', postgres: 'CREATE TABLE games(id BIGINT)' }
+      assertEquals((await doctor({ schema })).healthy, true)
+      assertEquals(await app.run(['pikg', 'build']), 0, io.stdoutText)
+      const doc = JSON.parse(await Deno.readTextFile(join(io.takeEnvelope().data.dist_dir, 'APPDOC.json')))
+      assertEquals(doc.service_config_tips.rdb_instances, meta.service_config_tips.rdb_instances)
+    } finally {
+      await Deno.remove(root, { recursive: true })
+    }
+  })
+}
+
 Deno.test('AppDoc window declaration follows the Rust fields and is part of the ObjectId', async () => {
   const fixture = new URL('../fixtures/appdoc-v1.json', import.meta.url)
   const appDoc = JSON.parse(await Deno.readTextFile(fixture))

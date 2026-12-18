@@ -289,9 +289,33 @@ function validateBuckets(config: Record<string, unknown>, label: string): void {
   }
 }
 
+// Match rdb_mgr::validate_rdb_instance_config. Leaving partitions out selects
+// user_data in Rust. Keep the omission intact for the AppDoc ObjectId.
+function validateRdbPartitions(value: unknown, label: string, systemService: boolean): void {
+  if (value === undefined) return
+  const allowed = systemService ? ['user_data', 'cache', 'local', 'storage'] : ['user_data', 'cache']
+  const hint = `Choose one or more of ${allowed.join(', ')}`
+  if (!Array.isArray(value) || value.length === 0) {
+    throw invalid('schema', `${label} must be a non-empty array. ${hint}`)
+  }
+  const seen = new Set<string>()
+  for (const [index, item] of value.entries()) {
+    if (typeof item !== 'string' || !allowed.includes(item)) {
+      const reason = typeof item === 'string' ? `does not allow ${JSON.stringify(item)}` : 'must be a string'
+      throw invalid('schema', `${label}[${index}] ${reason}. ${hint}`)
+    }
+    if (seen.has(item)) {
+      throw invalid('schema', `${label}[${index}] repeats ${item}. Remove the duplicate`)
+    }
+    seen.add(item)
+  }
+}
+
+/** Pass app_type = 'service' for a system service. Ordinary App rules apply by default. */
 export function validateServiceConfigTips(
   value: unknown,
   label: string,
+  appType?: string,
 ): Record<string, unknown> {
   const config = expectObject(value, label)
   for (
@@ -397,39 +421,32 @@ export function validateServiceConfigTips(
       expectObject(config.rdb_instances ?? {}, `${label}.rdb_instances`),
     )
   ) {
-    const database = expectObject(raw, `${label}.rdb_instances.${name}`)
-    assertKnownFields(
-      database,
-      ['backend', 'version', 'schema', 'connection', 'partitions'],
-      `${label}.rdb_instances.${name}`,
-    )
-    const partitions = database.partitions
-    if (
-      partitions !== undefined &&
-      (!Array.isArray(partitions) || partitions.some((item) => !['user_data', 'local', 'cache', 'storage'].includes(item as string)))
-    ) {
-      throw invalid('schema', `${label}.rdb_instances.${name}.partitions must list user_data, local, cache or storage`)
+    const at = `${label}.rdb_instances.${name}`
+    if (!name.trim() || name === '.' || name === '..' || /[/\\\0]/.test(name)) {
+      throw invalid('schema', `${label}.rdb_instances must use instance names without path components`)
     }
-    if (!['sqlite', 'postgres'].includes(String(database.backend))) {
-      throw invalid('schema', `${label}.rdb_instances.${name}.backend is invalid`)
+    const database = expectObject(raw, at)
+    assertKnownFields(database, ['backend', 'version', 'schema', 'connection', 'partitions'], at)
+    validateRdbPartitions(database.partitions, `${at}.partitions`, appType === 'service')
+    if (database.backend !== 'sqlite' && database.backend !== 'postgres') {
+      throw invalid('schema', `${at}.backend must be sqlite or postgres`)
     }
     if (database.version !== undefined) {
-      expectUint(
-        database.version,
-        `${label}.rdb_instances.${name}.version`,
-        Number.MAX_SAFE_INTEGER,
-      )
-    }
-    const schemas = validateStringMap(
-      database.schema ?? {},
-      `${label}.rdb_instances.${name}.schema`,
-    )
-    for (const backend of Object.keys(schemas)) {
-      if (!['sqlite', 'postgres'].includes(backend)) {
-        throw invalid('schema', `${label}.rdb_instances.${name}.schema.${backend} is invalid`)
+      const version = expectUint(database.version, `${at}.version`, Number.MAX_SAFE_INTEGER)
+      if (appType !== 'service' && version === 0) {
+        throw invalid('schema', `${at}.version must start at 1`)
       }
     }
-    optionalString(database.connection, `${label}.rdb_instances.${name}.connection`)
+    const schemas = validateStringMap(database.schema ?? {}, `${at}.schema`)
+    for (const backend of Object.keys(schemas)) {
+      if (!['sqlite', 'postgres'].includes(backend)) {
+        throw invalid('schema', `${at}.schema.${backend} is invalid`)
+      }
+    }
+    optionalString(database.connection, `${at}.connection`)
+    if (appType !== 'service' && database.backend === 'postgres' && database.connection) {
+      throw invalid('schema', `Omit ${at}.connection because the node supplies PostgreSQL credentials`)
+    }
   }
   validateBuckets(config, label)
   if (config.instance_volume !== undefined) {
@@ -638,7 +655,7 @@ export function validateAppDocShape(appDoc: Record<string, unknown>): void {
     throw invalid('appdoc', 'APPDOC.content_handlers must be an array')
   }
   if (appDoc.window !== undefined) validateAppWindow(appDoc.window, 'APPDOC.window')
-  validateServiceConfigTips(appDoc.service_config_tips, 'APPDOC.service_config_tips')
+  validateServiceConfigTips(appDoc.service_config_tips, 'APPDOC.service_config_tips', String(appDoc.app_type))
   const pkgList = expectObject(appDoc.pkg_list, 'APPDOC.pkg_list')
   if (Object.keys(pkgList).length === 0) {
     throw invalid('appdoc', 'APPDOC.pkg_list must not be empty')

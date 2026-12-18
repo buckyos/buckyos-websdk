@@ -5116,6 +5116,15 @@ async function doctorCommand(ctx, input) {
     try {
       const app = parseAppMeta(appMeta);
       const pikg2 = parsePikgMeta(pikgMeta, app);
+      const instances = app.service_config_tips.rdb_instances;
+      if (instances && Object.keys(instances).length) {
+        checks.push({
+          name: "rdb_backend",
+          status: "skipped",
+          backends: [...new Set(Object.values(instances).map((instance) => instance.backend))],
+          detail: "Offline validation checks the declaration only. Check backend support on the target node."
+        });
+      }
       const missingSources = [];
       for (const subpackage of Object.values(pikg2.sub_pkgs)) {
         if (subpackage.source.type !== "path")
@@ -6488,7 +6497,8 @@ function parseAppMeta(value) {
   const serviceConfig = developmentValidation(
     () => validateServiceConfigTips(
       value.service_config_tips ?? {},
-      "app.json.service_config_tips"
+      "app.json.service_config_tips",
+      categories[0]
     )
   );
   return {

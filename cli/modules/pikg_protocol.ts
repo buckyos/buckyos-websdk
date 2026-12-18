@@ -211,7 +211,7 @@ export const modelPackageInfoErrors: (value: unknown) => string[] = pikg.modelPa
 export const modelAppName: (catalogId: string, variant: string) => string = pikg.modelAppName
 export const packageMetaCyobj: (packageMeta: Record<string, unknown>) => Record<string, unknown> & { obj_id: string } = pikg.packageMetaCyobj
 export const validatePermissions: (value: unknown, label: string) => unknown[] = mapErrors(pikg.validatePermissions)
-export const validateServiceConfigTips: (value: unknown, label: string) => Record<string, unknown> = mapErrors(
+export const validateServiceConfigTips: (value: unknown, label: string, appType?: string) => Record<string, unknown> = mapErrors(
   pikg.validateServiceConfigTips,
 )
 export const appDocObjectId: (value: Record<string, unknown>) => string = mapErrors(pikg.appDocObjectId)

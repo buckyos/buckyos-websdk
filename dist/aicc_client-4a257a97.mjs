@@ -198,6 +198,7 @@ const AICC_CORE_METHODS = {
   HELPER_LLM_CHAT: "helper.llm_chat",
   HELPER_TEXT_TO_IMAGE: "helper.text_to_image",
   HELPER_VIDEO_GENERATE: "helper.video_generate",
+  INFERENCE_LOOKUP: "inference.lookup",
   CANCEL: "cancel"
 };
 const AICC_MANAGEMENT_METHODS = {
@@ -263,6 +264,7 @@ const AICC_API_TOKEN_METHODS = {
   API_TOKEN_REVOKE: "api_token.revoke"
 };
 const AICC_METHODS = { ...AICC_AI_METHODS, ...AICC_CORE_METHODS, ...AICC_MANAGEMENT_METHODS, ...AICC_POLICY_METHODS, ...AICC_ROUTING_METHODS, ...AICC_API_TOKEN_METHODS, ...AICC_VOICE_METHODS };
+const INFERENCE_HELPERS = [AICC_CORE_METHODS.HELPER_LLM_CHAT, AICC_CORE_METHODS.HELPER_TEXT_TO_IMAGE, AICC_CORE_METHODS.HELPER_VIDEO_GENERATE];
 const AICC_FEATURES = {
   PLAN: "plan",
   TOOL_CALL: "tool_call",
@@ -335,7 +337,7 @@ function validateAudioCaption(r) {
     throw new RPCError("language must be a BCP 47 tag such as zh-CN");
 }
 const PROVIDER_ACCESS_DISABLED_REASON = "provider_access_disabled";
-const AICC_CONTRACT_VERSION = 1;
+const AICC_CONTRACT_VERSION = 2;
 const AICC_CONTRACT_VERSION_PARAM = "aicc_contract_version";
 const AICC_API_TOKEN_PREFIX = "bkai_";
 function isAiccApiTokenId(value) {
@@ -386,6 +388,22 @@ function logical(value) {
   if (!(value == null ? void 0 : value.trim()) || value.includes("@"))
     throw new RPCError("logical_model must be a non-empty logical path without `@`");
 }
+function validateInferenceKey(key) {
+  if (typeof key !== "string" || !key.trim() || new TextEncoder().encode(key).length > 256) {
+    throw new RPCError("idempotency_key must be non-empty and at most 256 UTF-8 bytes");
+  }
+}
+function newInferenceKey() {
+  var _a;
+  if (typeof ((_a = globalThis.crypto) == null ? void 0 : _a.getRandomValues) !== "function") {
+    throw new RPCError("crypto.getRandomValues is unavailable. Provide a unique idempotency_key for this inference.");
+  }
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  return "aicc-" + Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+function inferenceEnded(status) {
+  return status.state === "succeeded" || status.state === "failed" || status.state === "cancelled";
+}
 function strict(request, allowed) {
   for (const key of Object.keys(request))
     if (!allowed.includes(key))
@@ -428,6 +446,7 @@ const schemas = {
   [AICC_CORE_METHODS.HELPER_LLM_CHAT]: ["logical_model", "trace_id", "execution_mode", "requirements", "disable", "policy", "messages", "tools", "response_format", "temperature", "top_p", "max_output_tokens", "seed", "stop", "output", "idempotency_key", "task_options", "route_group"],
   [AICC_CORE_METHODS.HELPER_TEXT_TO_IMAGE]: ["logical_model", "trace_id", "execution_mode", "requirements", "disable", "policy", "prompt", "negative_prompt", "n", "aspect_ratio", "size", "quality", "style", "seed", "output", "idempotency_key", "task_options", "route_group"],
   [AICC_CORE_METHODS.HELPER_VIDEO_GENERATE]: ["logical_model", "trace_id", "execution_mode", "requirements", "disable", "policy", "prompt", "negative_prompt", "conditions", "output", "seed", "idempotency_key", "task_options", "route_group"],
+  [AICC_CORE_METHODS.INFERENCE_LOOKUP]: ["method", "idempotency_key"],
   [AICC_CORE_METHODS.CANCEL]: ["task_id"],
   [AICC_MANAGEMENT_METHODS.SERVICE_RELOAD_SETTINGS]: [],
   [AICC_MANAGEMENT_METHODS.USAGE_QUERY]: ["time_range", "filters", "group_by", "time_bucket", "output_mode", "limit", "cursor", "zone_wide"],
@@ -468,6 +487,64 @@ class AiccClient {
   inference(method, request) {
     exact(request.exact_model);
     return this.call(method, request);
+  }
+  lookupInference(r) {
+    if (!isAiccAiMethod(r.method) && !INFERENCE_HELPERS.includes(r.method)) {
+      throw new RPCError("lookup requires an inference method");
+    }
+    validateInferenceKey(r.idempotency_key);
+    return this.call(AICC_CORE_METHODS.INFERENCE_LOOKUP, r);
+  }
+  async cancelInference(getStatus) {
+    var _a;
+    let status = await getStatus();
+    for (const delayMs of [25, 75, 200]) {
+      if (status.state !== "not_found")
+        break;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      status = await getStatus();
+    }
+    if (status.state === "not_found")
+      return { accepted: false, outcome: "not_found", status };
+    if (inferenceEnded(status))
+      return { accepted: false, outcome: "already_ended", status };
+    if (!status.task_id)
+      throw new RPCError("inference.lookup returned an active task without task_id");
+    try {
+      const { accepted } = await this.cancel(status.task_id);
+      if (accepted)
+        return { accepted: true, outcome: "accepted", status };
+    } catch (error) {
+      if (((_a = aiccErrorOf(error)) == null ? void 0 : _a.code) !== "unsupported_operation")
+        throw error;
+      return { accepted: false, outcome: "unsupported", status };
+    }
+    status = await getStatus();
+    return { accepted: false, outcome: inferenceEnded(status) ? "already_ended" : "not_accepted", status };
+  }
+  inferenceHandle(method, idempotencyKey, result) {
+    void result.catch(() => {
+    });
+    const getStatus = () => this.lookupInference({ method, idempotency_key: idempotencyKey });
+    let pending;
+    return {
+      idempotencyKey,
+      result,
+      getStatus,
+      cancel: () => pending ?? (pending = this.cancelInference(getStatus).finally(() => {
+        pending = void 0;
+      }))
+    };
+  }
+  helperLlmChatWithHandle(r) {
+    const key = r.idempotency_key ?? newInferenceKey();
+    validateInferenceKey(key);
+    return this.inferenceHandle(AICC_CORE_METHODS.HELPER_LLM_CHAT, key, this.helperLlmChat({ ...r, idempotency_key: key }));
+  }
+  chatCompletionsCreateWithHandle(r) {
+    const key = r.idempotency_key ?? newInferenceKey();
+    validateInferenceKey(key);
+    return this.inferenceHandle(AICC_AI_METHODS.CHAT_COMPLETIONS_CREATE, key, this.chatCompletionsCreate({ ...r, idempotency_key: key }));
   }
   routeResolve(r) {
     logical(r.logical_model);
@@ -1080,8 +1157,8 @@ export {
   validateVideoEdit as G,
   videoGenerationRequirement as H,
   kRPCClient as I,
-  RPC_HTTP_ERROR_CODE as J,
-  RPC_TRANSPORT_ERROR_CODE as K,
+  RPC_TRANSPORT_ERROR_CODE as J,
+  RPC_HTTP_ERROR_CODE as K,
   PROVIDER_ACCESS_DISABLED_REASON as P,
   RPCError as R,
   AICC_SERVICE_SERVICE_NAME as a,
@@ -1111,4 +1188,4 @@ export {
   AiccClient as y,
   decisionRequirements as z
 };
-//# sourceMappingURL=aicc_client-c43e5f3e.mjs.map
+//# sourceMappingURL=aicc_client-4a257a97.mjs.map

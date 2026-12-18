@@ -35,7 +35,7 @@ var __privateMethod = (obj, member, method) => {
   return method;
 };
 var _listener, _listeners, _cancelled, _allowInsecure, _gzip, _headers, _method, _timeout, _url, _body, _bodyType, _creds, _preflight, _process, _retry, _signal, _throttle, _getUrlFunc, _send, send_fn, _statusCode, _statusMessage, _headers2, _body2, _request, _error, _names, _data, _dataLength, _writeData, writeData_fn, _data2, _offset, _bytesRead, _parent, _maxInflation, _incrementBytesRead, incrementBytesRead_fn, _peekBytes, peekBytes_fn, _a, _r, _s, _v, _networkV, _privateKey, _options, _type, _to, _data3, _nonce, _gasLimit, _gasPrice, _maxPriorityFeePerGas, _maxFeePerGas, _value, _chainId, _sig, _accessList, _maxFeePerBlobGas, _blobVersionedHashes, _kzg, _blobs, _auths, _blobWrapperVersion, _getSerialized, getSerialized_fn, _types, _fullTypes, _encoderCache, _getEncoder, getEncoder_fn, _offset2, _tokens, _subTokenString, subTokenString_fn, _walkAsync, walkAsync_fn, _getCoder, getCoder_fn, _errors, _events, _functions, _abiCoder, _getFunction, getFunction_fn, _getEvent, getEvent_fn, _transactions, _logs, _startBlock, _iface, _iface2, _filter, _b, _supports2544, _resolver, _fetch, fetch_fn, _getResolver, getResolver_fn, _url2, _processFunc, _name, _chainId2, _plugins, _provider, _poller, _interval, _blockNumber, _poll, poll_fn, _provider2, _poll2, _running, _tag, _lastBlock, _filter2, _hash, _provider3, _filter3, _poller2, _running2, _blockNumber2, _poll3, poll_fn2, _subs, _plugins2, _pausedState, _destroyed, _networkPromise, _anyNetwork, _performCache, _lastBlockNumber, _nextTimer, _timers, _disableCcipRead, _requestRate, _requestTimes, _options2, _getDelay, getDelay_fn, _perform, perform_fn, _call, call_fn, _checkNetwork, checkNetwork_fn, _getAccountValue, getAccountValue_fn, _getBlock, getBlock_fn, _hasSub, hasSub_fn, _getSub, getSub_fn, _throwUnsupported, throwUnsupported_fn, _provider4, _filterIdPromise, _poller3, _running3, _network, _hault, _poll4, poll_fn3, _teardown, teardown_fn, _event, _options3, _nextId, _payloads, _drainTimer, _notReady, _network2, _pendingDetectNetwork, _scheduleDrain, scheduleDrain_fn, _pollingInterval, _connect, _signingKey, _data4, _checksum, _words, _loadWords, loadWords_fn, _account, account_fn, _fromSeed, fromSeed_fn, _fromAccount, fromAccount_fn;
-import { R as RPCError, I as kRPCClient, y as AiccClient } from "./aicc_client-c43e5f3e.mjs";
+import { R as RPCError, I as kRPCClient, y as AiccClient } from "./aicc_client-4a257a97.mjs";
 import { s as DID$1, N as NODE_IDENTITY_SCHEMA_V2, e as isBuckyOSLocalNodeIdentityConfig, l as parseBuckyOSOwnerDocument, t as canonicalize, u as ht, v as signJwtEdDSA, F as FileObject, A as ACTION_TYPE_DOWNLOAD, w as ACTION_TYPE_INSTALLED, x as ACTION_TYPE_LIKED, y as ACTION_TYPE_PURCHASED, z as ACTION_TYPE_SHARED, B as ACTION_TYPE_UNLIKED, C as ACTION_TYPE_VIEWED, E as BaseContentObject, G as CYFS_CONTENT_TYPE_NAMED_OBJECT_JSON, H as CYFS_CONTENT_TYPE_NAMED_OBJECT_JWT, I as ChunkId, J as ChunkType, K as DEFAULT_HASH_METHOD, L as DirObject, M as HashMethod, O as InclusionProof, P as KnownStandardObject, Q as MSG_OBJECT_RESERVED_KEYS, R as MSG_REACTION_KEY_MAX_BYTES, S as MSG_SESSION_ID_MAX_CHARS, T as NamedObjectBase, U as NdnError, V as OBJ_TYPE_ACTION, W as OBJ_TYPE_CHUNK_LIST, X as OBJ_TYPE_DIR, Y as OBJ_TYPE_FILE, Z as OBJ_TYPE_INCLUSION_PROOF, _ as OBJ_TYPE_LIST, $ as OBJ_TYPE_MSG, a0 as OBJ_TYPE_OBJMAP, a1 as OBJ_TYPE_PACK, a2 as OBJ_TYPE_PATH, a3 as OBJ_TYPE_PKG, a4 as OBJ_TYPE_RECEIPT, a5 as OBJ_TYPE_RELATION, a6 as ObjId, a7 as PathObject, a8 as RELATION_TYPE_PART_OF, a9 as RELATION_TYPE_SAME, aa as RelationObject, ab as SimpleChunkList, ac as SimpleMapItem, ad as SimpleObjectMap, ae as actionObjectFromJson, af as base32Decode, ag as base32Encode, ah as buildNamedObjectByJson, ai as buildNamedObjectByJwt, aj as buildObjId, ak as bytesToHex$3, al as calcPkgMetaObjId, am as canonicalizeJson, an as decodeMsgObjectJwt, ao as extractObjIdByPath, ap as hexToBytes$1, aq as isCyfsNamedObjectContentType, ar as isValidMsgSessionId, as as loadNamedObj, at as loadNamedObjAndVerify, au as loadNamedObjectFromObjStr, av as msgJwtKidDid, aw as msgObjectFromJsonChecked, ax as namedObjectEncodingFromContentType, ay as normalizePackageMetaForObjId, az as randomMsgNonce, aA as receiptObjFromJson, aB as sha256Bytes, aC as sha256Utf8, aD as toCanonicalJsonString, aE as validateMsgObject, aF as varintDecode, aG as varintEncode, aH as verifyMsgObjectJwt, aI as verifyNamedObject, aJ as verifyNamedObjectFromJwt, aK as verifyNamedObjectFromStr, aL as getPublicKeyXFromPrivatePem, aM as base64UrlDecodeToBytes, aN as verifyJwtEdDSA, aO as base64UrlDecodeToString } from "./ndn_types-3bdb04a8.mjs";
 import { m as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, c7 as EVENT_ATTENDANCE, c8 as EVENT_MAX_EXDATE, c9 as EVENT_OBJECT_RESERVED_KEYS, ca as EVENT_STATUS, cb as FEED_ACTS, cc as FEED_COMMENT_TYPES, cd as FEED_KINDS, ce as FEED_MAX_INLINE_TEXT, cf as FEED_MAX_MEDIA_PARTS, cg as FEED_MAX_MENTIONS, ch as FEED_MAX_OBJECT_BYTES, ci as FEED_MAX_SOURCE_NAME, cj as FEED_MAX_STATUS_PRESET, ck as FEED_MAX_STATUS_TEXT, cl as FEED_MAX_TAG_CHARS, cm as FEED_NOUN_TYPES, cn as FEED_OBJECT_RESERVED_KEYS, co as FEED_TAG_LIMITS, cp as MAIL_MAX_ATTACHMENTS, cq as MAIL_MAX_HEADER, cr as MAIL_MAX_RECIPIENTS, cs as MAIL_MAX_REFERENCES, ct as MAIL_MAX_TEXT, cu as MAIL_OBJECT_RESERVED_KEYS, cv as OBJ_TYPE_EVENT, cw as OBJ_TYPE_FEED, cx as OBJ_TYPE_FOOTPRINT, cy as OBJ_TYPE_MAIL, cz as OBJ_TYPE_ORDER, cA as OBJ_TYPE_PRODUCT, cB as ORDER_CHARGE_KIND, cC as ORDER_DOCUMENT_KIND, cD as ORDER_FINAL_STATUS, cE as ORDER_MAX_ITEMS, cF as ORDER_MAX_QUANTITY, cG as ORDER_OBJECT_RESERVED_KEYS, cH as ORDER_SHIPMENT_STATUS, cI as ORDER_STATUS, cJ as PARTY_RSVP, cK as PRODUCT_AVAILABILITY, cL as PRODUCT_CONDITION, cM as PRODUCT_OBJECT_RESERVED_KEYS, cN as RECORD_MAX_IMAGES, cO as RECORD_MAX_OBJECT_BYTES, cP as RECORD_MAX_SAFE_INTEGER, cQ as RECORD_MAX_URL_CHARS, cR as RECORD_MAX_VARIANT_ITEMS, cS as RECORD_OBJ_TYPES, cT as buildFootprint, cU as cleanLine, cV as cleanPara, cW as currencyMinorUnits, cX as eventObjectFromJsonChecked, cY as feedChildObjs, cZ as feedCommentTarget, c_ as feedObjectFromJsonChecked, c$ as feedObjectId, d0 as feedTagDimension, d1 as feedTagValue, d2 as footprintChildObjs, d3 as footprintFromObjDataChecked, d4 as footprintIdentityKey, d5 as footprintObjectFromJsonChecked, d6 as gtinCheckDigitOk, d7 as isFileRef, d8 as isLocalDatetime, d9 as isRecordDate, da as isRecordSite, db as mailObjectFromJsonChecked, dc as moneyFromDecimal, dd as newFootprintVisitId, de as normalizeGtin, df as orderObjectFromJsonChecked, dg as productObjectFromJsonChecked, dh as pruneEmpty, di as recordChildObjs, dj as recordKey, dk as recordObjectFromJsonChecked, dl as recordObjectId, dm as recordSiteOf, dn as validateEventObject, dp as validateFeedMentions, dq as validateFeedObject, dr as validateFeedTags, ds as validateFeedUserStatus, dt as validateFootprintObject, du as validateMailObject, dv as validateOrderObject, dw as validateProductObject, dx as validateRecordObject, dy as verifyFootprintJwt, bS as verifyBundle, a9 as recordRefId, a5 as orderKeyBetween, a8 as recordRef, ab as setValuesOps, a4 as isOrderKey, a_ as parseRelativeInput, a7 as newRecordId, ac as insertRecordOp, ad as deleteRecordsOp, k as commitOverLimit, V as AIWS_PROTOCOL_VERSION, a as AiwsFailure, l as commitWithParts } from "./aiws_ext-ca19a95e.mjs";
 import { sniffMagic, mediaTypeFromExtension, extensionOf, stripMediaTypeParams, heifImageSize, isoBoxes, ContentRegistryClient } from "./content.mjs";
@@ -2700,6 +2700,8 @@ function createRuntimeProfile(runtimeType) {
 }
 class BuckyOSRuntime {
   constructor(config) {
+    this.appLoginAssertion = null;
+    this.managedRenewal = null;
     const normalizedOwnerUserId = trimToNull$2(config.ownerUserId) ?? trimToNull$2(config.userid);
     this.config = {
       ...DEFAULT_CONFIG,
@@ -2836,6 +2838,7 @@ class BuckyOSRuntime {
   }
   clearAuthState() {
     this.authStateRevision += 1;
+    this.appLoginAssertion = null;
     this.sessionToken = null;
     this.refreshToken = null;
     this.stopAutoRenew();
@@ -2911,7 +2914,16 @@ class BuckyOSRuntime {
     if (!this.profile.supportsManagedSessionRenewal()) {
       return;
     }
-    const sessionToken = this.sessionToken;
+    if (!this.managedRenewal) {
+      this.managedRenewal = this.renewManagedSession().finally(() => {
+        this.managedRenewal = null;
+      });
+    }
+    return this.managedRenewal;
+  }
+  async renewManagedSession() {
+    const revision = this.authStateRevision;
+    const sessionToken = this.sessionToken ?? this.appLoginAssertion;
     if (!sessionToken) {
       return;
     }
@@ -2930,9 +2942,21 @@ class BuckyOSRuntime {
       jwt: sessionToken,
       target: this.getAuthTarget()
     });
-    this.sessionToken = trimToNull$2(tokenPair.session_token);
+    if (revision !== this.authStateRevision)
+      return;
+    const nextToken = trimToNull$2(tokenPair.session_token);
+    if (!nextToken)
+      throw new Error("verify-hub returned no session token");
+    if (this.appLoginAssertion) {
+      const next = parseSessionTokenClaims(nextToken);
+      if ((next == null ? void 0 : next.iss) !== "verify-hub" || next.principal_kind !== "app" || next.target_kind !== "app" || next.token_use !== "session") {
+        throw new Error("verify-hub did not issue an AppService session");
+      }
+    }
+    this.validateSessionToken(nextToken);
+    this.appLoginAssertion = null;
+    this.sessionToken = nextToken;
     this.refreshToken = trimToNull$2(tokenPair.refresh_token);
-    this.validateSessionToken();
   }
   async ensureSessionTokenReady() {
     if (this.usesBrowserSessionRefresh()) {
@@ -2948,8 +2972,18 @@ class BuckyOSRuntime {
     return this.sessionToken;
   }
   ensureAppServiceSessionToken() {
-    if (!this.sessionToken) {
-      this.sessionToken = this.loadAppServiceSessionTokenFromEnv();
+    if (this.sessionToken)
+      return;
+    const token = this.loadAppServiceSessionTokenFromEnv();
+    const claims = parseSessionTokenClaims(token);
+    if ((claims == null ? void 0 : claims.iss) && claims.iss !== "verify-hub" && claims.token_use === void 0 && claims.target_kind === void 0 && claims.app_instance_id === void 0) {
+      const target = this.getAuthTarget();
+      if (claims.appid !== this.getAppId() || claims.sub !== this.getOwnerUserId() || target.kind !== "app" || target.app_instance_id !== this.getAppInstanceId()) {
+        throw new Error("AppService login assertion does not match the app instance");
+      }
+      this.appLoginAssertion = token;
+    } else {
+      this.sessionToken = token;
     }
   }
   async ensureAppClientSessionToken() {
@@ -3032,11 +3066,11 @@ class BuckyOSRuntime {
       this.config.zoneHost = zoneHost;
     }
   }
-  validateSessionToken() {
-    if (!this.sessionToken) {
+  validateSessionToken(token = this.sessionToken) {
+    if (!token) {
       return;
     }
-    const claims = parseSessionTokenClaims(this.sessionToken);
+    const claims = parseSessionTokenClaims(token);
     if (this.config.runtimeType === "AppService" && !claims) {
       throw new Error("AppService session token must be a JWT with identity claims");
     }
@@ -3312,7 +3346,7 @@ class BuckyOSRuntime {
     if (explicitClientDir) {
       roots.push(explicitClientDir);
     }
-    const homeDir = trimToNull$2(env.HOME) ?? trimToNull$2(env.USERPROFILE) ?? trimToNull$2((_a2 = os.homedir) == null ? void 0 : _a2.call(os));
+    const homeDir = trimToNull$2(env.HOME) ?? trimToNull$2(env.USERPROFILE) ?? (this.config.runtimeType === "AppService" ? null : trimToNull$2((_a2 = os.homedir) == null ? void 0 : _a2.call(os)));
     if (homeDir) {
       roots.push(path.join(homeDir, ".buckyos"));
       roots.push(path.join(homeDir, ".buckycli"));
@@ -4539,6 +4573,16 @@ class BuckyOSSDK {
     var _a2;
     return ((_a2 = this.currentRuntime) == null ? void 0 : _a2.getDataDir()) ?? null;
   }
+  /** Pin long-lived clients to this SDK's runtime, even if another module becomes active. */
+  createSessionTokenProvider() {
+    const runtime = this.currentRuntime;
+    return async () => {
+      if (!runtime || runtime !== this.currentRuntime || !runtime.getSessionToken())
+        return null;
+      const token = await runtime.ensureSessionTokenReady();
+      return runtime === this.currentRuntime ? token : null;
+    };
+  }
   attachEvent(eventName, callback) {
   }
   removeEvent(cookieId) {
@@ -5072,6 +5116,7 @@ function createSDKModule(target) {
   };
   return {
     ...api,
+    createSessionTokenProvider: sdk.createSessionTokenProvider.bind(sdk),
     buckyos: {
       kRPCClient,
       AuthClient,
@@ -31556,7 +31601,27 @@ function validateBuckets(config, label) {
     throw invalid("schema", `${label}.storage_quota_mib is required when app_data or temp buckets are declared`);
   }
 }
-function validateServiceConfigTips(value, label) {
+function validateRdbPartitions(value, label, systemService) {
+  if (value === void 0)
+    return;
+  const allowed = systemService ? ["user_data", "cache", "local", "storage"] : ["user_data", "cache"];
+  const hint = `Choose one or more of ${allowed.join(", ")}`;
+  if (!Array.isArray(value) || value.length === 0) {
+    throw invalid("schema", `${label} must be a non-empty array. ${hint}`);
+  }
+  const seen = /* @__PURE__ */ new Set();
+  for (const [index2, item] of value.entries()) {
+    if (typeof item !== "string" || !allowed.includes(item)) {
+      const reason = typeof item === "string" ? `does not allow ${JSON.stringify(item)}` : "must be a string";
+      throw invalid("schema", `${label}[${index2}] ${reason}. ${hint}`);
+    }
+    if (seen.has(item)) {
+      throw invalid("schema", `${label}[${index2}] repeats ${item}. Remove the duplicate`);
+    }
+    seen.add(item);
+  }
+}
+function validateServiceConfigTips(value, label, appType) {
   const config = expectObject(value, label);
   for (const field of [
     "service_endpoints",
@@ -31650,36 +31715,32 @@ function validateServiceConfigTips(value, label) {
   for (const [name, raw] of Object.entries(
     expectObject(config.rdb_instances ?? {}, `${label}.rdb_instances`)
   )) {
-    const database = expectObject(raw, `${label}.rdb_instances.${name}`);
-    assertKnownFields(
-      database,
-      ["backend", "version", "schema", "connection", "partitions"],
-      `${label}.rdb_instances.${name}`
-    );
-    const partitions = database.partitions;
-    if (partitions !== void 0 && (!Array.isArray(partitions) || partitions.some((item) => !["user_data", "local", "cache", "storage"].includes(item)))) {
-      throw invalid("schema", `${label}.rdb_instances.${name}.partitions must list user_data, local, cache or storage`);
+    const at = `${label}.rdb_instances.${name}`;
+    if (!name.trim() || name === "." || name === ".." || /[/\\\0]/.test(name)) {
+      throw invalid("schema", `${label}.rdb_instances must use instance names without path components`);
     }
-    if (!["sqlite", "postgres"].includes(String(database.backend))) {
-      throw invalid("schema", `${label}.rdb_instances.${name}.backend is invalid`);
+    const database = expectObject(raw, at);
+    assertKnownFields(database, ["backend", "version", "schema", "connection", "partitions"], at);
+    validateRdbPartitions(database.partitions, `${at}.partitions`, appType === "service");
+    if (database.backend !== "sqlite" && database.backend !== "postgres") {
+      throw invalid("schema", `${at}.backend must be sqlite or postgres`);
     }
     if (database.version !== void 0) {
-      expectUint(
-        database.version,
-        `${label}.rdb_instances.${name}.version`,
-        Number.MAX_SAFE_INTEGER
-      );
-    }
-    const schemas = validateStringMap(
-      database.schema ?? {},
-      `${label}.rdb_instances.${name}.schema`
-    );
-    for (const backend of Object.keys(schemas)) {
-      if (!["sqlite", "postgres"].includes(backend)) {
-        throw invalid("schema", `${label}.rdb_instances.${name}.schema.${backend} is invalid`);
+      const version2 = expectUint(database.version, `${at}.version`, Number.MAX_SAFE_INTEGER);
+      if (appType !== "service" && version2 === 0) {
+        throw invalid("schema", `${at}.version must start at 1`);
       }
     }
-    optionalString(database.connection, `${label}.rdb_instances.${name}.connection`);
+    const schemas = validateStringMap(database.schema ?? {}, `${at}.schema`);
+    for (const backend of Object.keys(schemas)) {
+      if (!["sqlite", "postgres"].includes(backend)) {
+        throw invalid("schema", `${at}.schema.${backend} is invalid`);
+      }
+    }
+    optionalString(database.connection, `${at}.connection`);
+    if (appType !== "service" && database.backend === "postgres" && database.connection) {
+      throw invalid("schema", `Omit ${at}.connection because the node supplies PostgreSQL credentials`);
+    }
   }
   validateBuckets(config, label);
   if (config.instance_volume !== void 0) {
@@ -31876,7 +31937,7 @@ function validateAppDocShape(appDoc) {
   }
   if (appDoc.window !== void 0)
     validateAppWindow(appDoc.window, "APPDOC.window");
-  validateServiceConfigTips(appDoc.service_config_tips, "APPDOC.service_config_tips");
+  validateServiceConfigTips(appDoc.service_config_tips, "APPDOC.service_config_tips", String(appDoc.app_type));
   const pkgList = expectObject(appDoc.pkg_list, "APPDOC.pkg_list");
   if (Object.keys(pkgList).length === 0) {
     throw invalid("appdoc", "APPDOC.pkg_list must not be empty");
@@ -36053,4 +36114,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-76c573a5.mjs.map
+//# sourceMappingURL=aiws_write-5726fde2.mjs.map

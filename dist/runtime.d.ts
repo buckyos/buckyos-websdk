@@ -91,6 +91,8 @@ export declare class BuckyOSRuntime {
     private refreshToken;
     private renewTimer;
     private browserRefreshPromise;
+    private appLoginAssertion;
+    private managedRenewal;
     private authStateRevision;
     private initialized;
     private profile;
@@ -132,6 +134,7 @@ export declare class BuckyOSRuntime {
     updateMySettings(jsonPath: string, settings: unknown): Promise<void>;
     updateAllMySettings(settings: unknown): Promise<void>;
     renewTokenFromVerifyHub(): Promise<void>;
+    private renewManagedSession;
     ensureSessionTokenReady(): Promise<string | null>;
     ensureAppServiceSessionToken(): void;
     ensureAppClientSessionToken(): Promise<void>;

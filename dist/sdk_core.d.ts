@@ -45,6 +45,8 @@ export declare class BuckyOSSDK {
     getAppDid(): string | null;
     getAppInstanceId(): string | null;
     getAppDataDir(): string | null;
+    /** Pin long-lived clients to this SDK's runtime, even if another module becomes active. */
+    createSessionTokenProvider(): () => Promise<string | null>;
     attachEvent(eventName: string, callback: Function): void;
     removeEvent(cookieId: string): void;
     getKEventClient(): KEventClient;
@@ -101,6 +103,7 @@ export declare class BuckyOSSDK {
     private detectEnvironmentRuntimeType;
 }
 export declare function createSDKModule(target: SDKTarget): {
+    createSessionTokenProvider: () => () => Promise<string | null>;
     buckyos: {
         hashPassword: typeof hashPassword;
         getRuntimeEnvironment: typeof getRuntimeEnvironment;

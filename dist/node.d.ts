@@ -1,4 +1,5 @@
 import { hashPassword } from './account';
+export declare const openRdb: (name: string, options?: import("./rdb_client").RdbOpenOptions) => Promise<import("./rdb_client").RdbDatabase>;
 export declare const buckyos: {
     hashPassword: typeof hashPassword;
     getRuntimeEnvironment: typeof import("./runtime_env").getRuntimeEnvironment;
@@ -45,7 +46,11 @@ export declare const buckyos: {
     getRepoClient: () => import("./repo_client").RepoClient;
     kRPCClient: typeof import("./krpc_client").kRPCClient;
     AuthClient: typeof import("./auth_client").AuthClient;
+} & {
+    openRdb: (name: string, options?: import("./rdb_client").RdbOpenOptions) => Promise<import("./rdb_client").RdbDatabase>;
 };
+export { RdbError } from './rdb_client';
+export type { RdbBackend, RdbPartition, RdbOpenOptions, RdbValue, RdbRow, RdbExecuteResult, RdbTransaction, RdbDatabase, } from './rdb_client';
 export declare const initBuckyOS: (appid?: string, config?: import("./runtime").BuckyOSConfig | null) => Promise<void>;
 export declare const getBuckyOSConfig: () => import("./runtime").BuckyOSConfig | null;
 export declare const getRuntimeType: () => import("./runtime").RuntimeType;
