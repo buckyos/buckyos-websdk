@@ -31601,6 +31601,58 @@ function validateBuckets(config, label) {
     throw invalid("schema", `${label}.storage_quota_mib is required when app_data or temp buckets are declared`);
   }
 }
+function portableSegment(segment) {
+  if (!segment || segment.trim() !== segment || segment.endsWith(".") || segment.startsWith(".node-updater-") || /[\p{Cc}/\\:?*$%<>"|]/u.test(segment)) {
+    return false;
+  }
+  const base = segment.split(".")[0].trimEnd().replace(/[A-Z]/g, (c) => c.toLowerCase());
+  return !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(base);
+}
+function appSqliteFiles(name, connection, partitions) {
+  if (!connection)
+    return partitions.map((part) => `${part}/${name}.db`);
+  const body = connection.startsWith("sqlite://") ? connection.slice("sqlite://".length) : connection.startsWith("sqlite:") ? connection.slice("sqlite:".length) : connection;
+  const path = body.endsWith("?mode=rwc") ? body.slice(0, -"?mode=rwc".length) : body;
+  const prefix = ["$partdata/", "$appdata/"].find((item) => path.startsWith(item));
+  if (!prefix)
+    return "outside_partition";
+  const relative = path.slice(prefix.length);
+  const segments = relative.split("/");
+  const fill = (part) => (segment) => segment.split("$partition").join(part).split("$instance").join(name);
+  if (!segments.map(fill("user_data")).every(portableSegment))
+    return "outside_partition";
+  return partitions.map(
+    (part) => `${prefix === "$appdata/" ? "user_data" : part}/${segments.map(fill(part)).join("/")}`
+  );
+}
+function assertSeparateSqliteFiles(files, label) {
+  const claimed = /* @__PURE__ */ new Map();
+  for (const name of [...files.keys()].sort()) {
+    for (const file of files.get(name)) {
+      const key = file.toLowerCase().normalize("NFC");
+      const other = claimed.get(key);
+      if (other !== void 0) {
+        throw invalid(
+          "schema",
+          `${label}.rdb_instances.${other} and ${name} use the same database file. Choose a separate database for each instance`
+        );
+      }
+      claimed.set(key, name);
+    }
+  }
+  for (const [key, name] of claimed) {
+    const parts = key.split("/");
+    for (let end = parts.length - 1; end > 1; end -= 1) {
+      const other = claimed.get(parts.slice(0, end).join("/"));
+      if (other !== void 0) {
+        throw invalid(
+          "schema",
+          `${label}.rdb_instances.${name} puts its database inside the database path of ${other}. Choose a separate database for each instance`
+        );
+      }
+    }
+  }
+}
 function validateRdbPartitions(value, label, systemService) {
   if (value === void 0)
     return;
@@ -31712,6 +31764,7 @@ function validateServiceConfigTips(value, label, appType) {
       validateStringMap(mount.reason, `${label}.${field}.${name}.reason`);
     }
   }
+  const sqliteFiles = /* @__PURE__ */ new Map();
   for (const [name, raw] of Object.entries(
     expectObject(config.rdb_instances ?? {}, `${label}.rdb_instances`)
   )) {
@@ -31726,8 +31779,11 @@ function validateServiceConfigTips(value, label, appType) {
       throw invalid("schema", `${at}.backend must be sqlite or postgres`);
     }
     const managedSqlite = appType !== "service" && database.backend === "sqlite";
-    if (managedSqlite && (name !== name.trim() || name.endsWith(".") || name.startsWith(".node-updater-") || /[\p{Cc}:?*$%<>"|]/u.test(name))) {
-      throw invalid("schema", `${label}.rdb_instances must use plain SQLite instance names without reserved characters`);
+    if (managedSqlite && !portableSegment(name)) {
+      throw invalid(
+        "schema",
+        `${at} is not a portable SQLite instance name. Use a plain name without reserved characters or Windows device names such as con, nul or com1`
+      );
     }
     if (database.version !== void 0) {
       const version2 = expectUint(database.version, `${at}.version`, managedSqlite ? 2147483647 : Number.MAX_SAFE_INTEGER);
@@ -31745,10 +31801,22 @@ function validateServiceConfigTips(value, label, appType) {
     if (managedSqlite && typeof database.connection === "string" && database.connection.includes("$appdata") && Array.isArray(database.partitions) && database.partitions.includes("cache")) {
       throw invalid("schema", `${at}.connection uses $appdata outside user_data. Omit it or use $partdata`);
     }
+    if (managedSqlite) {
+      const partitions = database.partitions ?? ["user_data"];
+      const files = appSqliteFiles(name, database.connection ?? "", partitions);
+      if (files === "outside_partition") {
+        throw invalid(
+          "schema",
+          `${at}.connection must name a private file under $partdata or $appdata. Omit it, or use a path such as sqlite:$partdata/${name}.db`
+        );
+      }
+      sqliteFiles.set(name, files);
+    }
     if (appType !== "service" && database.backend === "postgres" && database.connection) {
       throw invalid("schema", `Omit ${at}.connection because the node supplies PostgreSQL credentials`);
     }
   }
+  assertSeparateSqliteFiles(sqliteFiles, label);
   validateBuckets(config, label);
   if (config.instance_volume !== void 0) {
     const volume = expectObject(config.instance_volume, `${label}.instance_volume`);
@@ -36121,4 +36189,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-1a806299.mjs.map
+//# sourceMappingURL=aiws_write-c1f520a7.mjs.map

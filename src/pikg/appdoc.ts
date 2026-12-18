@@ -289,6 +289,75 @@ function validateBuckets(config: Record<string, unknown>, label: string): void {
   }
 }
 
+// Match rdb_mgr::app::valid_segment, which the node applies to App SQLite
+// instance names and to each segment of their database paths.
+function portableSegment(segment: string): boolean {
+  if (
+    !segment || segment.trim() !== segment || segment.endsWith('.') ||
+    segment.startsWith('.node-updater-') || /[\p{Cc}/\\:?*$%<>"|]/u.test(segment)
+  ) {
+    return false
+  }
+  const base = segment.split('.')[0].trimEnd().replace(/[A-Z]/g, (c) => c.toLowerCase())
+  return !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(base)
+}
+
+// Match rdb_mgr::app::validate_app_config and layout. Returns the database
+// file of each partition, relative to the partition directory, or a reason.
+// $appdata is the user_data directory. Partition directories never nest.
+function appSqliteFiles(
+  name: string,
+  connection: string,
+  partitions: string[],
+): string[] | 'outside_partition' {
+  if (!connection) return partitions.map((part) => `${part}/${name}.db`)
+  const body = connection.startsWith('sqlite://')
+    ? connection.slice('sqlite://'.length)
+    : connection.startsWith('sqlite:') ? connection.slice('sqlite:'.length) : connection
+  const path = body.endsWith('?mode=rwc') ? body.slice(0, -'?mode=rwc'.length) : body
+  const prefix = ['$partdata/', '$appdata/'].find((item) => path.startsWith(item))
+  if (!prefix) return 'outside_partition'
+  const relative = path.slice(prefix.length)
+  const segments = relative.split('/')
+  const fill = (part: string) => (segment: string) =>
+    segment.split('$partition').join(part).split('$instance').join(name)
+  if (!segments.map(fill('user_data')).every(portableSegment)) return 'outside_partition'
+  return partitions.map((part) =>
+    `${prefix === '$appdata/' ? 'user_data' : part}/${segments.map(fill(part)).join('/')}`
+  )
+}
+
+// The node compares database paths case-insensitively after NFC and refuses
+// one instance's file inside another's.
+function assertSeparateSqliteFiles(files: Map<string, string[]>, label: string): void {
+  const claimed = new Map<string, string>()
+  for (const name of [...files.keys()].sort()) {
+    for (const file of files.get(name)!) {
+      const key = file.toLowerCase().normalize('NFC')
+      const other = claimed.get(key)
+      if (other !== undefined) {
+        throw invalid(
+          'schema',
+          `${label}.rdb_instances.${other} and ${name} use the same database file. Choose a separate database for each instance`,
+        )
+      }
+      claimed.set(key, name)
+    }
+  }
+  for (const [key, name] of claimed) {
+    const parts = key.split('/')
+    for (let end = parts.length - 1; end > 1; end -= 1) {
+      const other = claimed.get(parts.slice(0, end).join('/'))
+      if (other !== undefined) {
+        throw invalid(
+          'schema',
+          `${label}.rdb_instances.${name} puts its database inside the database path of ${other}. Choose a separate database for each instance`,
+        )
+      }
+    }
+  }
+}
+
 // Match rdb_mgr::validate_rdb_instance_config. Leaving partitions out selects
 // user_data in Rust. Keep the omission intact for the AppDoc ObjectId.
 function validateRdbPartitions(value: unknown, label: string, systemService: boolean): void {
@@ -416,6 +485,7 @@ export function validateServiceConfigTips(
       validateStringMap(mount.reason, `${label}.${field}.${name}.reason`)
     }
   }
+  const sqliteFiles = new Map<string, string[]>()
   for (
     const [name, raw] of Object.entries(
       expectObject(config.rdb_instances ?? {}, `${label}.rdb_instances`),
@@ -432,9 +502,11 @@ export function validateServiceConfigTips(
       throw invalid('schema', `${at}.backend must be sqlite or postgres`)
     }
     const managedSqlite = appType !== 'service' && database.backend === 'sqlite'
-    if (managedSqlite && (name !== name.trim() || name.endsWith('.') || name.startsWith('.node-updater-')
-      || /[\p{Cc}:?*$%<>"|]/u.test(name))) {
-      throw invalid('schema', `${label}.rdb_instances must use plain SQLite instance names without reserved characters`)
+    if (managedSqlite && !portableSegment(name)) {
+      throw invalid(
+        'schema',
+        `${at} is not a portable SQLite instance name. Use a plain name without reserved characters or Windows device names such as con, nul or com1`,
+      )
     }
     if (database.version !== undefined) {
       const version = expectUint(database.version, `${at}.version`, managedSqlite ? 2_147_483_647 : Number.MAX_SAFE_INTEGER)
@@ -453,10 +525,22 @@ export function validateServiceConfigTips(
       && Array.isArray(database.partitions) && database.partitions.includes('cache')) {
       throw invalid('schema', `${at}.connection uses $appdata outside user_data. Omit it or use $partdata`)
     }
+    if (managedSqlite) {
+      const partitions = (database.partitions as string[] | undefined) ?? ['user_data']
+      const files = appSqliteFiles(name, (database.connection as string | undefined) ?? '', partitions)
+      if (files === 'outside_partition') {
+        throw invalid(
+          'schema',
+          `${at}.connection must name a private file under $partdata or $appdata. Omit it, or use a path such as sqlite:$partdata/${name}.db`,
+        )
+      }
+      sqliteFiles.set(name, files)
+    }
     if (appType !== 'service' && database.backend === 'postgres' && database.connection) {
       throw invalid('schema', `Omit ${at}.connection because the node supplies PostgreSQL credentials`)
     }
   }
+  assertSeparateSqliteFiles(sqliteFiles, label)
   validateBuckets(config, label)
   if (config.instance_volume !== undefined) {
     const volume = expectObject(config.instance_volume, `${label}.instance_volume`)

@@ -312,6 +312,64 @@ Deno.test('AppDoc permits local and storage RDB partitions only for system servi
   }
 })
 
+Deno.test('AppDoc App SQLite declarations follow the node path rules', async () => {
+  const fixture = new URL('../fixtures/appdoc-v1.json', import.meta.url)
+  const doc = JSON.parse(await Deno.readTextFile(fixture))
+  const withInstances = (rdb_instances: Record<string, Record<string, unknown>>, app_type = 'dapp') => ({
+    ...doc,
+    app_type,
+    service_config_tips: { rdb_instances },
+  })
+  const sqlite = (options: Record<string, unknown> = {}) => ({ backend: 'sqlite', ...options })
+  const rejects = (instances: Record<string, Record<string, unknown>>, detail: string) => {
+    try {
+      validateAppDocShape(withInstances(instances))
+    } catch (error) {
+      assertEquals((error as { code?: string }).code, 'INVALID_PACKAGE')
+      assert(String((error as Error).message).includes(detail), `${JSON.stringify(instances)}: ${error}`)
+      return
+    }
+    throw new Error(`accepted ${JSON.stringify(instances)}`)
+  }
+  for (const name of ['con', 'NUL.db', 'com1', 'Lpt9', 'aux .db', 'prn.backup.db']) {
+    rejects({ [name]: sqlite() }, 'Windows device names')
+  }
+  for (const name of ['console', 'com10', 'nul_backup', 'conn.db']) {
+    validateAppDocShape(withInstances({ [name]: sqlite() }))
+  }
+  for (const connection of [
+    'sqlite:/tmp/games.db', 'sqlite:games.db', 'sqlite:$partdata/../games.db', 'sqlite:$partdata//games.db',
+    'sqlite:$partdata/games.db?mode=ro', 'sqlite:$partdata\\games.db', 'sqlite:$partition/games.db',
+    'sqlite:$partdata/con/games.db', 'sqlite:$partdata/$appid.db',
+  ]) {
+    rejects({ games: sqlite({ connection }) }, 'private file under $partdata or $appdata')
+  }
+  for (const [connection, partitions] of [
+    ['sqlite:$partdata/a/b.db', ['user_data']], ['sqlite://$partdata/$instance.db?mode=rwc', ['cache']],
+    ['sqlite:$partdata/$partition/games.db', ['user_data', 'cache']], ['$appdata/games.db', ['user_data']],
+  ] as const) {
+    validateAppDocShape(withInstances({ games: sqlite({ connection, partitions }) }))
+  }
+  for (const instances of [
+    { Games: sqlite(), games: sqlite() },
+    { 'caf\u00e9': sqlite(), 'cafe\u0301': sqlite() },
+    { a: sqlite({ connection: 'sqlite:$partdata/shared.db' }), b: sqlite({ connection: 'sqlite:$partdata/Shared.db' }) },
+    { games: sqlite(), other: sqlite({ connection: 'sqlite:$partdata/games.db' }) },
+    { a: sqlite({ connection: 'sqlite:$appdata/x.db' }), b: sqlite({ connection: 'sqlite:$partdata/x.db' }) },
+    { a: sqlite({ partitions: ['cache'], connection: 'sqlite:$partdata/x.db' }), b: sqlite({ partitions: ['user_data', 'cache'], connection: 'sqlite:$partdata/x.db' }) },
+  ] as Record<string, Record<string, unknown>>[]) {
+    rejects(instances, 'use the same database file')
+  }
+  rejects({ a: sqlite({ connection: 'sqlite:$partdata/x' }), b: sqlite({ connection: 'sqlite:$partdata/x/y.db' }) }, 'inside the database path of a')
+  validateAppDocShape(withInstances({
+    a: sqlite({ partitions: ['user_data'], connection: 'sqlite:$partdata/x.db' }),
+    b: sqlite({ partitions: ['cache'], connection: 'sqlite:$partdata/x.db' }),
+    c: sqlite({ connection: 'sqlite:$partdata/x/c.db' }),
+    'x.db.d': sqlite(),
+  }))
+  validateAppDocShape(withInstances({ Games: sqlite(), games: sqlite() }, 'service'))
+})
+
 for (const kind of ['script', 'static-web']) {
   Deno.test(`pikg doctor and build enforce App RDB declarations for ${kind}`, async () => {
     const root = await Deno.makeTempDir()
@@ -329,21 +387,34 @@ for (const kind of ['script', 'static-web']) {
       io.takeEnvelope()
       const path = join(project, 'dapp_meta', 'app.json')
       const meta = JSON.parse(await Deno.readTextFile(path))
-      const doctor = async (options: Record<string, unknown>) => {
-        meta.service_config_tips.rdb_instances = { games: { backend: 'sqlite', version: 1, ...options } }
+      const doctorWith = async (instances: Record<string, Record<string, unknown>>) => {
+        meta.service_config_tips.rdb_instances = instances
         await Deno.writeTextFile(path, JSON.stringify(meta))
         assertEquals(await app.run(['pikg', 'doctor', 'dapp_meta']), 0, io.stdoutText)
         return io.takeEnvelope().data
+      }
+      const doctor = (options: Record<string, unknown>) =>
+        doctorWith({ games: { backend: 'sqlite', version: 1, ...options } })
+      const schemaError = (data: { healthy: boolean; checks: { name: string; status: string; detail: string }[] }) => {
+        assertEquals(data.healthy, false)
+        const check = data.checks.find((item) => item.name === 'metadata_schema')!
+        assertEquals(check.status, 'error')
+        return check.detail
       }
       for (const [partitions, reason] of [
         [['wrong'], 'wrong'], [[], 'non-empty'], [['user_data', 'user_data'], 'duplicate'],
         [['local'], 'local'], [['storage'], 'storage'],
       ] as const) {
-        const data = await doctor({ partitions })
-        assertEquals(data.healthy, false)
-        const check = data.checks.find((item: { name: string }) => item.name === 'metadata_schema')
-        assertEquals(check.status, 'error')
-        assert(check.detail.includes('rdb_instances.games.partitions') && check.detail.includes(reason), check.detail)
+        const detail = schemaError(await doctor({ partitions }))
+        assert(detail.includes('rdb_instances.games.partitions') && detail.includes(reason), detail)
+      }
+      for (const [instances, expected] of [
+        [{ con: { backend: 'sqlite' } }, 'rdb_instances.con is not a portable SQLite instance name'],
+        [{ games: { backend: 'sqlite', connection: 'sqlite:/tmp/games.db' } }, 'rdb_instances.games.connection must name a private file'],
+        [{ Games: { backend: 'sqlite' }, games: { backend: 'sqlite' } }, 'rdb_instances.Games and games use the same database file'],
+      ] as const) {
+        const detail = schemaError(await doctorWith(instances))
+        assert(detail.includes(expected), detail)
       }
       assertEquals(await app.run(['pikg', 'build']), 2, io.stdoutText)
       assertEquals(io.takeEnvelope().error.code, 'SCHEMA_VALIDATION_FAILED')

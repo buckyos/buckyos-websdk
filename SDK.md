@@ -454,7 +454,7 @@ onRecordingState(status => { /* idle | recording | paused | interrupted */ })
 
 声明实例后，新版节点在原生脚本和容器 Worker 启动时注入私有 `BUCKYOS_RDB_ENDPOINT`。节点校验设备断言对应的 Verify Hub 会话、当前授权和安装规格。旧节点缺少入口时，SDK 抛出 `rdb_unavailable`，不会从 `BUCKYOS_DATA_DIR` 猜路径或另建数据库。详见 [#880](https://github.com/buckyos/buckyos/issues/880)。
 
-在 `dapp_meta/app.json` 中按名称声明实例，业务表版本从 1 开始。普通应用的分区可选 `user_data` 和 `cache`，后者只用于可重建的数据。省略列表默认使用 `user_data`。列表不能为空或重复。离线 `pikg doctor` 检查清单，`rdb_backend` 的 `skipped` 表示尚未探测目标节点。首版需要 SQLite，暂不支持的后端返回 `unsupported_backend`。
+在 `dapp_meta/app.json` 中按名称声明实例，业务表版本从 1 开始。普通应用的分区可选 `user_data` 和 `cache`，后者只用于可重建的数据。省略列表默认使用 `user_data`。列表不能为空或重复。实例名不能用 `con`、`nul`、`com1` 等 Windows 设备名。通常省略 `connection`，节点使用分区目录下的 `<实例名>.db`。如果填写，路径要在 `$partdata/` 下，可使用 `$partition` 和 `$instance`。只用 `user_data` 的实例也可以写 `$appdata/`。各实例的数据库文件不能相同，也不能互相嵌套。节点比较路径时不区分大小写。离线 `pikg doctor` 检查清单，`rdb_backend` 的 `skipped` 表示尚未探测目标节点。首版需要 SQLite，暂不支持的后端返回 `unsupported_backend`。
 
 ```json
 {
