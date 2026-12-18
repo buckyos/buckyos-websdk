@@ -365,11 +365,17 @@ export interface RouteTraceAttempt {
     error_code?: AiccErrorCode;
     fallback_reason?: string;
 }
-/** `fallback`: set when the answer did not come from the usecase's own model. */
+/** The kind of usecase-table layer that chose the model (no group ids): zone < assigned user group < user < App group < the request's `route_group`. */
+export type RouteUsecaseLayer = 'default' | 'zone' | 'user_group' | 'user' | 'app_group' | 'route_group';
+/** `fallback`: set when the answer did not come from the usecase's own model.
+ *  `usecase_layer`: set when the request named a usecase; the request's `route_group` took effect only when it is `'route_group'`.
+ *  `route_group_ignored`: the request's `route_group` does not exist or is not the caller's own, and was routed as if none was given. */
 export interface RouteTrace {
     attempts: RouteTraceAttempt[];
     final_model?: string;
     fallback?: RouteFallback;
+    usecase_layer?: RouteUsecaseLayer;
+    route_group_ignored?: boolean;
 }
 export interface AiToolCall {
     name: string;
