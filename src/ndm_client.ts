@@ -3,8 +3,8 @@
  *
  * Provides `pickupAndImport` and companion session/upload APIs that hide
  * runtime differences (pure browser, NDM Cache, NDM Store) behind a single
- * provider-based abstraction, plus structured `/ndm/v1/store/*` helpers for
- * trusted runtimes.
+ * provider-based abstraction, plus structured `/ndm/v1/store/*` helpers (a pure
+ * Browser page gets the query, read and register subset).
  */
 
 import {
@@ -670,11 +670,30 @@ function encodeLookupQueryValue(value: string): string {
     return encodeURIComponent(value).replace(/%3A/gi, ':')
 }
 
-function ensureStoreApiSupportedRuntime(): void {
-    if (getActiveRuntimeType() === RuntimeType.Browser) {
+/**
+ * Store methods a pure Browser page may call: what nfs-server grants an
+ * ordinary app session. Existence checks, reads of objects the session holds,
+ * and registering the session's own objects (`put_object` checks that the body
+ * hashes to the id and that everything it references is held). Deletes,
+ * retention, fs anchors, GC and debug stay with trusted runtimes.
+ */
+const BROWSER_STORE_METHODS: ReadonlySet<string> = new Set([
+    'get_object',
+    'open_object',
+    'get_dir_child',
+    'query_object_by_id',
+    'is_object_stored',
+    'is_object_exist',
+    'have_chunk',
+    'query_chunk_state',
+    'put_object',
+])
+
+function ensureStoreApiSupportedRuntime(methodName: string): void {
+    if (getActiveRuntimeType() === RuntimeType.Browser && !BROWSER_STORE_METHODS.has(methodName)) {
         throw new NdmError(
             'STORE_API_NOT_SUPPORTED_IN_RUNTIME',
-            'NDM structured store APIs are not available in pure Browser runtime',
+            `NDM store method ${methodName} is not available in pure Browser runtime`,
         )
     }
 }
@@ -700,7 +719,7 @@ async function callStoreApi<TRequest, TResponse>(
     requestBody: TRequest,
     options?: NdmStoreRequestOptions,
 ): Promise<TResponse> {
-    ensureStoreApiSupportedRuntime()
+    ensureStoreApiSupportedRuntime(methodName)
 
     const endpoint = resolveStoreEndpoint(options)
     const fetcher = options?.fetcher ?? defaultStoreFetcher

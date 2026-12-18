@@ -3,8 +3,8 @@
  *
  * Provides `pickupAndImport` and companion session/upload APIs that hide
  * runtime differences (pure browser, NDM Cache, NDM Store) behind a single
- * provider-based abstraction, plus structured `/ndm/v1/store/*` helpers for
- * trusted runtimes.
+ * provider-based abstraction, plus structured `/ndm/v1/store/*` helpers (a pure
+ * Browser page gets the query, read and register subset).
  */
 import type { FileMediaMeta } from './ndn_types';
 export type ImportMode = 'single_file' | 'multi_file' | 'single_dir' | 'mixed';

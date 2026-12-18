@@ -104,4 +104,61 @@ describe('BucketClient', () => {
     await expect(client.putBytes('user/a/b/c', 'k', 'x')).rejects.toBeInstanceOf(BucketError)
     expect(client.objectUrl('user/a/b/c', 'k', { token: 'bkt_1', version: 2 })).toBe('/bucket/v1/user/a/b/c/k?version=2&token=bkt_1')
   })
+
+  describe('putNamedObject', () => {
+    const page = { obj_id: 'jobj:aa', obj_data: '{"format":"binder","kind":"page"}' }
+
+    function clientWith(dataFetcher: jest.Mock, rpcFetcher: jest.Mock) {
+      return new BucketClient(new kRPCClient('/kapi/nfs-server/', 'tok', 1, { fetcher: rpcFetcher }), {
+        dataPlaneBase: 'https://zone.example',
+        sessionTokenProvider: async () => 'tok',
+        fetcher: dataFetcher as unknown as typeof fetch,
+      })
+    }
+
+    it('registers the object, then binds it with the conditions', async () => {
+      const dataFetcher = jest.fn().mockResolvedValue({ ok: true, status: 204, text: async () => '' })
+      const rpcFetcher = jest.fn().mockResolvedValue(rpcResponse({ version: 4, etag: 'jobj:aa', created: false }))
+      const r = await clientWith(dataFetcher, rpcFetcher).putNamedObject('user/binder/alice/pages', 'notes/p1', page, {
+        if_match: 'jobj:old',
+        content_type: 'application/json',
+      })
+      expect(r).toEqual({ version: 4, etag: 'jobj:aa', created: false, obj_id: 'jobj:aa' })
+      const [url, init] = dataFetcher.mock.calls[0] as [string, RequestInit]
+      expect(url).toBe('https://zone.example/ndm/v1/store/put_object')
+      expect(init.method).toBe('POST')
+      expect(init.headers).toMatchObject({ Authorization: 'Bearer tok', 'Content-Type': 'application/json' })
+      expect(JSON.parse(init.body as string)).toEqual(page)
+      expect(bodyOf(rpcFetcher)).toEqual({
+        method: 'bucket.put',
+        params: { bucket_id: 'user/binder/alice/pages', key: 'notes/p1', obj_id: 'jobj:aa', if_match: 'jobj:old', content_type: 'application/json' },
+        sys: [1, 'tok'],
+      })
+    })
+
+    it('reports a registration failure as stage register and binds nothing', async () => {
+      const dataFetcher = jest.fn()
+        .mockResolvedValueOnce({ ok: false, status: 400, statusText: 'Bad Request', text: async () => JSON.stringify({ error: 'invalid_data', message: 'body does not hash to jobj:aa' }) })
+        .mockResolvedValueOnce({ ok: false, status: 502, statusText: 'Bad Gateway', text: async () => '<html>bad gateway</html>' })
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      const rpcFetcher = jest.fn()
+      const client = clientWith(dataFetcher, rpcFetcher)
+      await expect(client.putNamedObject('user/binder/alice/pages', 'p1', page)).rejects.toMatchObject({ code: 'invalid_data', status: 400, stage: 'register' })
+      await expect(client.putNamedObject('user/binder/alice/pages', 'p1', page)).rejects.toMatchObject({ code: '502', status: 502, stage: 'register' })
+      await expect(client.putNamedObject('user/binder/alice/pages', 'p1', page)).rejects.toMatchObject({ code: 'transport', stage: 'register' })
+      expect(rpcFetcher).not.toHaveBeenCalled()
+    })
+
+    it('reports a binding failure as stage bind with the service code', async () => {
+      const dataFetcher = jest.fn().mockResolvedValue({ ok: true, status: 204, text: async () => '' })
+      const rpcFetcher = jest.fn()
+        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ error: 'precondition_failed: the current etag differs', code: 'precondition_failed', sys: [1] }) })
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      const client = clientWith(dataFetcher, rpcFetcher)
+      const conflict = client.putNamedObject('user/binder/alice/pages', 'p1', page, { if_version: 3 })
+      await expect(conflict).rejects.toBeInstanceOf(BucketError)
+      await expect(conflict).rejects.toMatchObject({ code: 'precondition_failed', stage: 'bind' })
+      await expect(client.putNamedObject('user/binder/alice/pages', 'p1', page)).rejects.toMatchObject({ code: 'transport', stage: 'bind' })
+    })
+  })
 })

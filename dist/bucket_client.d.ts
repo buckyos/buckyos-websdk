@@ -249,11 +249,25 @@ export interface BucketClientOptions {
     sessionTokenProvider?: () => Promise<string | null>;
     fetcher?: typeof fetch;
 }
+/** A named object a page built itself, e.g. from `ndn.buildNamedObjectByJson('jobj', …)`. */
+export interface NamedObjectBody {
+    obj_id: string;
+    /** The canonical JSON the id hashes. */
+    obj_data: string;
+}
+export type NamedObjectPutOptions = Omit<PutRequest, 'key' | 'obj_id'>;
+/**
+ * Which step of `putNamedObject` failed. `register`: nothing was bound. `bind`:
+ * the object is registered (held by this user and app for a day) and the key
+ * was not changed, or, for `transport`, the outcome is unknown.
+ */
+export type NamedObjectStage = 'register' | 'bind';
 export declare class BucketError extends Error {
     readonly code: string;
     readonly status?: number | undefined;
     readonly data?: unknown;
-    constructor(code: string, message: string, status?: number | undefined, data?: unknown);
+    readonly stage?: NamedObjectStage | undefined;
+    constructor(code: string, message: string, status?: number | undefined, data?: unknown, stage?: NamedObjectStage | undefined);
 }
 /** Derives the data-plane base from a service kRPC URL (`…/kapi/nfs-server`). */
 export declare function bucketDataPlaneBase(serviceUrl: string): string;
@@ -392,6 +406,22 @@ export declare class BucketClient {
     private authHeaders;
     /** `PUT /bucket/v1/...`: stores up to 32 MiB and binds it; success means it is retained. */
     putBytes(bucketId: string, key: string, body: Blob | ArrayBuffer | Uint8Array | string, options?: BucketPutOptions): Promise<PutResult & {
+        obj_id: string;
+    }>;
+    /**
+     * Registers an object the page built and binds it under `key` in an `object` bucket.
+     * Both steps are safe to repeat with the same arguments:
+     * 1. `POST /ndm/v1/store/put_object`: the body must hash to `obj_id`, every object it
+     *    references must be uploaded or registered by this session, and the request is at
+     *    most 1 MiB. The object is then held by this user and app for a day; unbound, it
+     *    may be reclaimed after that (repeating the registration renews it).
+     * 2. `bucket.put`, the same checks as `put`: write access, holding, bucket kind, size,
+     *    quota, and the conditions guarding the key.
+     * A failure is a `BucketError` whose `stage` names the step. After a `bind` failure
+     * with code `transport` the outcome is unknown: `get(bucketId, key)` shows whether the
+     * current binding has this `obj_id`.
+     */
+    putNamedObject(bucketId: string, key: string, object: NamedObjectBody, options?: NamedObjectPutOptions): Promise<PutResult & {
         obj_id: string;
     }>;
     /** Reads a key's content (a `Response` to stream or `.blob()`). */

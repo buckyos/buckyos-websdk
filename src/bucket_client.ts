@@ -253,12 +253,36 @@ export interface BucketClientOptions {
   fetcher?: typeof fetch
 }
 
+/** A named object a page built itself, e.g. from `ndn.buildNamedObjectByJson('jobj', …)`. */
+export interface NamedObjectBody {
+  obj_id: string
+  /** The canonical JSON the id hashes. */
+  obj_data: string
+}
+
+export type NamedObjectPutOptions = Omit<PutRequest, 'key' | 'obj_id'>
+
+/**
+ * Which step of `putNamedObject` failed. `register`: nothing was bound. `bind`:
+ * the object is registered (held by this user and app for a day) and the key
+ * was not changed, or, for `transport`, the outcome is unknown.
+ */
+export type NamedObjectStage = 'register' | 'bind'
+
 export class BucketError extends Error {
-  constructor(readonly code: string, message: string, readonly status?: number, readonly data?: unknown) {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status?: number,
+    readonly data?: unknown,
+    readonly stage?: NamedObjectStage,
+  ) {
     super(message)
     this.name = 'BucketError'
   }
 }
+
+const NDM_PUT_OBJECT_PATH = '/ndm/v1/store/put_object'
 
 /** Derives the data-plane base from a service kRPC URL (`…/kapi/nfs-server`). */
 export function bucketDataPlaneBase(serviceUrl: string): string {
@@ -522,6 +546,48 @@ export class BucketClient {
     return this.json(response)
   }
 
+  /**
+   * Registers an object the page built and binds it under `key` in an `object` bucket.
+   * Both steps are safe to repeat with the same arguments:
+   * 1. `POST /ndm/v1/store/put_object`: the body must hash to `obj_id`, every object it
+   *    references must be uploaded or registered by this session, and the request is at
+   *    most 1 MiB. The object is then held by this user and app for a day; unbound, it
+   *    may be reclaimed after that (repeating the registration renews it).
+   * 2. `bucket.put`, the same checks as `put`: write access, holding, bucket kind, size,
+   *    quota, and the conditions guarding the key.
+   * A failure is a `BucketError` whose `stage` names the step. After a `bind` failure
+   * with code `transport` the outcome is unknown: `get(bucketId, key)` shows whether the
+   * current binding has this `obj_id`.
+   */
+  async putNamedObject(bucketId: string, key: string, object: NamedObjectBody, options: NamedObjectPutOptions = {}): Promise<PutResult & { obj_id: string }> {
+    let response: Response
+    try {
+      response = await (this.options.fetcher ?? fetch)(`${this.options.dataPlaneBase}${NDM_PUT_OBJECT_PATH}`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(await this.authHeaders()) },
+        body: JSON.stringify({ obj_id: object.obj_id, obj_data: object.obj_data }),
+      })
+    } catch (e) {
+      throw new BucketError('transport', e instanceof Error ? e.message : String(e), undefined, undefined, 'register')
+    }
+    await this.json(response, 'register')
+    try {
+      const result = await this.put(bucketId, { ...options, key, obj_id: object.obj_id })
+      return { ...result, obj_id: object.obj_id }
+    } catch (e) {
+      const err = e as { code?: unknown; message?: unknown; data?: unknown }
+      const status = (err.data as { status?: unknown } | undefined)?.status
+      throw new BucketError(
+        typeof err.code === 'string' ? err.code : 'bind_failed',
+        typeof err.message === 'string' ? err.message : String(e),
+        typeof status === 'number' ? status : undefined,
+        err.data,
+        'bind',
+      )
+    }
+  }
+
   /** Reads a key's content (a `Response` to stream or `.blob()`). */
   async fetchObject(bucketId: string, key: string, options: { version?: number; token?: string; range?: string } = {}): Promise<Response> {
     const headers: Record<string, string> = options.token ? {} : await this.authHeaders()
@@ -531,12 +597,17 @@ export class BucketClient {
     return response
   }
 
-  private async json<T>(response: Response): Promise<T> {
+  private async json<T>(response: Response, stage?: NamedObjectStage): Promise<T> {
     const text = await response.text()
-    const body = text ? JSON.parse(text) : {}
     if (!response.ok) {
-      throw new BucketError(String(body.error ?? response.status), String(body.message ?? response.statusText), response.status, body.data)
+      let body: { error?: unknown; message?: unknown; data?: unknown } = {}
+      try {
+        body = text ? JSON.parse(text) : {}
+      } catch {
+        body = { message: text }
+      }
+      throw new BucketError(String(body.error ?? response.status), String(body.message ?? response.statusText), response.status, body.data, stage)
     }
-    return body as T
+    return (text ? JSON.parse(text) : {}) as T
   }
 }

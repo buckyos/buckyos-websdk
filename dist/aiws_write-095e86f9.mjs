@@ -140,14 +140,16 @@ const BUCKET_SERVICE_NAME = "nfs-server";
 const BUCKET_DATA_PATH = "/bucket/v1/";
 const BUCKET_MAX_PUT_BYTES = 32 * 1024 * 1024;
 class BucketError extends Error {
-  constructor(code, message, status, data) {
+  constructor(code, message, status, data, stage) {
     super(message);
     this.code = code;
     this.status = status;
     this.data = data;
+    this.stage = stage;
     this.name = "BucketError";
   }
 }
+const NDM_PUT_OBJECT_PATH = "/ndm/v1/store/put_object";
 function bucketDataPlaneBase(serviceUrl) {
   const at = serviceUrl.indexOf("/kapi/");
   return at >= 0 ? serviceUrl.slice(0, at) : "";
@@ -365,6 +367,48 @@ class BucketClient {
     });
     return this.json(response);
   }
+  /**
+   * Registers an object the page built and binds it under `key` in an `object` bucket.
+   * Both steps are safe to repeat with the same arguments:
+   * 1. `POST /ndm/v1/store/put_object`: the body must hash to `obj_id`, every object it
+   *    references must be uploaded or registered by this session, and the request is at
+   *    most 1 MiB. The object is then held by this user and app for a day; unbound, it
+   *    may be reclaimed after that (repeating the registration renews it).
+   * 2. `bucket.put`, the same checks as `put`: write access, holding, bucket kind, size,
+   *    quota, and the conditions guarding the key.
+   * A failure is a `BucketError` whose `stage` names the step. After a `bind` failure
+   * with code `transport` the outcome is unknown: `get(bucketId, key)` shows whether the
+   * current binding has this `obj_id`.
+   */
+  async putNamedObject(bucketId, key, object2, options = {}) {
+    var _a2;
+    let response;
+    try {
+      response = await (this.options.fetcher ?? fetch)(`${this.options.dataPlaneBase}${NDM_PUT_OBJECT_PATH}`, {
+        method: "POST",
+        credentials: "include",
+        headers: { Accept: "application/json", "Content-Type": "application/json", ...await this.authHeaders() },
+        body: JSON.stringify({ obj_id: object2.obj_id, obj_data: object2.obj_data })
+      });
+    } catch (e) {
+      throw new BucketError("transport", e instanceof Error ? e.message : String(e), void 0, void 0, "register");
+    }
+    await this.json(response, "register");
+    try {
+      const result = await this.put(bucketId, { ...options, key, obj_id: object2.obj_id });
+      return { ...result, obj_id: object2.obj_id };
+    } catch (e) {
+      const err = e;
+      const status = (_a2 = err.data) == null ? void 0 : _a2.status;
+      throw new BucketError(
+        typeof err.code === "string" ? err.code : "bind_failed",
+        typeof err.message === "string" ? err.message : String(e),
+        typeof status === "number" ? status : void 0,
+        err.data,
+        "bind"
+      );
+    }
+  }
   /** Reads a key's content (a `Response` to stream or `.blob()`). */
   async fetchObject(bucketId, key, options = {}) {
     const headers = options.token ? {} : await this.authHeaders();
@@ -375,13 +419,18 @@ class BucketClient {
       await this.json(response);
     return response;
   }
-  async json(response) {
+  async json(response, stage) {
     const text = await response.text();
-    const body = text ? JSON.parse(text) : {};
     if (!response.ok) {
-      throw new BucketError(String(body.error ?? response.status), String(body.message ?? response.statusText), response.status, body.data);
+      let body = {};
+      try {
+        body = text ? JSON.parse(text) : {};
+      } catch {
+        body = { message: text };
+      }
+      throw new BucketError(String(body.error ?? response.status), String(body.message ?? response.statusText), response.status, body.data, stage);
     }
-    return body;
+    return text ? JSON.parse(text) : {};
   }
 }
 const bucket_client = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
@@ -29031,11 +29080,22 @@ function isChunkQuickHash(quickHash) {
 function encodeLookupQueryValue(value) {
   return encodeURIComponent(value).replace(/%3A/gi, ":");
 }
-function ensureStoreApiSupportedRuntime() {
-  if (getActiveRuntimeType() === RuntimeType.Browser) {
+const BROWSER_STORE_METHODS = /* @__PURE__ */ new Set([
+  "get_object",
+  "open_object",
+  "get_dir_child",
+  "query_object_by_id",
+  "is_object_stored",
+  "is_object_exist",
+  "have_chunk",
+  "query_chunk_state",
+  "put_object"
+]);
+function ensureStoreApiSupportedRuntime(methodName) {
+  if (getActiveRuntimeType() === RuntimeType.Browser && !BROWSER_STORE_METHODS.has(methodName)) {
     throw new NdmError(
       "STORE_API_NOT_SUPPORTED_IN_RUNTIME",
-      "NDM structured store APIs are not available in pure Browser runtime"
+      `NDM store method ${methodName} is not available in pure Browser runtime`
     );
   }
 }
@@ -29054,7 +29114,7 @@ function resolveStoreEndpoint(options) {
 }
 async function callStoreApi(methodName, requestBody, options) {
   var _a2;
-  ensureStoreApiSupportedRuntime();
+  ensureStoreApiSupportedRuntime(methodName);
   const endpoint = resolveStoreEndpoint(options);
   const fetcher = (options == null ? void 0 : options.fetcher) ?? defaultStoreFetcher;
   const sessionToken = (options == null ? void 0 : options.sessionToken) !== void 0 ? options.sessionToken : await getActiveSessionToken();
@@ -36189,4 +36249,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-c1f520a7.mjs.map
+//# sourceMappingURL=aiws_write-095e86f9.mjs.map

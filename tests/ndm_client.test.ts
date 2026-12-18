@@ -66,6 +66,9 @@ import {
     queryChunkState,
     outboxCount,
     removeChunk,
+    removeObject,
+    pin,
+    putObject,
     NdmStoreApiError,
 } from '../src/ndm_client'
 import { createSDKModule, RuntimeType } from '../src/sdk_core'
@@ -246,22 +249,56 @@ describe('ndm_client (jest-only)', () => {
         expect(result.objectStatus).toBe('pending')
     })
 
-    it('structured store APIs reject pure Browser runtime', async () => {
+    it('structured store APIs keep management methods away from pure Browser runtime', async () => {
         await sdk.initBuckyOS('test-app', {
             appId: 'test-app',
             runtimeType: RuntimeType.Browser,
             zoneHost: 'example.com',
             defaultProtocol: 'https://',
         })
+        const fetcher = jest.fn()
+        const options = { endpoint: 'https://gateway.example.com', sessionToken: null, fetcher }
 
         await expect(
-            getObject(
-                { obj_id: 'file:1111111111111111111111111111111111111111111111111111111111111111' },
-                { endpoint: 'https://gateway.example.com' },
-            ),
+            removeObject({ obj_id: 'file:1111111111111111111111111111111111111111111111111111111111111111' }, options),
         ).rejects.toMatchObject({
             code: 'STORE_API_NOT_SUPPORTED_IN_RUNTIME',
         })
+        await expect(
+            pin({ obj_id: 'file:1111111111111111111111111111111111111111111111111111111111111111', owner: 'app:test-app/alice/x', scope: 'recursive' }, options),
+        ).rejects.toMatchObject({
+            code: 'STORE_API_NOT_SUPPORTED_IN_RUNTIME',
+        })
+        expect(fetcher).not.toHaveBeenCalled()
+    })
+
+    it('structured store APIs let pure Browser runtime read and register its own objects', async () => {
+        await sdk.initBuckyOS('test-app', {
+            appId: 'test-app',
+            runtimeType: RuntimeType.Browser,
+            zoneHost: 'example.com',
+            defaultProtocol: 'https://',
+        })
+        const fetcher = jest.fn()
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(new Response(JSON.stringify({ obj_id: 'jobj:aa', obj_data: '{}' }), {
+                status: 200,
+                headers: { 'content-type': 'application/json' },
+            }))
+        const options = { endpoint: 'https://gateway.example.com', sessionToken: 'tok', fetcher }
+
+        await putObject({ obj_id: 'jobj:aa', obj_data: '{}' }, options)
+        expect(await getObject({ obj_id: 'jobj:aa' }, options)).toEqual({ obj_id: 'jobj:aa', obj_data: '{}' })
+        expect(fetcher).toHaveBeenNthCalledWith(
+            1,
+            'https://gateway.example.com/ndm/v1/store/put_object',
+            expect.objectContaining({
+                method: 'POST',
+                body: JSON.stringify({ obj_id: 'jobj:aa', obj_data: '{}' }),
+                headers: expect.objectContaining({ Authorization: 'Bearer tok' }),
+            }),
+        )
+        expect(fetcher.mock.calls[1][0]).toBe('https://gateway.example.com/ndm/v1/store/get_object')
     })
 
     it('structured store APIs send POST JSON and attach session token when available', async () => {

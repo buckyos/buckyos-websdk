@@ -98,7 +98,35 @@ Authorization: Bearer <当前用户的应用 session>
 
 应用不读取 `_file` / `_ndnFileObject` 重算 ChunkList 或拼装登记请求。只要总体 ready 不为 true，或某个根未逐项确认 ready，SDK 就不会报成功。重命名和新目录即使命中已有内容，仍登记缺失元数据并验证依赖。
 
-`sessionToken` 缺省从活动 runtime 获取，TUS 每个 chunk 重新获取；显式 `null` 使用 cookies。`headers` 同时传给元数据请求与 TUS，适用于同源业务代理的额外身份头；SDK session 的 Authorization 优先。Node/Deno 在无 XMLHttpRequest 时使用 fetch HTTP adapter，浏览器保留 TUS 默认 HTTP stack，两者复用相同 TUS 传输引擎。请求不自动切换到 AppService/管理员身份。低层 `ndm` 的 structured `/store/*` API 保留原有 runtime 限制；浏览器统一导入通过受认证的 finalize 入口。
+`sessionToken` 缺省从活动 runtime 获取，TUS 每个 chunk 重新获取；显式 `null` 使用 cookies。`headers` 同时传给元数据请求与 TUS，适用于同源业务代理的额外身份头；SDK session 的 Authorization 优先。Node/Deno 在无 XMLHttpRequest 时使用 fetch HTTP adapter，浏览器保留 TUS 默认 HTTP stack，两者复用相同 TUS 传输引擎。请求不自动切换到 AppService/管理员身份。低层 `ndm` 的 structured `/store/*` API 在纯 Browser 里只开放查询、读取和登记（见下一节），删除、pin、fs anchor、GC 和调试方法仍只给受信 runtime；文件和目录的浏览器导入走受认证的 finalize 入口。
+
+## 登记自己构造的对象并绑定到对象桶
+
+文件和目录走上面的导入流程。页面自己构造的命名对象（例如用 `ndn.buildNamedObjectByJson('jobj', …)` 生成的笔记、页面）没有字节要上传，用 `BucketClient.putNamedObject` 登记并绑定到本应用的 `object` 桶：
+
+```js
+import { buckyos, ndn, bucket } from 'buckyos/browser'
+
+await buckyos.initBuckyOS('binder.alice.bns.did')
+const { user_id } = await buckyos.login()   // 浏览器 SSO
+const [id, obj_data] = ndn.buildNamedObjectByJson('jobj', { format: 'binder', version: 1, kind: 'page', data: { blocks: [] } })
+const pages = bucket.userBucketId(buckyos.getAppId(), user_id, 'pages')   // install_config 里声明的 kind: object 桶
+const r = await buckyos.getBucketClient().putNamedObject(pages, 'notes/p1', { obj_id: id.toString(), obj_data }, { if_none_match: '*' })
+// r = { obj_id, version, etag, created }；etag 就是 obj_id，下次改写用 { if_match: r.etag } 或 { if_version: r.version }
+```
+
+它分两步，用的都是当前会话（用户 + 应用），两步都可以原样重复：
+
+1. `POST /ndm/v1/store/put_object` 登记。服务端核对正文哈希等于 `obj_id`、请求体不超过 1 MiB、对象引用的其他对象都是本会话上传或登记过的；通过后记为本用户经本应用持有，并保留 24 小时。
+2. `bucket.put` 绑定，和直接调 `put` 的检查相同：本用户在本应用下的桶才可写，调用者持有该对象，桶是 `object` 类型，单对象大小和配额，以及写入条件。
+
+失败抛 `BucketError`，`stage` 说明是哪一步：
+
+- `register`：什么也没绑定。改正请求或直接重试。
+- `bind`，`code` 为 `precondition_failed`：键已被改过，本次没有覆盖。用 `get(bucket, key)` 读当前绑定，合并后带新条件再写；当前 `obj_id` 就是自己的，说明之前那次其实已经成功。
+- `bind`，`code` 为 `transport`：响应丢了，结果未知。用 `get(bucket, key)` 查，`obj_id` 是自己的就是已绑定（`version` 在绑定里）；不是就带原条件重试。始终带写入条件，重试才不会多写一个版本或覆盖别人的版本。
+
+登记了但没绑定的对象不计入桶配额，24 小时后可以被回收，重复登记会续期；绑定后由桶保留，按桶的数据策略管理。这个入口只写本应用自己的桶，不授权别人读取（分享见 buckyos/buckyos#840）；`ndm_proxy` 在 Browser 和 AppRuntime 里仍不可用。
 
 ## 常用 meta
 
