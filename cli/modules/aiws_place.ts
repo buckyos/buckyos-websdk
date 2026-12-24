@@ -208,7 +208,8 @@ export const placeCommand: CommandDefinition = {
     const control = requiredInputString(input, 'control')
     const info = await call(ctx, 'ws.get_info', { workspace_id: ws })
     const viewport = inputString(input, 'viewport')
-    if (viewport && info.protocol_version !== AIWS_PROTOCOL_VERSION) {
+    const [major, minor] = String(info.protocol_version).split('.').map(Number)
+    if (viewport && !(major === 1 && minor >= 3)) {
       throw new UsageError('UNSUPPORTED_VERSION', '--viewport requires protocol 1.3')
     }
     const entities = (await call(ctx, 'doc.outline', { workspace_id: ws })).entities as Envelope[]

@@ -286,8 +286,7 @@ Deno.test('place and mv keep the complete viewport placement and reject an older
   })
   const args = { workspace_id: 'ws_a', surface: 'board', control: 'todo', viewport: JSON.stringify(viewport) }
   await assertRejects(() => run('place', args, clients), 'UNSUPPORTED_VERSION')
-  protocol_version = '1.3'
-  await run('place', args, clients)
+  for (protocol_version of ['1.3', '1.4']) await run('place', args, clients)
   const lastOp = () => (calls.at(-1)?.params.operations as Record<string, unknown>[])[0]
   placement = lastOp().placement as Record<string, unknown>
   assertEquals(placement.viewport, viewport)
