@@ -1,5 +1,5 @@
-import { R as RuntimeType, o as parseSessionTokenClaims, c as createSDKModule } from "./aiws_write-095e86f9.mjs";
-import { ae, aL, aQ, ah, aR, am, al, an, ao, aT, aS, aV, aU, bZ, bO, bP, bK, bL, bM, bN, bQ, g, B, bS, bR, bW, bU, m, cb, ca, c9, c8, a6, a5, a4, a3, bh, ad, aB, E, cc, cf, cd, a2, aA, aM, bE, bD, v, M, F, G, C, z, y, J, I, N, H, A, D, aN, aO, cg, az, q, aC, bl, S, b1, b0, a$, b4, b2, a_, aW, aX, b3, aY, b5, aZ, aw, ax, av, b6, ay, aP, ck, bi, bf, bk, bm, ba, bj, bn, be, bb, bd, a9, a8, V, W, a7, aJ, aF, aK, aD, aH, aI, bo, aE, aG, bC, bv, bp, by, bt, bx, bs, bq, bu, bw, bB, bA, bz, br, Z, ag, b_, a0, bH, bF, cm, bY, bg, cU, b, f, cs, cT, cA, $, cV, au, aa, ab, bI, e, bT, c6, ce, cE, cz, cS, j, l, k, h, c5, c3, ak, aj, ct, P, u, K, bc, ac, aq, ap, cx, c4, at, w, x, cW, cP, Y, a, d, n, T, O, L, _, X, c7, cF, cv, ch, cj, cu, cy, af, bG, bJ, ar, ai, t, c0, i, cQ, p, Q, as, ci, bX, cO, r, c1, cR, s, b$, c2, cr, cp, cH, cJ, cD, cB, cC, cG, cI, b9, b7, b8, cK, cN, cM, cL, cq, cl, cw, cn, co, U, a1, bV } from "./aiws_write-095e86f9.mjs";
+import { R as RuntimeType, o as parseSessionTokenClaims, c as createSDKModule } from "./aiws_write-43f46031.mjs";
+import { ae, aL, aQ, ah, aR, am, al, an, ao, aT, aS, aV, aU, bZ, bO, bP, bK, bL, bM, bN, bQ, g, B, bS, bR, bW, bU, m, cb, ca, c9, c8, a6, a5, a4, a3, bh, ad, aB, E, cc, cf, cd, a2, aA, aM, bE, bD, v, M, F, G, C, z, y, J, I, N, H, A, D, aN, aO, cg, az, q, aC, bl, S, b1, b0, a$, b4, b2, a_, aW, aX, b3, aY, b5, aZ, aw, ax, av, b6, ay, aP, ck, bi, bf, bk, bm, ba, bj, bn, be, bb, bd, a9, a8, V, W, a7, aJ, aF, aK, aD, aH, aI, bo, aE, aG, bC, bv, bp, by, bt, bx, bs, bq, bu, bw, bB, bA, bz, br, Z, ag, b_, a0, bH, bF, cm, bY, bg, cU, b, f, cs, cT, cA, $, cV, au, aa, ab, bI, e, bT, c6, ce, cE, cz, cS, j, l, k, h, c5, c3, ak, aj, ct, P, u, K, bc, ac, aq, ap, cx, c4, at, w, x, cW, cP, Y, a, d, n, T, O, L, _, X, c7, cF, cv, ch, cj, cu, cy, af, bG, bJ, ar, ai, t, c0, i, cQ, p, Q, as, ci, bX, cO, r, c1, cR, s, b$, c2, cr, cp, cH, cJ, cD, cB, cC, cG, cI, b9, b7, b8, cK, cN, cM, cL, cq, cl, cw, cn, co, U, a1, bV } from "./aiws_write-43f46031.mjs";
 import { h as h2 } from "./account-089abd2e.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Buffer } from "node:buffer";
@@ -110,7 +110,7 @@ function createCall(sdk) {
   });
   return async (method, params) => {
     try {
-      return await rpc.call("rdb." + method, params);
+      return await rpc.call(method.startsWith("upgrade.") ? method : "rdb." + method, params);
     } catch (error) {
       if (error instanceof RdbError)
         throw error;
@@ -263,25 +263,186 @@ function database(call, handle, metadata) {
     }
   };
 }
+async function open(call, params, copy, taskId) {
+  const result = await call("open", copy ? { ...params, copyId: copy.copyId, taskId } : params);
+  if (!record(result) || typeof result.handle !== "string" || !result.handle)
+    throw new RdbError("invalid_response");
+  const { handle, backend, version, partition } = result;
+  if (backend !== "sqlite" || typeof version !== "number" || !Number.isSafeInteger(version) || version < 1 || partition !== "user_data" && partition !== "cache" || params.partition && params.partition !== partition || copy && (copy.version !== version || result.copyId !== void 0 && result.copyId !== copy.copyId)) {
+    await call("close", { handle }).catch(() => {
+    });
+    throw new RdbError(backend === "sqlite" ? "invalid_response" : "unsupported_backend");
+  }
+  return database(call, handle, { backend, version, partition });
+}
 function createOpenRdb(sdk) {
   return async function openRdb2(name, options = {}) {
     const params = openParams(name, options);
-    const call = createCall(sdk);
-    const result = await call("open", params);
-    if (!record(result) || typeof result.handle !== "string" || !result.handle)
-      throw new RdbError("invalid_response");
-    const { handle, backend, version, partition } = result;
-    if (backend !== "sqlite" || typeof version !== "number" || !Number.isSafeInteger(version) || version < 1 || partition !== "user_data" && partition !== "cache" || params.partition && params.partition !== partition) {
-      await call("close", { handle }).catch(() => {
-      });
-      throw new RdbError(backend === "sqlite" ? "invalid_response" : "unsupported_backend");
-    }
-    return database(call, handle, { backend, version, partition });
+    return open(createCall(sdk), params);
   };
+}
+function upgradeStatus(status) {
+  if (status === null)
+    throw new RdbError("upgrade_not_declared");
+  const seen = /* @__PURE__ */ new Set();
+  function copies(items) {
+    return Array.isArray(items) && items.every((item) => {
+      if (!record(item) || typeof item.name !== "string" || !item.name || item.partition !== "user_data" || typeof item.copyId !== "string" || !item.copyId || seen.has(item.copyId) || typeof item.version !== "number" || !Number.isSafeInteger(item.version) || item.version < 1)
+        return false;
+      seen.add(item.copyId);
+      return true;
+    });
+  }
+  if (!record(status) || typeof status.taskId !== "string" || !status.taskId || !["preparing", "serving", "draining", "failed"].includes(String(status.phase)) || status.mode !== "offline" && status.mode !== "progressive" || !copies(status.targets) || !seen.size || !Array.isArray(status.reused) || !status.reused.every((id) => typeof id === "string" && seen.has(id)) || !copies(status.sources)) {
+    throw new RdbError("invalid_response");
+  }
+  return status;
+}
+function createRdbUpgrade(sdk) {
+  async function prepareRdbUpgrade2(prepare, onDrain) {
+    const call = createCall(sdk);
+    let status = upgradeStatus(await call("upgrade.status", {}));
+    const { taskId } = status;
+    let timer;
+    let stopped = false;
+    let failed = false;
+    let confirming = false;
+    function accept(payload) {
+      const next = upgradeStatus(payload);
+      if (next.taskId !== taskId)
+        throw new RdbError("stale_upgrade_task");
+      status = next;
+    }
+    async function refresh() {
+      accept(await call("upgrade.status", {}));
+    }
+    async function update(method, extra = {}) {
+      accept(await call("upgrade." + method, { taskId, ...extra }));
+    }
+    function target(name, partition) {
+      const found = status.targets.find((copy) => copy.name === name && copy.partition === partition);
+      if (!found)
+        throw new RdbError("instance_not_declared");
+      return found;
+    }
+    async function openCopy(copy, readOnly, create) {
+      const db = await open(call, openParams(copy.name, { partition: copy.partition, create }), copy, taskId);
+      return Object.assign(db, { copyId: copy.copyId, readOnly });
+    }
+    const ctx = {
+      get status() {
+        return status;
+      },
+      async openSources(name, partition = "user_data") {
+        target(name, partition);
+        const opened = [];
+        try {
+          for (const copy of status.sources) {
+            if (copy.name === name && copy.partition === partition)
+              opened.push(await openCopy(copy, true));
+          }
+          return opened;
+        } catch (error) {
+          await Promise.allSettled(opened.map((source) => source.close()));
+          throw error;
+        }
+      },
+      async openTarget(name, partition = "user_data", create) {
+        const copy = target(name, partition);
+        return openCopy(copy, status.phase === "preparing" && status.reused.includes(copy.copyId), create);
+      },
+      async reportReady() {
+        if (failed)
+          throw new RdbError("not_ready");
+        if (status.phase === "serving")
+          return;
+        confirming = true;
+        try {
+          await update("ready");
+        } catch (error) {
+          if (!(error instanceof RdbError) || error.code !== "rdb_unavailable")
+            throw error;
+          await refresh();
+          if (ctx.status.phase !== "serving")
+            throw error;
+          return;
+        }
+        if (ctx.status.phase !== "serving")
+          throw new RdbError("not_ready");
+      },
+      async releaseSources(copyIds) {
+        const ids = [...copyIds];
+        try {
+          await update("release", { copyIds: ids });
+        } catch (error) {
+          if (!(error instanceof RdbError) || error.code !== "rdb_unavailable")
+            throw error;
+          await refresh();
+          if (status.sources.some((source) => ids.includes(source.copyId)))
+            throw error;
+        }
+      },
+      reportProgress: (progress) => update("progress", { progress }),
+      async fail(error) {
+        failed = true;
+        await update("fail", { error });
+      },
+      stopWatching() {
+        stopped = true;
+        clearTimeout(timer);
+      }
+    };
+    if (status.phase === "failed" || status.phase === "draining")
+      throw new RdbError("not_ready");
+    try {
+      await prepare(ctx);
+      await ctx.reportReady();
+    } catch (error) {
+      const blocked = error instanceof RdbError && !error.retryable && ["sources_still_required", "required_copy_missing", "schema_mismatch", "transaction_active"].includes(error.code);
+      const uncertain = error instanceof RdbError && (error.retryable || ["outcome_unknown", "rdb_unavailable", "session_unavailable", "invalid_response", "stale_upgrade_task", "access_denied"].includes(error.code));
+      if (!failed && status.phase === "preparing" && (confirming ? blocked : !uncertain)) {
+        await ctx.fail(error instanceof RdbError ? error.code : "prepare_failed").catch(() => {
+        });
+      }
+      throw error;
+    }
+    if (onDrain) {
+      const poll = async () => {
+        try {
+          await refresh();
+        } catch (error) {
+          if (error instanceof RdbError && (error.code === "stale_upgrade_task" || error.code === "access_denied")) {
+            ctx.stopWatching();
+          }
+        }
+        if (stopped)
+          return;
+        if (status.phase === "draining") {
+          ctx.stopWatching();
+          try {
+            await onDrain(ctx);
+            await call("upgrade.drained", { taskId });
+          } catch {
+            console.warn("RDB: drain_incomplete");
+          }
+        } else {
+          timer = setTimeout(poll, 500);
+        }
+      };
+      timer = setTimeout(poll, 500);
+    }
+    return ctx;
+  }
+  async function rdbUpgradeStatus2() {
+    const status = await createCall(sdk)("upgrade.status", {});
+    return status === null ? null : upgradeStatus(status);
+  }
+  return { rdbUpgradeStatus: rdbUpgradeStatus2, prepareRdbUpgrade: prepareRdbUpgrade2 };
 }
 const sdkModule = createSDKModule("node");
 const openRdb = createOpenRdb(sdkModule);
-const buckyos = Object.assign(sdkModule.buckyos, { openRdb });
+const { rdbUpgradeStatus, prepareRdbUpgrade } = createRdbUpgrade(sdkModule);
+const buckyos = Object.assign(sdkModule.buckyos, { openRdb, rdbUpgradeStatus, prepareRdbUpgrade });
 const initBuckyOS = sdkModule.initBuckyOS;
 const getBuckyOSConfig = sdkModule.getBuckyOSConfig;
 const getRuntimeType = sdkModule.getRuntimeType;
@@ -750,9 +911,11 @@ export {
   a14 as placeFields,
   cQ as placeViewport,
   p as portableName,
+  prepareRdbUpgrade,
   Q as promptOptions,
   c32 as pullControl,
   as as randomAppLoginNonce,
+  rdbUpgradeStatus,
   readAppOpenRequest,
   readAppWindowDeclaration,
   c02 as readBuildState,

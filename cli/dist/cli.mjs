@@ -2,7 +2,7 @@ import process, { stderr, stdin } from "node:process";
 import { fileURLToPath } from "node:url";
 import * as nodePath from "node:path";
 import { resolve as resolve$5, dirname as dirname$3 } from "node:path";
-import { BuckyOSSDK, RuntimeType, buckyos, namelib, VerifyHubClient, parseSessionTokenClaims, pikg, controlSkeleton, aiwsContentDigest, AIWS_MANIFEST_VERSION, AIWS_MANIFEST_FILE, taskMgrTaskEventPath, ndm_proxy, ndn, objectUrl as objectUrl$1, ExecutorCommandStream, AIWS_PROTOCOL_VERSION, resolveBindings, noUiDialogs, createOps, orderKeyBetween, bindingsPayload, BindFailure, aiwsTarget, commitOps, watchControl, buildControl, pullControl, exportBundle, AiwsFailure, tableDelete, tableView, tableConfig, tableBaseDate, fieldNamed, tableTree, optionAdd, fieldAdd, tableSet, tableInsert, textAppend, textDeleteBlocks, textReplaceAll, textReplaceBlock, move, rename, setProps, folderCreate, canvasCreate, blockCreate, NfspClient, AiwsSourceError, packBuildFiles, schemaMatches, SceneValidator, formatSceneProblems, aiwsPageUrl, templateDir, isSourcePath } from "buckyos/node";
+import { BuckyOSSDK, RuntimeType, buckyos, namelib, VerifyHubClient, parseSessionTokenClaims, pikg, controlSkeleton, aiwsContentDigest, AIWS_MANIFEST_VERSION, AIWS_MANIFEST_FILE, taskMgrTaskEventPath, ndm_proxy, ndn, objectUrl as objectUrl$1, ExecutorCommandStream, resolveBindings, noUiDialogs, createOps, orderKeyBetween, bindingsPayload, AIWS_PROTOCOL_VERSION, BindFailure, aiwsTarget, commitOps, watchControl, buildControl, pullControl, exportBundle, AiwsFailure, tableDelete, tableView, tableConfig, tableBaseDate, fieldNamed, tableTree, optionAdd, fieldAdd, tableSet, tableInsert, textAppend, textDeleteBlocks, textReplaceAll, textReplaceBlock, move, rename, setProps, folderCreate, canvasCreate, blockCreate, NfspClient, AiwsSourceError, packBuildFiles, schemaMatches, SceneValidator, formatSceneProblems, aiwsPageUrl, templateDir, isSourcePath } from "buckyos/node";
 import * as provisionSdk from "buckyos/provision";
 import { providerErrorFromRpc, AiccLlmClient, LLMComputeException } from "buckyos/xllm";
 import { createHash } from "node:crypto";
@@ -6117,7 +6117,7 @@ async function buildCommand$1(ctx, input, docker, now) {
 }
 function buildAppDoc(appMeta, timestamp, pkgList) {
   return {
-    schema_version: 1,
+    schema_version: appMeta.service_config_tips.rdb_upgrade === void 0 ? 1 : 2,
     doc_type: "app",
     did: appMeta.did,
     name: appMeta.name,
@@ -6617,6 +6617,9 @@ function parsePikgMeta(value, app) {
     } else {
       throw new UsageError("INVALID_SOURCE", `${key}.source.type must be path, docker-image or ndn`);
     }
+  }
+  if (app?.service_config_tips.rdb_upgrade !== void 0 && (app.selector_type !== "single" || !subpackages.script)) {
+    throw new UsageError("SCHEMA_VALIDATION_FAILED", "rdb_upgrade requires a single-instance script App");
   }
   return {
     schema_version: 1,
@@ -7586,10 +7589,35 @@ function restartCommand() {
     examples: ["buckyos app restart app1"]
   };
 }
+function appStatus(status, webHosts, table) {
+  const result = expectObject$1(status, "apps.status response");
+  const upgrade = isObject(result.rdb_upgrade) ? result.rdb_upgrade : void 0;
+  const migrating = upgrade?.phase === "serving" && Array.isArray(upgrade.sources) && upgrade.sources.length > 0;
+  if (upgrade && table) {
+    return {
+      app_instance_id: result.app_instance_id,
+      target_version: result.app_version ?? upgrade.targetVersion,
+      active_version: upgrade.activeVersion ?? null,
+      serving_version: result.serving_version ?? null,
+      phase: migrating ? result.serving_version ? "serving (migrating)" : "migration pending" : upgrade.phase,
+      progress: Array.isArray(upgrade.progress) ? JSON.stringify(upgrade.progress) : upgrade.progress,
+      retained_bytes: upgrade.retainedBytes,
+      readiness: result.readiness,
+      config_published: isObject(result.deployment) ? result.deployment.config_published : void 0,
+      actions: Array.isArray(result.available_actions) ? result.available_actions.join(", ") : void 0,
+      error: upgrade.error
+    };
+  }
+  return {
+    ...result,
+    ...upgrade ? { migrating } : {},
+    web_hosts: Array.isArray(webHosts) ? webHosts : []
+  };
+}
 function statusCommand$1() {
   return {
     verb: "status",
-    summary: "Show desired, task, scheduled, runtime, version, and readiness state",
+    summary: "Show published and active versions, readiness, RDB migration progress and retained bytes",
     positionals: [
       { name: "app_name", description: "Installed App name or DID; omit for all", required: false }
     ],
@@ -7613,23 +7641,18 @@ function statusCommand$1() {
         ]);
         const detailObject = expectObject$1(details, "apps.details response");
         const summary2 = expectObject$1(detailObject.summary, "apps.details summary");
-        return {
-          ...expectObject$1(status, "apps.status response"),
-          web_hosts: Array.isArray(summary2.web_hosts) ? summary2.web_hosts : []
-        };
+        return appStatus(status, summary2.web_hosts, ctx.output.format === "table");
       }
       const listed = expectObject$1(await callControl(ctx, "apps.list", {}), "apps.list response");
       const apps = Array.isArray(listed.apps) ? listed.apps : [];
       const items = await Promise.all(apps.map(async (item) => {
         const app = expectObject$1(item, "apps.list item");
         const selector = expectString(app, "app_instance_id");
-        return {
-          ...expectObject$1(
-            await callControl(ctx, "apps.status", { selector }),
-            "apps.status response"
-          ),
-          web_hosts: Array.isArray(app.web_hosts) ? app.web_hosts : []
-        };
+        return appStatus(
+          await callControl(ctx, "apps.status", { selector }),
+          app.web_hosts,
+          ctx.output.format === "table"
+        );
       }));
       return { total: items.length, items };
     }
@@ -8731,7 +8754,27 @@ function blockersOf(inspection) {
   return Array.isArray(inspection.summary.blockers) ? inspection.summary.blockers.filter((value) => typeof value === "string") : [];
 }
 function preflightOf(inspection) {
-  return { actor: inspection.summary.actor ?? null, blockers: blockersOf(inspection) };
+  const spec = inspection.plan.service_spec_config;
+  const upgrade = isObject(spec) && isObject(spec.rdb_upgrade) ? spec.rdb_upgrade : void 0;
+  const declaration = upgrade && isObject(upgrade.declaration) ? upgrade.declaration : void 0;
+  return {
+    actor: inspection.summary.actor ?? null,
+    blockers: blockersOf(inspection),
+    ...upgrade ? {
+      rdb_upgrade: {
+        reason: upgrade.reason,
+        mode: declaration?.mode,
+        previous_version: upgrade.previous_version,
+        target_version: upgrade.target_version,
+        inherited_task: upgrade.inherited_task,
+        resources: Array.isArray(upgrade.resources) ? upgrade.resources.filter(isObject).map(({ name, partition, target, current, sources, steps }) => ({ name, partition, target, current, sources, steps })) : [],
+        required_bytes: upgrade.required_bytes,
+        available_bytes: upgrade.available_bytes,
+        writes: declaration?.mode === "offline" ? "paused through verification" : "paused until ready",
+        rollback: "requires a compatible writer or a verified reverse migration after activation"
+      }
+    } : {}
+  };
 }
 function assertNotBlocked(inspection) {
   const blockers = blockersOf(inspection);
@@ -14553,7 +14596,8 @@ const placeCommand = {
     const control = requiredInputString(input, "control");
     const info = await call(ctx, "ws.get_info", { workspace_id: ws });
     const viewport = inputString(input, "viewport");
-    if (viewport && info.protocol_version !== AIWS_PROTOCOL_VERSION) {
+    const [major, minor] = String(info.protocol_version).split(".").map(Number);
+    if (viewport && !(major === 1 && minor >= 3)) {
       throw new UsageError("UNSUPPORTED_VERSION", "--viewport requires protocol 1.3");
     }
     const entities = (await call(ctx, "doc.outline", { workspace_id: ws })).entities;

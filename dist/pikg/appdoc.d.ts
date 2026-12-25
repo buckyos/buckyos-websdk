@@ -50,6 +50,21 @@ extra?: Record<string, unknown>): {
     objectId: string;
 };
 export declare function validatePermissions(value: unknown, label: string): unknown[];
+export interface RdbUpgradeDeclaration {
+    mode: 'offline' | 'progressive';
+    resources: Array<{
+        name: string;
+        partition: 'user_data';
+        target: number;
+        readable: number[];
+        steps: Array<{
+            from: number;
+            to: number;
+            id: string;
+            digest: string;
+        }>;
+    }>;
+}
 /** Pass app_type = 'service' for a system service. Ordinary App rules apply by default. */
 export declare function validateServiceConfigTips(value: unknown, label: string, appType?: string): Record<string, unknown>;
 export declare function appDocObjectId(value: Record<string, unknown>): string;

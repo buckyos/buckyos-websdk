@@ -347,8 +347,14 @@ app_doc_object_id, spec_generation, pikg_digest}` 的配置时完成，不等实
 `deployment { config_published, deployed, healthy, nodes }`）里看，新版本起不来时如实显示在那里，
 旧版本的 Started、目录或路由不能当成新版本的状态。当前升级切换是 in-place/recreate，可能有停机窗口。
 
-升级不自动回滚。升级完成后保留上一个版本的包；`app rollback`（control-panel `apps.rollback`）显式
-回到上一个版本，这是唯一允许的降级，业务数据不回退。
+带受管 SQLite 升级计划时，预检的 `rdb_upgrade` 显示实际来源、路径、额外空间估算、停写和回退条件。
+`app status` 的 `app_version` 是已发布的目标，`serving_version` 由节点运行报告确认。
+`rdb_upgrade.activeVersion` 是已生效的程序版本，停止服务期间也可能有值。
+查看 `progress`、`retainedBytes` 和 `error` 可了解进度、旧版占用与阻塞原因。
+`migrating: true` 表示已完成切换但仍依赖历史副本，表格显示 `serving (migrating)`。
+
+升级完成后保留上一个版本的包。`app rollback`（control-panel `apps.rollback`）显式回到上一版本。
+切换前准备失败可恢复旧授权。切换后按已有新写入处理，只有旧包可安全读写当前数据或有可校验的反向迁移时才能无损回退。
 
 ## 7. 配置与安全
 

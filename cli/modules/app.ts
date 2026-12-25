@@ -427,10 +427,36 @@ function restartCommand(): CommandDefinition {
   }
 }
 
+function appStatus(status: unknown, webHosts: unknown, table: boolean) {
+  const result = expectObject(status, 'apps.status response')
+  const upgrade = isObject(result.rdb_upgrade) ? result.rdb_upgrade : undefined
+  const migrating = upgrade?.phase === 'serving' && Array.isArray(upgrade.sources) && upgrade.sources.length > 0
+  if (upgrade && table) {
+    return {
+      app_instance_id: result.app_instance_id,
+      target_version: result.app_version ?? upgrade.targetVersion,
+      active_version: upgrade.activeVersion ?? null,
+      serving_version: result.serving_version ?? null,
+      phase: migrating ? (result.serving_version ? 'serving (migrating)' : 'migration pending') : upgrade.phase,
+      progress: Array.isArray(upgrade.progress) ? JSON.stringify(upgrade.progress) : upgrade.progress,
+      retained_bytes: upgrade.retainedBytes,
+      readiness: result.readiness,
+      config_published: isObject(result.deployment) ? result.deployment.config_published : undefined,
+      actions: Array.isArray(result.available_actions) ? result.available_actions.join(', ') : undefined,
+      error: upgrade.error,
+    }
+  }
+  return {
+    ...result,
+    ...(upgrade ? { migrating } : {}),
+    web_hosts: Array.isArray(webHosts) ? webHosts : [],
+  }
+}
+
 function statusCommand(): CommandDefinition {
   return {
     verb: 'status',
-    summary: 'Show desired, task, scheduled, runtime, version, and readiness state',
+    summary: 'Show published and active versions, readiness, RDB migration progress and retained bytes',
     positionals: [
       { name: 'app_name', description: 'Installed App name or DID; omit for all', required: false },
     ],
@@ -454,23 +480,18 @@ function statusCommand(): CommandDefinition {
         ])
         const detailObject = expectObject(details, 'apps.details response')
         const summary = expectObject(detailObject.summary, 'apps.details summary')
-        return {
-          ...expectObject(status, 'apps.status response'),
-          web_hosts: Array.isArray(summary.web_hosts) ? summary.web_hosts : [],
-        }
+        return appStatus(status, summary.web_hosts, ctx.output.format === 'table')
       }
       const listed = expectObject(await callControl(ctx, 'apps.list', {}), 'apps.list response')
       const apps = Array.isArray(listed.apps) ? listed.apps : []
       const items = await Promise.all(apps.map(async (item) => {
         const app = expectObject(item, 'apps.list item')
         const selector = expectString(app, 'app_instance_id')
-        return {
-          ...expectObject(
-            await callControl(ctx, 'apps.status', { selector }),
-            'apps.status response',
-          ),
-          web_hosts: Array.isArray(app.web_hosts) ? app.web_hosts : [],
-        }
+        return appStatus(
+          await callControl(ctx, 'apps.status', { selector }),
+          app.web_hosts,
+          ctx.output.format === 'table',
+        )
       }))
       return { total: items.length, items }
     },
@@ -1725,7 +1746,30 @@ function blockersOf(inspection: InstallInspection): string[] {
 
 /** Who would install, and what stops them, as the front door answered. */
 function preflightOf(inspection: InstallInspection): Record<string, unknown> {
-  return { actor: inspection.summary.actor ?? null, blockers: blockersOf(inspection) }
+  const spec = inspection.plan.service_spec_config
+  const upgrade = isObject(spec) && isObject(spec.rdb_upgrade) ? spec.rdb_upgrade : undefined
+  const declaration = upgrade && isObject(upgrade.declaration) ? upgrade.declaration : undefined
+  return {
+    actor: inspection.summary.actor ?? null,
+    blockers: blockersOf(inspection),
+    ...(upgrade ? {
+      rdb_upgrade: {
+        reason: upgrade.reason,
+        mode: declaration?.mode,
+        previous_version: upgrade.previous_version,
+        target_version: upgrade.target_version,
+        inherited_task: upgrade.inherited_task,
+        resources: Array.isArray(upgrade.resources)
+          ? upgrade.resources.filter(isObject).map(({ name, partition, target, current, sources, steps }) =>
+            ({ name, partition, target, current, sources, steps }))
+          : [],
+        required_bytes: upgrade.required_bytes,
+        available_bytes: upgrade.available_bytes,
+        writes: declaration?.mode === 'offline' ? 'paused through verification' : 'paused until ready',
+        rollback: 'requires a compatible writer or a verified reverse migration after activation',
+      },
+    } : {}),
+  }
 }
 
 function assertNotBlocked(inspection: InstallInspection): void {

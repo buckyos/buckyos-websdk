@@ -1,15 +1,16 @@
 import { createSDKModule } from './sdk_core'
 import { hashPassword } from './account'
-import { createOpenRdb } from './rdb_client'
+import { createOpenRdb, createRdbUpgrade } from './rdb_client'
 
 const sdkModule = createSDKModule('node')
 
 export const openRdb = createOpenRdb(sdkModule)
-export const buckyos = Object.assign(sdkModule.buckyos, { openRdb })
+export const { rdbUpgradeStatus, prepareRdbUpgrade } = createRdbUpgrade(sdkModule)
+export const buckyos = Object.assign(sdkModule.buckyos, { openRdb, rdbUpgradeStatus, prepareRdbUpgrade })
 export { RdbError } from './rdb_client'
 export type {
   RdbBackend, RdbPartition, RdbOpenOptions, RdbValue, RdbRow, RdbExecuteResult,
-  RdbTransaction, RdbDatabase,
+  RdbTransaction, RdbDatabase, RdbCopy, RdbCopyDatabase, RdbDeployment, RdbUpgradeStatus, RdbUpgradeContext,
 } from './rdb_client'
 export const initBuckyOS = sdkModule.initBuckyOS
 export const getBuckyOSConfig = sdkModule.getBuckyOSConfig

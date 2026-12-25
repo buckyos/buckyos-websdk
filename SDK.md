@@ -506,15 +506,61 @@ async function claim(gameId: string, revision: bigint, requestId: string) {
 - 用 `RdbError.code` 和 `retryable` 判断失败。提交或独立写入响应丢失时返回 `outcome_unknown`，SDK 不重放写入或回调。关闭原句柄，重新打开后按业务唯一键查证，再决定后续动作。
 - 按节点契约，全新空库才执行匹配后端的 `schema` 并同时写入版本。清单未附 DDL 时可传 `create: { sqlite: ddl }`，两者均缺时报 `schema_required`。同版本重开不重建，已有库版本不明或不匹配时报 `schema_mismatch`。应用随包提供业务迁移和失败回滚，系统负责底层备份和恢复。已有私有库需要显式导入并核验数据。
 
+#### 脚本应用升级受管库
+
+单节点、单实例的脚本 dapp 可在 `dapp_meta/app.json` 的 `service_config_tips` 同时声明 `rdb_instances` 和 `rdb_upgrade`。源文件仍用版本 1。新版 `pikg doctor` 校验声明，`pikg build` 为此类包生成 AppDoc v2，旧节点会拒绝。省略声明时继续生成 AppDoc v1。同格式更新继续使用原库。
+
+```json
+{
+  "rdb_instances": {
+    "library": {
+      "backend": "sqlite",
+      "version": 2,
+      "partitions": ["user_data"],
+      "schema": {
+        "sqlite": "CREATE TABLE assets(id INTEGER PRIMARY KEY,title TEXT NOT NULL,deleted INTEGER NOT NULL); CREATE TABLE sources(id INTEGER PRIMARY KEY REFERENCES assets(id),uri TEXT NOT NULL)"
+      }
+    }
+  },
+  "rdb_upgrade": {
+    "mode": "offline",
+    "resources": [{
+      "name": "library", "partition": "user_data", "target": 2, "readable": [1],
+      "steps": [{
+        "from": 1, "to": 2, "id": "split-photos",
+        "digest": "sha256:dbe413fe82ec79bb01ad24793146ea0ce275cb304fbeea955d9adb09436a325d"
+      }]
+    }]
+  }
+}
+```
+
+列出全部 SQLite `user_data` 库，每库目标格式与 `version` 一致。每步有库内唯一的 `id`、唯一来源格式和应用提供的摘要。用实际转换代码的 SHA-256 替换示例值，代码或规则改变时重算。所有步骤的来源都要在 `readable` 中，每条路径都应到达目标。节点根据实际副本选路径并绑定计划指纹。应用负责执行和校验业务转换。版本号用来选择解码器，副本标识 `copyId` 才能区分同格式的多份数据。
+
+登录后在开始监听和启动后台作业前调用 `await buckyos.prepareRdbUpgrade(prepare, onDrain)`。每次启动都会调用 `prepare(ctx)`。从 `ctx.status` 读取 `reason`（`install`、`start`、`upgrade`、`resume`、`reinstall`、`rollback`）、原部署、目标部署、任务和副本。可随时用 `await buckyos.rdbUpgradeStatus()` 重新查询，未声明时返回 `null`。
+
+接手未完成的迁移时，`ctx.status.inheritedTask` 给出前一任务的 `taskId`、`steps` 和展示进度 `progress`。应用仍须核对目标库中的事务游标。
+
+- `ctx.openSources("library")` 打开该库全部依赖副本，只读。`ctx.openTarget("library")` 打开唯一目标。两者的分区默认为 `user_data`。目标未声明 DDL 时可写 `ctx.openTarget("library", "user_data", { sqlite: ddl })`。首次安装也要建好目标。复用库在准备期只读，就绪后重新打开。
+- `offline` 要求在准备回调中完成转换、核验并关闭来源句柄，再调用 `await ctx.releaseSources([copyId])` 解除每份依赖。无法保证跨版排序、关联、去重或分页正确时选此模式。旧依赖未全部解除时，节点拒绝就绪。
+- `progressive` 可在准备阶段验证跨版读取、关闭准备事务，保留来源后先服务。准备回调成功返回时 SDK 自动调用 `ctx.reportReady()`，也可显式调用。等待成功后再启用普通 `openRdb` 和作业。准备失败可调用 `await ctx.fail("invalid_album")` 或抛错。错误码不要包含用户数据、路径或密钥。
+- 渐进迁移时按新到旧读取，遇到删除标记停止。后台以业务主键做条件写入，每批结果与游标写入目标库同一事务，勿覆盖新编辑。按副本保存独立游标。`ctx.reportProgress({ done, total })` 仅供展示。重启后重取引用，从目标库恢复。确认目标能独立服务后再逐份关闭和释放来源。释放不等于立即删除。
+- 可选的 `onDrain(ctx)` 在节点请求停写时触发，停止接收请求，保存进度，关闭句柄。节点超时后可直接撤权。结束观察时调用返回上下文的 `stopWatching()`。中断恢复依赖已提交的本地事务。
+
+完整的 [离线与渐进示例](https://github.com/buckyos/buckyos/blob/main/src/apps/sys_test/rdb_upgrade.ts) 还演示 v2 只迁一半时由 v3 同时读取 v2 和 v1。切换后回退要确认旧包可安全读写当前数据或具备反向转换路径。保留旧库本身无法保住新写入。
+
 #### 与节点对接
 
-节点为每个应用实例提供最多 8 个句柄。节点最多同时持有 64 个物理连接。空闲 5 分钟后释放连接，下次使用句柄时重连。句柄数达上限时，新请求会淘汰最久未使用的空闲句柄，原调用方收到 `handle_closed` 后需重新打开。SQLite 整数读回为 `bigint`，BLOB 读回为 `Uint8Array`。单次 SQL 最长 64 KiB，结果最多 4096 行、1 MiB，事务时限 30 秒。程序升级时保持业务版本不变即可重开。升级业务表时可在过渡包中声明新旧两个实例，停写后在新库事务中转换并校验数据，保留旧库供回退。系统升级不运行应用 SQL。整机备份包含 `user_data`，不包含 `cache`。
+节点为每个应用实例提供最多 8 个句柄。节点最多同时持有 64 个物理连接。空闲 5 分钟后释放连接，下次使用句柄时重连原副本，授权失效时拒绝。句柄数达上限时，新请求会淘汰最久未使用的空闲句柄，原调用方收到 `handle_closed` 后需重新打开。SQLite 整数读回为 `bigint`，BLOB 读回为 `Uint8Array`。单次 SQL 最长 64 KiB，结果最多 4096 行、1 MiB，事务时限 30 秒。系统升级不运行应用 SQL。整机备份包含 `user_data`，不包含 `cache`。
 
 每个请求的 kRPC `sys` 携带当前 AppService 会话。节点须逐次验签并检查实例、启动代次与授权。SDK 只连接加载器指定的本机或 Worker 网关地址，拒绝重定向。每次请求超时为 30 秒。协议约定如下。
 
 | 方法 | 参数 | 成功结果 |
 | --- | --- | --- |
-| `rdb.open` | `{ name, partition?, create? }` | `{ handle, backend, version, partition }` |
+| `rdb.open` | `{ name, partition?, create?, copyId?, taskId? }`，后两项仅由升级上下文同时传入 | `{ handle, backend, version, partition }` |
+| `upgrade.status` | `{}` | `RdbUpgradeStatus` 或 `null` |
+| `upgrade.ready`、`upgrade.progress`、`upgrade.release`、`upgrade.fail` | 各含 `taskId`，后三项分别加 `progress`、`copyIds`、`error` | 更新后的 `RdbUpgradeStatus` |
+| `upgrade.drained` | `{ taskId }` | `null` |
 | `rdb.begin` | `{ handle }` | `{ txId }` |
 | `rdb.query` | `{ handle, sql, params, txId? }` | `{ rows }` |
 | `rdb.execute` | `{ handle, sql, params, txId? }` | `{ rowsAffected }` |

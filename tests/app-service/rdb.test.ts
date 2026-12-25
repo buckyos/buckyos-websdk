@@ -236,3 +236,102 @@ it('preserves the first error and retires the handle if rollback fails', async (
   await db.close()
   expect(methods()).toEqual(['rdb.open', 'rdb.begin', 'rdb.rollback', 'rdb.close'])
 })
+
+function migration() {
+  const ref = (copyId: string, version: number) => ({ name: 'library', partition: 'user_data', version, copyId })
+  return {
+    taskId: 'prepare-v3', mode: 'progressive', phase: 'preparing', reason: 'resume',
+    targets: [ref('target', 3)], sources: [ref('older', 1), ref('old', 2)], reused: [] as string[],
+  }
+}
+
+it('opens only copies in the context, reconciles lost replies and releases sources individually', async () => {
+  const status = migration()
+  respond = ({ method, params }) => {
+    if (method === 'upgrade.status') return reply(status)
+    if (method === 'rdb.open') {
+      const copy = [...status.sources, ...status.targets].find(c => c.copyId === params.copyId)!
+      return reply({ ...opened, ...copy, handle: params.copyId })
+    }
+    if (method === 'upgrade.ready') {
+      status.phase = 'serving'
+      return Promise.reject(new Error('lost'))
+    }
+    if (method === 'upgrade.release') {
+      status.sources = status.sources.slice(1)
+      return Promise.reject(new Error('lost'))
+    }
+    if (method === 'upgrade.progress') return reply({ ...status, progress: params.progress })
+  }
+  const ctx = await buckyos.prepareRdbUpgrade(async ctx => {
+    await expect(ctx.openSources('missing')).rejects.toMatchObject({ code: 'instance_not_declared' })
+    const sources = await ctx.openSources('library')
+    const target = await ctx.openTarget('library')
+    expect(sources.map(s => [s.version, s.readOnly])).toEqual([[1, true], [2, true]])
+    expect([target.version, target.readOnly]).toEqual([3, false])
+    expect(calls.filter(c => c.method === 'rdb.open').map(c => c.params)).toEqual(
+      ['older', 'old', 'target'].map(copyId => ({ copyId, taskId: status.taskId, name: 'library', partition: 'user_data' })),
+    )
+    await ctx.reportReady()
+    await Promise.all([...sources, target].map(db => db.close()))
+  })
+  expect(ctx.status.phase).toBe('serving')
+  expect(methods().filter(m => m === 'upgrade.ready')).toHaveLength(1)
+  await ctx.reportProgress({ cursor: 23 })
+  expect(ctx.status.progress).toEqual({ cursor: 23 })
+  await ctx.releaseSources(['older'])
+  expect(ctx.status.sources.map(s => s.copyId)).toEqual(['old'])
+  expect(calls.find(c => c.method === 'upgrade.release')?.params).toEqual({ taskId: status.taskId, copyIds: ['older'] })
+})
+
+it('denies malformed or stale grants and never acknowledges a failed preparation', async () => {
+  await expect(buckyos.rdbUpgradeStatus()).resolves.toBeNull()
+  await expect(buckyos.prepareRdbUpgrade(async () => {})).rejects.toMatchObject({ code: 'upgrade_not_declared' })
+  const status = migration()
+  respond = () => reply({ ...status, sources: status.targets })
+  await expect(buckyos.rdbUpgradeStatus()).rejects.toMatchObject({ code: 'invalid_response' })
+  respond = ({ method }) => reply(method === 'upgrade.ready' ? { ...status, taskId: 'other' } : status)
+  await expect(buckyos.prepareRdbUpgrade(async () => {})).rejects.toMatchObject({ code: 'stale_upgrade_task' })
+  calls.length = 0
+  await expect(buckyos.prepareRdbUpgrade(async () => { throw Error('secret') })).rejects.toThrow('secret')
+  expect(methods()).toEqual(['upgrade.status', 'upgrade.fail'])
+  expect(calls[1].params).toEqual({ taskId: status.taskId, error: 'prepare_failed' })
+  await expect(buckyos.prepareRdbUpgrade(async ctx => { await ctx.fail('invalid_album') })).rejects.toMatchObject({ code: 'not_ready' })
+  expect(methods()).not.toContain('upgrade.ready')
+})
+
+it('does not repeat activation on restart, drains once and stops polling', async () => {
+  jest.useFakeTimers()
+  try {
+    const status = { ...migration(), phase: 'serving' }
+    respond = () => reply(status)
+    const drain = jest.fn(async () => {})
+    const ctx = await buckyos.prepareRdbUpgrade(async () => {}, drain)
+    status.phase = 'draining'
+    await jest.advanceTimersByTimeAsync(3000)
+    expect(drain).toHaveBeenCalledTimes(1)
+    expect(methods()).toEqual(['upgrade.status', 'upgrade.status', 'upgrade.drained'])
+    ctx.stopWatching()
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+it.each(['sources_still_required', 'required_copy_missing', 'schema_mismatch', 'transaction_active'])(
+  'reports a definitive activation refusal %s against the preparing task',
+  async code => {
+    const status = migration()
+    respond = ({ method }) => method === 'upgrade.ready' ? fail(code) : reply(status)
+    await expect(buckyos.prepareRdbUpgrade(async () => {})).rejects.toMatchObject({ code })
+    expect(methods()).toEqual(['upgrade.status', 'upgrade.ready', 'upgrade.fail'])
+    expect(calls[2].params).toEqual({ taskId: status.taskId, error: code })
+  },
+)
+
+it.each([true, false])('does not revoke an unconfirmed activation (explicit=%s)', async explicit => {
+  respond = ({ method }) => method === 'upgrade.ready' ? Promise.reject(new Error('timeout')) : reply(migration())
+  await expect(buckyos.prepareRdbUpgrade(async ctx => {
+    if (explicit) await ctx.reportReady()
+  })).rejects.toMatchObject({ code: 'rdb_unavailable' })
+  expect(methods()).toEqual(['upgrade.status', 'upgrade.ready', 'upgrade.status'])
+})

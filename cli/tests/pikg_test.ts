@@ -341,6 +341,8 @@ Deno.test('AppDoc App SQLite declarations follow the node path rules', async () 
     'sqlite:/tmp/games.db', 'sqlite:games.db', 'sqlite:$partdata/../games.db', 'sqlite:$partdata//games.db',
     'sqlite:$partdata/games.db?mode=ro', 'sqlite:$partdata\\games.db', 'sqlite:$partition/games.db',
     'sqlite:$partdata/con/games.db', 'sqlite:$partdata/$appid.db',
+    'sqlite:$partdata/.BuckyOS-RDB/target.db', 'sqlite:$partdata/my.db-WAL',
+    'sqlite:$partdata/old.db-shm/sub.db', 'sqlite:$partdata/data-journal',
   ]) {
     rejects({ games: sqlite({ connection }) }, 'private file under $partdata or $appdata')
   }
@@ -2152,4 +2154,49 @@ Deno.test('L3-3: a model AppDoc holds only pkg_list.model by reference, runs not
   assertEquals(pikg.modelPackageInfoErrors({ ...section, files: [{ role: 'mmproj', name: 'x.gguf' }] }), ['model.files needs a file with role `model`'])
   assertEquals(pikg.modelPackageInfoErrors({ ...section, files: [{ role: 'model', name: '../x.gguf' }] }).length, 1)
   assertEquals(pikg.modelPackageInfoErrors({ ...section, schema: 'buckyos.model/2', defaults: { ctx_size: 0 } }).length, 2)
+})
+
+Deno.test('only a valid single script upgrade opts into AppDoc v2', async () => {
+  const root = await Deno.makeTempDir()
+  try {
+    const project = join(root, 'demo')
+    await Deno.mkdir(join(project, 'source'), { recursive: true })
+    await Deno.writeTextFile(join(project, 'source', 'main.ts'), 'export {}')
+    const io = new CaptureStdio()
+    const app = pikgApp(root, project, io)
+    assertEquals(await app.run([
+      '--non-interactive', 'pikg', 'init', '.', '--owner', 'did:bns:alice',
+      '--kind', 'script', '--source', './source',
+    ]), 0, io.stdoutText)
+    io.takeEnvelope()
+    const path = join(project, 'dapp_meta', 'app.json')
+    const meta = JSON.parse(await Deno.readTextFile(path))
+    const step = (from: number, to: number) => ({ from, to, id: 'step-' + from, digest: 'sha256:' + 'a'.repeat(64) })
+    const resource = { name: 'library', partition: 'user_data', target: 3, readable: [1, 2], steps: [step(1, 2), step(2, 3)] }
+    const config = {
+      rdb_instances: { library: { backend: 'sqlite', version: 3 } },
+      rdb_upgrade: { mode: 'progressive', resources: [resource] },
+    }
+    await Deno.writeTextFile(path, JSON.stringify({ ...meta, service_config_tips: config }))
+    assertEquals(await app.run(['pikg', 'build']), 0, io.stdoutText)
+    const doc = JSON.parse(await Deno.readTextFile(join(io.takeEnvelope().data.dist_dir, 'APPDOC.json')))
+    assertEquals(doc.schema_version, 2)
+    assertEquals(doc.service_config_tips, config)
+    validateAppDocShape(doc)
+    await assertRejects(() => validateAppDocShape({ ...doc, schema_version: 1 }), 'INVALID_PACKAGE')
+    await assertRejects(() => validateAppDocShape({ ...doc, selector_type: 'multi' }), 'INVALID_PACKAGE')
+    await assertRejects(() => validateAppDocShape({ ...doc, pkg_list: { web: {} } }), 'INVALID_PACKAGE')
+    for (const override of [
+      { partition: 'cache' }, { name: 'unknown' }, { target: 1 }, { readable: [] }, { readable: [1, 1, 2] },
+      { steps: [step(1, 2)] }, { steps: [step(1, 2), step(2, 1)] }, { steps: [step(1, 3), step(1, 2)] },
+      { steps: [{ ...step(1, 3), digest: 'sha256:x' }] },
+      { steps: [{ ...step(1, 3), id: '测'.repeat(43) }] },
+    ]) {
+      const rdb_upgrade = { mode: 'offline', resources: [{ ...resource, ...override }] }
+      await assertRejects(() => validateAppDocShape({ ...doc, service_config_tips: { ...config, rdb_upgrade } }), 'INVALID_PACKAGE')
+    }
+    assertEquals(await app.run(['pikg', 'pack']), 0, io.stdoutText)
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
 })

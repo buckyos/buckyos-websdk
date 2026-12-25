@@ -1191,3 +1191,44 @@ async function sha256Id(bytes: Uint8Array): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', copy.buffer))
   return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
+
+Deno.test('app status distinguishes publication, activation, serving and ongoing work', async () => {
+  const rdb_upgrade = {
+    phase: 'serving', targetVersion: '2', activeVersion: '2', sources: [{ copyId: 'one' }],
+    retainedBytes: 100, progress: { done: 5, total: 10 },
+  }
+  const status = {
+    app_instance_id: 'demo@alice', app_version: '3', serving_version: '2', rdb_upgrade,
+    readiness: 'NOT_READY', deployment: { config_published: true }, available_actions: ['status', 'stop'],
+  }
+  const clients = clientsFor([], (method) => method === 'apps.details' ? { summary: {} } : status)
+  const input = { app_name: 'demo' }
+  const result = await run('status', input, clients) as Record<string, unknown>
+  assertEquals(result.rdb_upgrade, rdb_upgrade)
+  assertEquals(result.migrating, true)
+  const table = await run('status', input, clients, {}, false, ctx => { ctx.output.format = 'table' })
+  assertEquals(table, {
+    app_instance_id: 'demo@alice', target_version: '3', active_version: '2', serving_version: '2',
+    phase: 'serving (migrating)', progress: { done: 5, total: 10 }, retained_bytes: 100, error: undefined,
+    readiness: 'NOT_READY', config_published: true, actions: 'status, stop',
+  })
+})
+
+Deno.test('rollback preview includes the inspected migration path without filesystem details', async () => {
+  const planned = inspection('catalog')
+  const plan = planned.plan as Record<string, unknown>
+  const steps = [{ from: 2, to: 1, id: 'reverse' }]
+  plan.service_spec_config = {
+    rdb_upgrade: {
+      declaration: { mode: 'offline' }, required_bytes: 300, available_bytes: 500,
+      resources: [{ name: 'library', steps, legacy_connection: 'sqlite:$partdata/original' }],
+    },
+  }
+  const response = await run('rollback', { app_name: 'demo', dry_run: true }, clientsFor([], () => planned)) as {
+    preflight: { rdb_upgrade: { resources: Array<Record<string, unknown>>; required_bytes: number } }
+  }
+  const upgrade = response.preflight.rdb_upgrade
+  assertEquals(upgrade.resources[0].steps, steps)
+  assertEquals(upgrade.required_bytes, 300)
+  assert(!JSON.stringify(upgrade).includes('original'))
+})

@@ -31679,7 +31679,8 @@ function appSqliteFiles(name, connection, partitions) {
   const relative = path.slice(prefix.length);
   const segments = relative.split("/");
   const fill = (part) => (segment) => segment.split("$partition").join(part).split("$instance").join(name);
-  if (!segments.map(fill("user_data")).every(portableSegment))
+  const resolved = segments.map(fill("user_data"));
+  if (!resolved.every(portableSegment) || resolved[0].toLowerCase() === ".buckyos-rdb" || resolved.some((segment) => /-(wal|shm|journal)$/i.test(segment)))
     return "outside_partition";
   return partitions.map(
     (part) => `${prefix === "$appdata/" ? "user_data" : part}/${segments.map(fill(part)).join("/")}`
@@ -31732,6 +31733,75 @@ function validateRdbPartitions(value, label, systemService) {
     }
     seen.add(item);
   }
+}
+function validateRdbUpgrade(value, instances, at) {
+  const upgrade = expectObject(value, at);
+  assertKnownFields(upgrade, ["mode", "resources"], at);
+  if (upgrade.mode !== "offline" && upgrade.mode !== "progressive") {
+    throw invalid("schema", `${at}.mode must be offline or progressive`);
+  }
+  if (!Array.isArray(upgrade.resources) || !upgrade.resources.length) {
+    throw invalid("schema", `${at}.resources must list the user_data instances`);
+  }
+  const remaining = /* @__PURE__ */ new Map();
+  for (const [name, raw] of Object.entries(instances)) {
+    const db = expectObject(raw, name);
+    if (!Array.isArray(db.partitions) || db.partitions.includes("user_data"))
+      remaining.set(name, db.version ?? 1);
+  }
+  for (const [index2, item] of upgrade.resources.entries()) {
+    const label = `${at}.resources[${index2}]`;
+    const resource = expectObject(item, label);
+    assertKnownFields(resource, ["name", "partition", "target", "readable", "steps"], label);
+    const version2 = (raw) => {
+      const n2 = expectUint(raw, `${label} version`, 2147483647);
+      if (!n2)
+        throw invalid("schema", `${label} versions start at 1`);
+      return n2;
+    };
+    const name = expectNonEmptyString(resource.name, `${label}.name`);
+    const target = version2(resource.target);
+    if (resource.partition !== "user_data" || remaining.get(name) !== target || expectObject(instances[name], name).backend !== "sqlite") {
+      throw invalid("schema", `${label} must match one distinct SQLite user_data instance and its target version`);
+    }
+    remaining.delete(name);
+    if (!Array.isArray(resource.readable) || !Array.isArray(resource.steps)) {
+      throw invalid("schema", `${label} requires readable and steps arrays`);
+    }
+    const readable = new Set(resource.readable.map(version2));
+    if (readable.size !== resource.readable.length)
+      throw invalid("schema", `${label}.readable repeats a version`);
+    const ids = /* @__PURE__ */ new Set();
+    const next = /* @__PURE__ */ new Map();
+    for (const raw of resource.steps) {
+      const step = expectObject(raw, `${label}.steps`);
+      assertKnownFields(step, ["from", "to", "id", "digest"], `${label}.steps`);
+      const id2 = expectNonEmptyString(step.id, `${label}.steps.id`);
+      const from = version2(step.from);
+      const to = version2(step.to);
+      if (!readable.has(from) || next.has(from) || from === target || from === to || ids.has(id2) || new TextEncoder().encode(id2).length > 128 || typeof step.digest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(step.digest)) {
+        throw invalid("schema", `${label} requires a unique step and SHA-256 digest for each readable source`);
+      }
+      ids.add(id2);
+      next.set(from, to);
+    }
+    const reachesTarget = /* @__PURE__ */ new Set([target]);
+    for (const start of next.keys()) {
+      const visited = /* @__PURE__ */ new Set();
+      let n2 = start;
+      while (!reachesTarget.has(n2)) {
+        const to = next.get(n2);
+        if (to === void 0 || visited.has(n2))
+          throw invalid("schema", `${label} has no path from ${start} to ${target}`);
+        visited.add(n2);
+        n2 = to;
+      }
+      for (const item2 of visited)
+        reachesTarget.add(item2);
+    }
+  }
+  if (remaining.size)
+    throw invalid("schema", `${at}.resources must include ${[...remaining.keys()].join(", ")}`);
 }
 function validateServiceConfigTips(value, label, appType) {
   const config = expectObject(value, label);
@@ -31877,6 +31947,11 @@ function validateServiceConfigTips(value, label, appType) {
     }
   }
   assertSeparateSqliteFiles(sqliteFiles, label);
+  if (config.rdb_upgrade !== void 0) {
+    if (appType !== "dapp")
+      throw invalid("schema", `${label}.rdb_upgrade requires a script dapp`);
+    validateRdbUpgrade(config.rdb_upgrade, expectObject(config.rdb_instances, `${label}.rdb_instances`), `${label}.rdb_upgrade`);
+  }
   validateBuckets(config, label);
   if (config.instance_volume !== void 0) {
     const volume = expectObject(config.instance_volume, `${label}.instance_volume`);
@@ -32002,8 +32077,9 @@ function validateAppDocShape(appDoc) {
     ],
     "APPDOC"
   );
-  if (appDoc.schema_version !== 1) {
-    throw invalid("appdoc", "APPDOC.schema_version must be 1");
+  const upgrading = expectObject(appDoc.service_config_tips, "APPDOC.service_config_tips").rdb_upgrade !== void 0;
+  if (appDoc.schema_version !== (upgrading ? 2 : 1)) {
+    throw invalid("appdoc", `APPDOC.schema_version must be ${upgrading ? 2 : 1} for this RDB declaration`);
   }
   for (const field of [
     "did",
@@ -32074,6 +32150,9 @@ function validateAppDocShape(appDoc) {
     validateAppWindow(appDoc.window, "APPDOC.window");
   validateServiceConfigTips(appDoc.service_config_tips, "APPDOC.service_config_tips", String(appDoc.app_type));
   const pkgList = expectObject(appDoc.pkg_list, "APPDOC.pkg_list");
+  if (upgrading && (appDoc.selector_type !== "single" || !pkgList.script)) {
+    throw invalid("appdoc", "rdb_upgrade requires a single-instance script App");
+  }
   if (Object.keys(pkgList).length === 0) {
     throw invalid("appdoc", "APPDOC.pkg_list must not be empty");
   }
@@ -36249,4 +36328,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-095e86f9.mjs.map
+//# sourceMappingURL=aiws_write-43f46031.mjs.map

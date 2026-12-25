@@ -96,6 +96,8 @@ Agent 模板的骨架只有起步需要的几个文件；完整的 `agent.toml` 
 
 根对象严格拒绝未知字段。不得手工加入 `pkg_list/pkg_id/pkg_objid`、PackageMeta、payload size/digest、Object ID、签名、`deps` 或 `source_url`。这些派生内容由 build 构造。build 不改写两个开发输入文件。
 
+单实例脚本应用在 `service_config_tips.rdb_upgrade` 中声明受管 SQLite 升级时，`build` 生成 AppDoc v2。未声明时仍生成 v1。升级声明与代码示例见 [脚本应用升级受管库](../../SDK.md#脚本应用升级受管库)。自定义数据库路径须避开分区根的 `.buckyos-rdb` 目录，各级路径也要避开 SQLite 预留的 `-wal`、`-shm`、`-journal` 后缀。
+
 `presentation` 遵循现有 [AppPresentation](https://github.com/buckyos/buckyos/blob/main/src/kernel/buckyos-api/src/app_doc.rs)：提供时六个字段均必填，映射可以为空。`title/summary/description/links` 的值为字符串，`icons` 的值为序列化 ObjectId，`license` 为字符串；未知字段和非法值会在 build 时拒绝。
 
 例如，在上面的 `app.json` 中增加：

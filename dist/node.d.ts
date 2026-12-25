@@ -1,5 +1,6 @@
 import { hashPassword } from './account';
 export declare const openRdb: (name: string, options?: import("./rdb_client").RdbOpenOptions) => Promise<import("./rdb_client").RdbDatabase>;
+export declare const rdbUpgradeStatus: () => Promise<import("./rdb_client").RdbUpgradeStatus | null>, prepareRdbUpgrade: (prepare: (ctx: import("./rdb_client").RdbUpgradeContext) => Promise<void>, onDrain?: ((ctx: import("./rdb_client").RdbUpgradeContext) => Promise<void>) | undefined) => Promise<import("./rdb_client").RdbUpgradeContext>;
 export declare const buckyos: {
     hashPassword: typeof hashPassword;
     getRuntimeEnvironment: typeof import("./runtime_env").getRuntimeEnvironment;
@@ -48,9 +49,11 @@ export declare const buckyos: {
     AuthClient: typeof import("./auth_client").AuthClient;
 } & {
     openRdb: (name: string, options?: import("./rdb_client").RdbOpenOptions) => Promise<import("./rdb_client").RdbDatabase>;
+    rdbUpgradeStatus: () => Promise<import("./rdb_client").RdbUpgradeStatus | null>;
+    prepareRdbUpgrade: (prepare: (ctx: import("./rdb_client").RdbUpgradeContext) => Promise<void>, onDrain?: ((ctx: import("./rdb_client").RdbUpgradeContext) => Promise<void>) | undefined) => Promise<import("./rdb_client").RdbUpgradeContext>;
 };
 export { RdbError } from './rdb_client';
-export type { RdbBackend, RdbPartition, RdbOpenOptions, RdbValue, RdbRow, RdbExecuteResult, RdbTransaction, RdbDatabase, } from './rdb_client';
+export type { RdbBackend, RdbPartition, RdbOpenOptions, RdbValue, RdbRow, RdbExecuteResult, RdbTransaction, RdbDatabase, RdbCopy, RdbCopyDatabase, RdbDeployment, RdbUpgradeStatus, RdbUpgradeContext, } from './rdb_client';
 export declare const initBuckyOS: (appid?: string, config?: import("./runtime").BuckyOSConfig | null) => Promise<void>;
 export declare const getBuckyOSConfig: () => import("./runtime").BuckyOSConfig | null;
 export declare const getRuntimeType: () => import("./runtime").RuntimeType;

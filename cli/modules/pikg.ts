@@ -1631,7 +1631,7 @@ function buildAppDoc(
   pkgList: Record<string, Record<string, unknown>>,
 ): Record<string, unknown> {
   return {
-    schema_version: 1,
+    schema_version: appMeta.service_config_tips.rdb_upgrade === undefined ? 1 : 2,
     doc_type: 'app',
     did: appMeta.did,
     name: appMeta.name,
@@ -2189,6 +2189,9 @@ function parsePikgMeta(value: Record<string, unknown>, app?: AppMeta): PikgMeta 
     } else {
       throw new UsageError('INVALID_SOURCE', `${key}.source.type must be path, docker-image or ndn`)
     }
+  }
+  if (app?.service_config_tips.rdb_upgrade !== undefined && (app.selector_type !== 'single' || !subpackages.script)) {
+    throw new UsageError('SCHEMA_VALIDATION_FAILED', 'rdb_upgrade requires a single-instance script App')
   }
   return {
     schema_version: 1,

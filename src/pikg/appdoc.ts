@@ -321,7 +321,9 @@ function appSqliteFiles(
   const segments = relative.split('/')
   const fill = (part: string) => (segment: string) =>
     segment.split('$partition').join(part).split('$instance').join(name)
-  if (!segments.map(fill('user_data')).every(portableSegment)) return 'outside_partition'
+  const resolved = segments.map(fill('user_data'))
+  if (!resolved.every(portableSegment) || resolved[0].toLowerCase() === '.buckyos-rdb' ||
+    resolved.some(segment => /-(wal|shm|journal)$/i.test(segment))) return 'outside_partition'
   return partitions.map((part) =>
     `${prefix === '$appdata/' ? 'user_data' : part}/${segments.map(fill(part)).join('/')}`
   )
@@ -378,6 +380,84 @@ function validateRdbPartitions(value: unknown, label: string, systemService: boo
     }
     seen.add(item)
   }
+}
+
+export interface RdbUpgradeDeclaration {
+  mode: 'offline' | 'progressive'
+  resources: Array<{
+    name: string
+    partition: 'user_data'
+    target: number
+    readable: number[]
+    steps: Array<{ from: number, to: number, id: string, digest: string }>
+  }>
+}
+
+function validateRdbUpgrade(value: unknown, instances: Record<string, unknown>, at: string): void {
+  const upgrade = expectObject(value, at)
+  assertKnownFields(upgrade, ['mode', 'resources'], at)
+  if (upgrade.mode !== 'offline' && upgrade.mode !== 'progressive') {
+    throw invalid('schema', `${at}.mode must be offline or progressive`)
+  }
+  if (!Array.isArray(upgrade.resources) || !upgrade.resources.length) {
+    throw invalid('schema', `${at}.resources must list the user_data instances`)
+  }
+  const remaining = new Map<string, unknown>()
+  for (const [name, raw] of Object.entries(instances)) {
+    const db = expectObject(raw, name)
+    if (!Array.isArray(db.partitions) || db.partitions.includes('user_data')) remaining.set(name, db.version ?? 1)
+  }
+  for (const [index, item] of upgrade.resources.entries()) {
+    const label = `${at}.resources[${index}]`
+    const resource = expectObject(item, label)
+    assertKnownFields(resource, ['name', 'partition', 'target', 'readable', 'steps'], label)
+    const version = (raw: unknown) => {
+      const n = expectUint(raw, `${label} version`, 2_147_483_647)
+      if (!n) throw invalid('schema', `${label} versions start at 1`)
+      return n
+    }
+    const name = expectNonEmptyString(resource.name, `${label}.name`)
+    const target = version(resource.target)
+    if (resource.partition !== 'user_data' || remaining.get(name) !== target ||
+      expectObject(instances[name], name).backend !== 'sqlite') {
+      throw invalid('schema', `${label} must match one distinct SQLite user_data instance and its target version`)
+    }
+    remaining.delete(name)
+    if (!Array.isArray(resource.readable) || !Array.isArray(resource.steps)) {
+      throw invalid('schema', `${label} requires readable and steps arrays`)
+    }
+    const readable = new Set(resource.readable.map(version))
+    if (readable.size !== resource.readable.length) throw invalid('schema', `${label}.readable repeats a version`)
+    const ids = new Set<string>()
+    const next = new Map<number, number>()
+    for (const raw of resource.steps) {
+      const step = expectObject(raw, `${label}.steps`)
+      assertKnownFields(step, ['from', 'to', 'id', 'digest'], `${label}.steps`)
+      const id = expectNonEmptyString(step.id, `${label}.steps.id`)
+      const from = version(step.from)
+      const to = version(step.to)
+      if (!readable.has(from) || next.has(from) || from === target || from === to ||
+        ids.has(id) || new TextEncoder().encode(id).length > 128 ||
+        typeof step.digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(step.digest)) {
+        throw invalid('schema', `${label} requires a unique step and SHA-256 digest for each readable source`)
+      }
+      ids.add(id)
+      next.set(from, to)
+    }
+    const reachesTarget = new Set([target])
+    for (const start of next.keys()) {
+      const visited = new Set<number>()
+      let n = start
+      while (!reachesTarget.has(n)) {
+        const to = next.get(n)
+        if (to === undefined || visited.has(n)) throw invalid('schema', `${label} has no path from ${start} to ${target}`)
+        visited.add(n)
+        n = to
+      }
+      for (const item of visited) reachesTarget.add(item)
+    }
+  }
+  if (remaining.size) throw invalid('schema', `${at}.resources must include ${[...remaining.keys()].join(', ')}`)
 }
 
 /** Pass app_type = 'service' for a system service. Ordinary App rules apply by default. */
@@ -541,6 +621,10 @@ export function validateServiceConfigTips(
     }
   }
   assertSeparateSqliteFiles(sqliteFiles, label)
+  if (config.rdb_upgrade !== undefined) {
+    if (appType !== 'dapp') throw invalid('schema', `${label}.rdb_upgrade requires a script dapp`)
+    validateRdbUpgrade(config.rdb_upgrade, expectObject(config.rdb_instances, `${label}.rdb_instances`), `${label}.rdb_upgrade`)
+  }
   validateBuckets(config, label)
   if (config.instance_volume !== undefined) {
     const volume = expectObject(config.instance_volume, `${label}.instance_volume`)
@@ -678,8 +762,9 @@ export function validateAppDocShape(appDoc: Record<string, unknown>): void {
     ],
     'APPDOC',
   )
-  if (appDoc.schema_version !== 1) {
-    throw invalid('appdoc', 'APPDOC.schema_version must be 1')
+  const upgrading = expectObject(appDoc.service_config_tips, 'APPDOC.service_config_tips').rdb_upgrade !== undefined
+  if (appDoc.schema_version !== (upgrading ? 2 : 1)) {
+    throw invalid('appdoc', `APPDOC.schema_version must be ${upgrading ? 2 : 1} for this RDB declaration`)
   }
   for (
     const field of [
@@ -750,6 +835,9 @@ export function validateAppDocShape(appDoc: Record<string, unknown>): void {
   if (appDoc.window !== undefined) validateAppWindow(appDoc.window, 'APPDOC.window')
   validateServiceConfigTips(appDoc.service_config_tips, 'APPDOC.service_config_tips', String(appDoc.app_type))
   const pkgList = expectObject(appDoc.pkg_list, 'APPDOC.pkg_list')
+  if (upgrading && (appDoc.selector_type !== 'single' || !pkgList.script)) {
+    throw invalid('appdoc', 'rdb_upgrade requires a single-instance script App')
+  }
   if (Object.keys(pkgList).length === 0) {
     throw invalid('appdoc', 'APPDOC.pkg_list must not be empty')
   }

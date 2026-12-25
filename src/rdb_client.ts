@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { Buffer } from 'node:buffer'
 import { kRPCClient, RPCError, RPC_HTTP_ERROR_CODE, RPC_TRANSPORT_ERROR_CODE } from './krpc_client'
 import { parseSessionTokenClaims, RuntimeType, type BuckyOSConfig } from './runtime'
+import type { RdbUpgradeDeclaration } from './pikg/appdoc'
 
 export type RdbBackend = 'sqlite' | 'postgres'
 export type RdbPartition = 'user_data' | 'cache'
@@ -137,7 +138,7 @@ function createCall(sdk: Session): Call {
   })
   return async (method, params) => {
     try {
-      return await rpc.call('rdb.' + method, params)
+      return await rpc.call(method.startsWith('upgrade.') ? method : 'rdb.' + method, params)
     } catch (error) {
       if (error instanceof RdbError) throw error
       // Never forward driver diagnostics, URLs, bound values or credentials.
@@ -284,18 +285,227 @@ function database(call: Call, handle: string, metadata: Pick<RdbDatabase, 'backe
   }
 }
 
+async function open(call: Call, params: ReturnType<typeof openParams>, copy?: RdbCopy, taskId?: string) {
+  const result = await call('open', copy ? { ...params, copyId: copy.copyId, taskId } : params)
+  if (!record(result) || typeof result.handle !== 'string' || !result.handle) throw new RdbError('invalid_response')
+  const { handle, backend, version, partition } = result
+  if (backend !== 'sqlite' || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1
+    || (partition !== 'user_data' && partition !== 'cache') || (params.partition && params.partition !== partition)
+    || (copy && (copy.version !== version || (result.copyId !== undefined && result.copyId !== copy.copyId)))) {
+    await call('close', { handle }).catch(() => {})
+    throw new RdbError(backend === 'sqlite' ? 'invalid_response' : 'unsupported_backend')
+  }
+  return database(call, handle, { backend, version, partition })
+}
+
 export function createOpenRdb(sdk: Session) {
   return async function openRdb(name: string, options: RdbOpenOptions = {}): Promise<RdbDatabase> {
     const params = openParams(name, options)
-    const call = createCall(sdk)
-    const result = await call('open', params)
-    if (!record(result) || typeof result.handle !== 'string' || !result.handle) throw new RdbError('invalid_response')
-    const { handle, backend, version, partition } = result
-    if (backend !== 'sqlite' || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1
-      || (partition !== 'user_data' && partition !== 'cache') || (params.partition && params.partition !== partition)) {
-      await call('close', { handle }).catch(() => {})
-      throw new RdbError(backend === 'sqlite' ? 'invalid_response' : 'unsupported_backend')
-    }
-    return database(call, handle, { backend, version, partition })
+    return open(createCall(sdk), params)
   }
+}
+
+export interface RdbCopy {
+  readonly copyId: string
+  readonly name: string
+  readonly partition: 'user_data'
+  readonly version: number
+}
+export interface RdbCopyDatabase extends RdbDatabase {
+  readonly copyId: string
+  readonly readOnly: boolean
+}
+export interface RdbDeployment {
+  app_instance_id: string
+  task_id: string
+  app_doc_object_id: string
+  spec_generation: number
+  pikg_digest?: string
+}
+export interface RdbUpgradeStatus {
+  taskId: string
+  mode: 'offline' | 'progressive'
+  phase: 'preparing' | 'serving' | 'failed' | 'draining'
+  reason: 'install' | 'start' | 'upgrade' | 'resume' | 'rollback' | 'reinstall'
+  previousDeployment?: RdbDeployment | null
+  targetDeployment: RdbDeployment
+  activeDeployment?: RdbDeployment | null
+  activeVersion?: string | null
+  targetVersion: string
+  sources: RdbCopy[]
+  targets: RdbCopy[]
+  reused: string[]
+  inheritedTask?: {
+    taskId: string
+    steps: RdbUpgradeDeclaration['resources'][number]['steps']
+    progress: unknown
+  } | null
+  progress?: unknown
+  error?: string | null
+  retainedBytes: number
+}
+export interface RdbUpgradeContext {
+  readonly status: RdbUpgradeStatus
+  openSources(name: string, partition?: 'user_data'): Promise<RdbCopyDatabase[]>
+  openTarget(name: string, partition?: 'user_data', create?: RdbOpenOptions['create']): Promise<RdbCopyDatabase>
+  reportReady(): Promise<void>
+  reportProgress(progress: unknown): Promise<void>
+  releaseSources(copyIds: readonly string[]): Promise<void>
+  fail(error: string): Promise<void>
+  stopWatching(): void
+}
+
+function upgradeStatus(status: unknown): RdbUpgradeStatus {
+  if (status === null) throw new RdbError('upgrade_not_declared')
+  const seen = new Set<string>()
+  function copies(items: unknown): boolean {
+    return Array.isArray(items) && items.every(item => {
+      if (!record(item) || typeof item.name !== 'string' || !item.name || item.partition !== 'user_data'
+        || typeof item.copyId !== 'string' || !item.copyId || seen.has(item.copyId)
+        || typeof item.version !== 'number' || !Number.isSafeInteger(item.version) || item.version < 1) return false
+      seen.add(item.copyId)
+      return true
+    })
+  }
+  if (!record(status) || typeof status.taskId !== 'string' || !status.taskId
+    || !['preparing', 'serving', 'draining', 'failed'].includes(String(status.phase))
+    || (status.mode !== 'offline' && status.mode !== 'progressive')
+    || !copies(status.targets) || !seen.size
+    || !Array.isArray(status.reused) || !status.reused.every(id => typeof id === 'string' && seen.has(id))
+    || !copies(status.sources)) {
+    throw new RdbError('invalid_response')
+  }
+  return status as unknown as RdbUpgradeStatus
+}
+
+export function createRdbUpgrade(sdk: Session) {
+  async function prepareRdbUpgrade(
+    prepare: (ctx: RdbUpgradeContext) => Promise<void>,
+    onDrain?: (ctx: RdbUpgradeContext) => Promise<void>,
+  ): Promise<RdbUpgradeContext> {
+    const call = createCall(sdk)
+    let status = upgradeStatus(await call('upgrade.status', {}))
+    const { taskId } = status
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let stopped = false
+    let failed = false
+    let confirming = false
+    function accept(payload: unknown) {
+      const next = upgradeStatus(payload)
+      if (next.taskId !== taskId) throw new RdbError('stale_upgrade_task')
+      status = next
+    }
+    async function refresh() {
+      accept(await call('upgrade.status', {}))
+    }
+    async function update(method: string, extra: Record<string, unknown> = {}) {
+      accept(await call('upgrade.' + method, { taskId, ...extra }))
+    }
+    function target(name: string, partition: 'user_data') {
+      const found = status.targets.find(copy => copy.name === name && copy.partition === partition)
+      if (!found) throw new RdbError('instance_not_declared')
+      return found
+    }
+    async function openCopy(copy: RdbCopy, readOnly: boolean, create?: RdbOpenOptions['create']) {
+      const db = await open(call, openParams(copy.name, { partition: copy.partition, create }), copy, taskId)
+      return Object.assign(db, { copyId: copy.copyId, readOnly })
+    }
+    const ctx: RdbUpgradeContext = {
+      get status() { return status },
+      async openSources(name, partition = 'user_data') {
+        target(name, partition)
+        const opened: RdbCopyDatabase[] = []
+        try {
+          for (const copy of status.sources) {
+            if (copy.name === name && copy.partition === partition) opened.push(await openCopy(copy, true))
+          }
+          return opened
+        } catch (error) {
+          await Promise.allSettled(opened.map(source => source.close()))
+          throw error
+        }
+      },
+      async openTarget(name, partition = 'user_data', create) {
+        const copy = target(name, partition)
+        return openCopy(copy, status.phase === 'preparing' && status.reused.includes(copy.copyId), create)
+      },
+      async reportReady() {
+        if (failed) throw new RdbError('not_ready')
+        if (status.phase === 'serving') return
+        confirming = true
+        try {
+          await update('ready')
+        } catch (error) {
+          if (!(error instanceof RdbError) || error.code !== 'rdb_unavailable') throw error
+          await refresh()
+          if (ctx.status.phase !== 'serving') throw error
+          return
+        }
+        if (ctx.status.phase !== 'serving') throw new RdbError('not_ready')
+      },
+      async releaseSources(copyIds) {
+        const ids = [...copyIds]
+        try {
+          await update('release', { copyIds: ids })
+        } catch (error) {
+          if (!(error instanceof RdbError) || error.code !== 'rdb_unavailable') throw error
+          await refresh()
+          if (status.sources.some(source => ids.includes(source.copyId))) throw error
+        }
+      },
+      reportProgress: progress => update('progress', { progress }),
+      async fail(error) {
+        failed = true
+        await update('fail', { error })
+      },
+      stopWatching() {
+        stopped = true
+        clearTimeout(timer)
+      },
+    }
+    if (status.phase === 'failed' || status.phase === 'draining') throw new RdbError('not_ready')
+    try {
+      await prepare(ctx)
+      await ctx.reportReady()
+    } catch (error) {
+      const blocked = error instanceof RdbError && !error.retryable &&
+        ['sources_still_required', 'required_copy_missing', 'schema_mismatch', 'transaction_active'].includes(error.code)
+      const uncertain = error instanceof RdbError && (error.retryable ||
+        ['outcome_unknown', 'rdb_unavailable', 'session_unavailable', 'invalid_response', 'stale_upgrade_task', 'access_denied'].includes(error.code))
+      if (!failed && status.phase === 'preparing' && (confirming ? blocked : !uncertain)) {
+        await ctx.fail(error instanceof RdbError ? error.code : 'prepare_failed').catch(() => {})
+      }
+      throw error
+    }
+    if (onDrain) {
+      const poll = async () => {
+        try {
+          await refresh()
+        } catch (error) {
+          if (error instanceof RdbError && (error.code === 'stale_upgrade_task' || error.code === 'access_denied')) {
+            ctx.stopWatching()
+          }
+        }
+        if (stopped) return
+        if (status.phase === 'draining') {
+          ctx.stopWatching()
+          try {
+            await onDrain(ctx)
+            await call('upgrade.drained', { taskId })
+          } catch {
+            console.warn('RDB: drain_incomplete')
+          }
+        } else {
+          timer = setTimeout(poll, 500)
+        }
+      }
+      timer = setTimeout(poll, 500)
+    }
+    return ctx
+  }
+  async function rdbUpgradeStatus() {
+    const status = await createCall(sdk)('upgrade.status', {})
+    return status === null ? null : upgradeStatus(status)
+  }
+  return { rdbUpgradeStatus, prepareRdbUpgrade }
 }
