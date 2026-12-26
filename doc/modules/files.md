@@ -39,7 +39,7 @@ NFSP 入口为 `/nfs/v1`，控制请求 `POST /nfs/v1/{method}`，数据读取�
 | `files delete <url>` | `--expected-revision`、可选 `--recursive`、确认 | destructive / sync | delete；适配，仅 native 实体 |
 | `files unlink <url>` | `--entry-ref`、parent expected revision | write / sync | unlink / collection_patch.remove_entry；适配，仅移除绑定 |
 | `files search <url>` | `--query`、limit/cursor | read / sync | search，name 模式；适配 |
-| `files watch <url>` | jsonl 输出 | read / stream | watch SSE；适配，有损通知 |
+| `files watch <url>` | jsonl 输出 | read / stream | 可选，仅在协商到 `watch.sse` 且目标目录支持时使用 |
 | `files copy <url>` | `--to <dir-url>`、`--conflict`、幂等键 | write / task | copy_submit；适配，服务端持久任务 |
 | `files copy-status <task-id>` | `--after/--limit` | read / sync | copy_get；适配，任务及逐项日志 |
 | `files copy-decide <task-id>` | `--item-id`、`--choice`、可选 `--apply-to-same-kind` | write / sync | copy_decide；适配，解决同名冲突 |
@@ -67,11 +67,13 @@ delete 明确销毁 native 实体；默认不递归。若选择的是 reference/
 unlink 必须携带容器内 entry_ref，Collection 使用 remove_entry；不能把 target ObjId 当作待删除 entry。
 move/delete/mkdir/commit 均提交正确 parent 的 revision，冲突返回最新状态供调用者重新决策，不自动读取新版后强写。
 
-list 透传 next_cursor、truncated、revision_changed、watch_token。revision_changed 时保留已返回页并报告遍历已过期，
+list 透传 next_cursor、truncated、revision_changed 和可选的 watch_token。revision_changed 时保留已返回页并报告遍历已过期，
 要求重新开始；不得把跨 revision 的页合并为一致快照。按 hello limits 限制请求，不拉全量后排序。
 search 仅支持 name，不宣称语义搜索。read 支持 Range/弱 ETag，不标为 immutable；二进制 raw stdout 需先完成共享输出层扩展。
 
-watch 首事件和断线重连可能为 resync；收到后重新 list 建立基线，不承诺补发历史。
+按 NFSP §5.6，普通 OS 文件系统后端计划关闭 Watch，现有实现仍提供该能力。每次握手检查 `hello.features`。
+缺少 `watch.sse` 或目标目录没有 `watch_token` 时，`files watch` 明确报告不支持，不打开事件流，不重试，也不扩大为无过滤订阅。
+支持时，收到变化提示或 `resync` 后重新核对目录，断线重连不要求补发历史。目录 `revision` 不能当作子树同步游标。
 事件走 JSONL、进度走 stderr；错误/结束遵循统一流式输出契约，不能混入表格或普通日志。
 
 ## 5. 复制任务的真实边界
@@ -112,5 +114,5 @@ cap 放行，分享门槛见 [Content](content.md)。
 - [复制服务](../../../buckyos/src/frame/nfs_server/src/copy.rs)、[NFSP 协议](../../../cyfs-ndn/doc/NamedFileSystem_Protocol_v0.md)。
 
 验收覆盖跨用户拒绝、导出边界、native/reference 同名冲突、unlink 不删数据、旧 revision 失败、
-大目录分页、watch resync、tus 中断/租约过期、旁路修改冲突、复制部分成功/重启恢复/取消/幂等重试。
+大目录分页、无 Watch 时不发连接请求、启用 Watch 后的 resync、tus 中断/租约过期、旁路修改冲突、复制部分成功/重启恢复/取消/幂等重试。
 本轮依据代码确认协议存在，不代表以上生产集成验收已经通过。
