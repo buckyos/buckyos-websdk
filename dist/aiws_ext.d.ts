@@ -9,7 +9,7 @@
  */
 import type { AiwsPlacement } from './aiws_write';
 import type { AiwsViewParams, AiwsDirectoryOptions, AiwsDirectoryListing, AiWorkspaceClient, AiwsControlMigration, AiwsMigration, AiwsTemplateItem } from './aiworkspace_client';
-import type { NfspClient, WireRef } from './nfsp';
+import { type NfspClient, type WireRef } from './nfsp';
 /** The two service calls these drivers make (an `AiWorkspaceClient`, or a host's own session with the same shape). */
 export type AiwsExtRpc = Pick<AiWorkspaceClient, 'extBuild' | 'extExport'>;
 /** Puts bytes into the Zone's named store as a FileObject the caller may read and answers its `cyfile:` id (the
@@ -395,7 +395,8 @@ export declare function pullControl(client: AiwsExtRpc, nfsp: NfspClient, worksp
 }>;
 /**
  * Rebuild whenever the folder changes: NFSP watch events (lossy: a `resync` lists again), debounced, and only when
- * the files' objects differ from the last build. Returns when `signal` aborts.
+ * the files' objects differ from the last build. Returns when `signal` aborts. Throws an `UNSUPPORTED` NfspError when
+ * the Zone does not report changes of this folder, before the first build or once it stops doing so: build by hand then.
  */
 export declare function watchControl(nfsp: NfspClient, dir: string, onChange: (files: AiwsSourceFile[]) => Promise<void>, opts?: {
     debounceMs?: number;

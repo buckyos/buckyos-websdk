@@ -16,6 +16,7 @@ import {
   isSourcePath,
   move,
   NfspClient,
+  NfspError,
   optionAdd,
   formatSceneProblems,
   packBuildFiles,
@@ -1978,7 +1979,7 @@ async function buildLocal(ctx: CommandContext, ws: string, dir: string, opts: { 
 const buildCommand: CommandDefinition = {
   verb: 'build',
   summary: 'Build a control from its source folder (local, or in the Zone; component.json + files) into a Workspace; instances update, a failure commits nothing',
-  description: 'The folder is a local folder (when it exists here; its files are sent inline, and past 4 MiB per build the largest are uploaded to your exports bucket and sent by reference) or a Zone path (e.g. /home/alice/AI Workspace/Demo/controls/kpi-card; --zone-path forces it); sub-folders are part of the source (file names are relative paths). The base of the last build or pull is kept in its .aiws-build.json; building over a newer Workspace version is refused (pull first, or --force). --watch rebuilds on every change until interrupted. A build that narrows what instances rely on (a binding renamed, a slot moved, an event dropped) takes --migration, a JSON file { "<author_did>#<name>": Migration } (as ext-upgrade).',
+  description: 'The folder is a local folder (when it exists here; its files are sent inline, and past 4 MiB per build the largest are uploaded to your exports bucket and sent by reference) or a Zone path (e.g. /home/alice/AI Workspace/Demo/controls/kpi-card; --zone-path forces it); sub-folders are part of the source (file names are relative paths). The base of the last build or pull is kept in its .aiws-build.json; building over a newer Workspace version is refused (pull first, or --force). --watch rebuilds on every change until interrupted, where the Zone reports changes of files; elsewhere it is refused with UNSUPPORTED and builds nothing: run the command again after each change. A build that narrows what instances rely on (a binding renamed, a slot moved, an event dropped) takes --migration, a JSON file { "<author_did>#<name>": Migration } (as ext-upgrade).',
   positionals: [{ name: 'dir', description: 'Local folder, or Zone path of the control source folder', required: true }],
   options: [
     WORKSPACE_OPTION,
@@ -2021,7 +2022,10 @@ const buildCommand: CommandDefinition = {
         const diagnostics = error instanceof ToolError ? (error.details.data as { diagnostics?: unknown[] } | undefined)?.diagnostics : undefined
         await ctx.io.stderr(`build failed: ${error instanceof Error ? error.message : String(error)}\n${diagnostics ? `${JSON.stringify(diagnostics, null, 2)}\n` : ''}`)
       }
-    }, { signal: ctx.signal })
+    }, { signal: ctx.signal }).catch((error) => {
+      if (!(error instanceof NfspError) || error.code !== 'UNSUPPORTED') throw error
+      throw new ToolError('UNSUPPORTED', 'this Zone does not report file changes, so --watch cannot rebuild on its own; run the same command without --watch after each change', undefined, false, { data: { builds, failures } })
+    })
     return { ok: true, watched: dir, builds, failures }
   },
 }

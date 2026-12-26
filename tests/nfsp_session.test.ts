@@ -8,6 +8,7 @@ function restartingServer() {
   let count = 0
   let losing = 0
   let identity = { user_id: 'alice', role: 'user' }
+  let watches = true
   const log: string[] = []
   const executed: { method: string; seq?: number; session?: string }[] = []
   const deny = (reason?: string) => new Response(JSON.stringify({
@@ -21,13 +22,17 @@ function restartingServer() {
     if (method === 'hello') {
       live = `s${++count}`
       log.push('hello')
-      return new Response(JSON.stringify({ ok: true, result: { session: live, identity, features: body.args?.features ?? [] } }))
+      return new Response(JSON.stringify({ ok: true, result: { session: live, identity, features: [...(body.args?.features as string[] | undefined ?? []), ...(watches ? ['watch.sse'] : [])] } }))
     }
     if (body.session !== live) {
       log.push(`${method} expired`)
       return deny('session_expired')
     }
     if (method === 'denied') return deny()
+    if (method === 'watch' && !watches) {
+      log.push('watch refused')
+      return new Response(JSON.stringify({ ok: false, error: { code: 'UNSUPPORTED', message: 'no watch' } }), { status: 400 })
+    }
     if (method === 'watch') return new Response(`event: resync\ndata: {"session":"${live}"}\n\n`)
     log.push(method)
     executed.push({ method, seq: body.seq, session: body.session })
@@ -43,6 +48,7 @@ function restartingServer() {
     executed,
     restart: () => { live = '' },
     lose: (n: number) => { losing = n },
+    stopWatching: () => { watches = false },
     signIn: (user_id: string) => { identity = { user_id, role: 'user' } },
   }
 }
@@ -54,7 +60,7 @@ describe('NFSP session after the server restarted', () => {
     server.restart()
     await Promise.all([server.client.getRepr('w'), server.client.search('x'), server.client.mkdir('/home/alice', 'a'), server.client.mkdir('/home/alice', 'b')])
     expect(server.log.filter((l) => l === 'hello')).toHaveLength(2)
-    expect(server.client.features).toEqual(['repr'])
+    expect(server.client.features).toEqual(['repr', 'watch.sse'])
     // The new session counts its writes from 1.
     expect(server.executed.filter((c) => c.method === 'mkdir').map((c) => c.seq).sort()).toEqual([1, 2])
     expect(server.executed.every((c) => c.session === 's2')).toBe(true)
@@ -68,6 +74,36 @@ describe('NFSP session after the server restarted', () => {
       expect(event).toMatchObject({ event: 'resync', data: { session: 's2' } })
       break
     }
+  })
+
+  it('does not ask for a watch stream the server does not offer', async () => {
+    const server = restartingServer()
+    server.stopWatching()
+    await server.client.hello()
+    expect(server.client.canWatch).toBe(false)
+    await expect(server.client.watch().next()).rejects.toMatchObject({ code: 'UNSUPPORTED' })
+    await expect(server.client.watch({ tokens: ['w_1'] }).next()).rejects.toMatchObject({ code: 'UNSUPPORTED' })
+    expect(server.log).toEqual(['hello'])
+  })
+
+  it('never opens an unfiltered stream for a folder without a watch token', async () => {
+    const server = restartingServer()
+    await server.client.hello()
+    await expect(server.client.watch({ tokens: [] }).next()).rejects.toMatchObject({ code: 'UNSUPPORTED' })
+    expect(server.log).toEqual(['hello'])
+  })
+
+  it('stops when the server gave up watching across a restart', async () => {
+    const server = restartingServer()
+    await server.client.hello()
+    expect(server.client.canWatch).toBe(true)
+    server.stopWatching()
+    // The old session still says it can: the server answers for itself.
+    await expect(server.client.watch({ tokens: ['w_1'] }).next()).rejects.toMatchObject({ code: 'UNSUPPORTED' })
+    server.restart()
+    await expect(server.client.watch({ tokens: ['w_1'] }).next()).rejects.toMatchObject({ code: 'UNSUPPORTED' })
+    expect(server.client.canWatch).toBe(false)
+    expect(server.log).toEqual(['hello', 'watch refused', 'watch expired', 'hello'])
   })
 
   it('does not repeat a write whose first attempt may have been carried out', async () => {

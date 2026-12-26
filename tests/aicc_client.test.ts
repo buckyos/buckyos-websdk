@@ -15,6 +15,7 @@ import {
   AiccClient,
   AiccRouteOverlay,
   AiccRouteTraceEvent,
+  AiTaskOptions,
   AiUsage,
   ApiType,
   Capability,
@@ -140,6 +141,35 @@ describe('canonical AICC contract', () => {
     expect(sent(fetcher).params.trace_id).toBe('trace-image-helper')
     expect(sent(fetcher).params.execution_mode).toBe('stream')
     expect(sent(fetcher).params.route_group).toBe('rg_image')
+  })
+
+  it('reports Task Manager input omission support without sending the input or assuming support on older servers', async () => {
+    const fetcher = echoingFetcher({ supports_task_input_omission: true })
+      .mockResolvedValueOnce(response({ inventory_revision: 'old' }))
+    const client = new AiccClient(new kRPCClient('/kapi/aicc/', null, 1, { fetcher }))
+    const route = { api_type: 'llm', logical_model: 'llm.vision', requirements: { vision: true } } as const
+    expect((await client.routeResolve(route)).supports_task_input_omission).toBeUndefined()
+    expect((await client.routeResolve(route)).supports_task_input_omission).toBe(true)
+    expect(lastSent(fetcher)).toMatchObject({ method: 'route.resolve' })
+    expect(lastSent(fetcher).params).toEqual({ ...route, execution_mode: 'immediate' })
+  })
+
+  it('forwards omit_input with the parent id for chat, inference handles and captioning', async () => {
+    const fetcher = echoingFetcher({ task_id: 't', status: 'succeeded' })
+    const client = new AiccClient(new kRPCClient('/kapi/aicc/', null, 1, { fetcher }))
+    const task_options: AiTaskOptions = { parent_id: 'parent', omit_input: true }
+    const image: ResourceRef = { kind: 'base64', mime: 'image/png', data_base64: 'AQID' }
+    const messages = [aiccTextMessage('user', 'test')]
+    const helper = { logical_model: 'llm.vision', messages, task_options }
+    await client.helperLlmChat(helper)
+    await client.helperLlmChatWithHandle({ ...helper, idempotency_key: 'h1' }).result
+    await client.chatCompletionsCreateWithHandle({ exact_model: 'm@p', messages, task_options, idempotency_key: 'h2' }).result
+    await client.visionCaption({ exact_model: 'm@p', image, task_options })
+    expect(fetcher).toHaveBeenCalledTimes(4)
+    for (const [, init] of fetcher.mock.calls) {
+      expect(JSON.parse(init.body).params.task_options).toEqual({ parent_id: 'parent', omit_input: true })
+    }
+    expect(lastSent(fetcher).params.image).toEqual(image)
   })
 
   it('dispatches every canonical typed inference method', async () => {

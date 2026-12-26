@@ -120,6 +120,14 @@ await zone.rpc('control-panel').call('apps.list', {})
 
 请求都经传入的 `fetcher` 发到 `https://<zoneHost>/kapi/<service>`。`fetcher` 自己带会话时不用给 `sessionTokenProvider`，token 就不进页面。
 
+### 控制 AICC 任务输入快照
+
+AICC 协议版本 3 新增了任务输入保护。若应用要求 Task Manager 仅保存输入摘要，先用 `aicc.routeResolve` 做不带输入内容的预检。只有响应的 `supports_task_input_omission === true` 时才提交推理，并在推理请求中传入 `task_options: { omit_input: true }`。旧服务没有这个字段时，应停止提交。
+
+支持该能力的 AICC 会在本地任务输入中自动隐藏含 `ResourceRef`（`kind: 'base64'` 或 `kind: 'url'`）的整个请求，省略 `omit_input` 或设为 `false` 也不会保存原文。其他输入（如纯文本）可用 `omit_input: true` 获得相同保护。跨 Zone 调用另一个 AICC 时，显式的 `omit_input: true` 会继续传给上游，上游合同版本低于 3 或未知时拒绝向其发送。
+
+受保护任务的进度仅保留状态和可识别的流式文本增量，不转发上游原始事件或错误正文。最终业务结果仍可读取。该保护只适用于新任务，不清理历史记录，也不影响可能包含隐私信息的 `INFO` 诊断日志。
+
 ### 查询和取消 AICC 即时推理
 
 `helperLlmChat` 和 `chatCompletionsCreate` 仍返回 Promise。如果应用可能在回复到达前结束等待，可以改用
@@ -228,6 +236,42 @@ const frame = new AppFrameClient({
 - `init.theme.accent` 是这个 Zone 的主题色，主题变化时 `onTheme` 会再给一次。
 - 在 Web Desktop 中打开带 `#fragment` 的页面时，应用可直接读取原始 `location.hash`。当前 `AppFrameClient` 从 iframe 名称读取握手标识。只从 `#bfp` 读取标识的旧 SDK 需要升级才能在这种入口完成握手。
 - `selectContent()` 选文件：宿主提供选择器就用宿主的，客户端没有时把 Zone 的 `/embed/sysdlg/select` 嵌在应用页面上，所以要给 `systemOrigin`。
+- `shareContent()` 打开系统分享窗口，拉起方式与 `selectContent()` 相同。见下面“分享内容”。
+- `openContent()` 的 `hints` 可以带 `schema`，说明一个原生 JSON 对象（`jobj`）是什么格式，例如 `notes.page.v1`。系统按 `content_handlers` 里声明的 `schema` 找能打开它的应用。只对 `object-id` 来源有效。
+
+### 让应用的服务读用户的一个文件夹
+
+页面在用户面前时，用用户的会话读写文件，不需要授权。应用的服务要在用户离开后继续读某个文件夹，才需要请用户开放它：
+
+```ts
+const picked = await frame.selectContent({ mode: 'folder', grant: { ops: ['list', 'read'], ttl: 30 * 86400 } })
+if (picked.action === 'selected' && picked.grant) await saveOnServer(picked.items[0].source, picked.grant)
+```
+
+```ts
+// 应用的服务里，用应用自己的会话
+const files = new NfspClient({ baseUrl, sessionToken: async () => appSessionToken, grant: capId })
+await files.hello()
+```
+
+- 只能读，必须有期限（60 秒到 365 天，缺省 30 天）。`ops` 只写 `['list']` 时能列出名称、大小和时间，不能打开内容。
+- `capId` 只对这个用户的这个应用有效，不是凭据，可以存进应用的数据库。文件夹改名或移动后仍然有效。
+- 用户随时可以在“设置 › 文件权限”里收回，一分钟内生效。之后请求返回 `PERMISSION_DENIED`（`reason` 为 `grant_revoked`、`grant_expired` 或 `not_granted`），应用应提示用户重新选择，不要反复重试。
+- 旧版 Zone 不认识 `grant`，`selectContent()` 以 `invalid_params` 拒绝。
+
+### 分享内容
+
+```ts
+const result = await frame.shareContent({
+  source: { kind: 'bucket', bucketId, key: 'pages/42.html', version },   // 或 cyfs-path、object-id
+  title: '旅行计划', caption: '下周的安排', preferred: 'link',
+})
+if (result.action !== 'cancelled') remember(result.shareId)
+```
+
+- 只能分享应用和当前用户都读得到的内容。桶里的内容必须指明版本，分享的是那一刻的内容，之后再改原文件不影响已分享的。
+- 谁能打开、保留多久由用户在窗口里决定。应用只知道生成了链接（`link`）还是交给了别的应用（`handed_off`），拿不到链接地址和收件人。
+- 应用可以用自己的会话查询和撤销自己发起的分享，看不到用户的其他分享。
 
 ### 在应用内按业务键打开 Agent 会话并确认发送
 
@@ -607,6 +651,27 @@ const original = readOrderSource(preview.values)
     - Named Store 一旦分布式化，就肯定会daemon service
 
 ## 使用kevent/kmsgqueue
+
+### 多个窗口或设备编辑同一份数据
+
+数据放在自己的对象桶里时，用 `watchKeys` 知道该重新读了，用 `commit` 避免覆盖别人的修改，也避免把别处已删除的内容写回来：
+
+```ts
+const client = buckyos.getBucketClient()
+const seen = await client.keyState(bucketId, key)              // { state, epoch, checkpoint, binding? }
+const op = seen.state === 'live'
+  ? { intent: 'replace' as const, checkpoint: seen.checkpoint, key, obj_id }
+  : { intent: 'create_first' as const, checkpoint: seen.checkpoint, key, obj_id }
+await client.commit(bucketId, [op])                            // 1 到 100 个 key，要么全部写入，要么都不写
+
+const watch = client.watchKeys(bucketId, [key], async keys => { /* 重新读这些 key，与手上的比较 */ })
+// 页面关闭时：watch.close()
+```
+
+- `state` 为 `deleted` 或 `unknown` 时先问用户，再分别用 `restore`、`initialize`。
+- `commit` 报 `precondition_failed` 表示别处改过，重新 `keyState` 再决定。`epoch` 变了说明桶被重建或从备份恢复，停止自动合并。
+- 提醒不带内容，可能丢失、重复或合并，也包括自己的修改；`watchKeys` 会定时让你全部复查一次。一次最多 100 个确切的 key。
+- 只用于用户自己的 `documents`、`app_data`、`collected` 桶。旧版 Zone 上 `keyState` 和 `commit` 以 `unsupported` 拒绝，不会变成无条件写入；`watchKeys` 退回定时检查。
 
 ## 外部调用与 Zone 选择（v1）
 

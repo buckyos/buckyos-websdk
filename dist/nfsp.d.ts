@@ -506,20 +506,39 @@ export interface SearchResult {
     }[];
     next_cursor?: string;
 }
-export interface GrantResult {
+/** `grant` in `hello.features`: folders can be opened to Apps. */
+export declare const APP_GRANT_FEATURE = "grant.app";
+/** A folder an App may read as itself, also while the user is away. */
+export interface AppGrant {
     cap_id: string;
-    token: string;
+    /** `cyfs:///<root>/<path>` */
     subtree: string;
-    ops: string[];
-    expires_at?: number;
+    /** `<app id>@<user>` */
+    app_instance: string;
+    issuer: string;
+    /** `list` (names, sizes, times), `read` (contents and previews). */
+    ops: ('list' | 'read')[];
+    /** Unix seconds. */
+    created_at: number;
+    expires_at: number;
 }
 export type ShareAccess = 'holder' | 'password';
-export type ShareStatus = 'active' | 'stopping' | 'stopped' | 'expired' | 'failed';
+/** `handed_off` is all an App learns about a share it gave to another App. */
+export type ShareStatus = 'active' | 'stopping' | 'stopped' | 'expired' | 'failed' | 'handed_off';
 export type ShareKind = 'link' | 'app_delivery';
 export type ShareTargetApp = 'messagehub' | 'homestation';
 export type ShareContentKind = 'image' | 'video' | 'audio' | 'file' | 'folder';
 export type ShareDeliveryState = 'handed_off' | 'confirmed' | 'canceled' | 'failed' | 'unknown';
 export type ShareOperationState = 'preparing' | 'running' | 'completed' | 'failed' | 'canceled';
+/** One version of a key in a bucket of the user, or an object brought into this Zone; both are standard Files or Dirs. */
+export type ShareObjectSource = {
+    bucket_id: string;
+    key: string;
+    version: number;
+} | {
+    obj_id: string;
+};
+export type ShareSource = LocatorLike | ShareObjectSource;
 export interface ShareStatsTotals {
     views: number;
     downloads: number;
@@ -553,6 +572,7 @@ export interface ShareInfo {
         reason: string;
     }[];
     prepared_at?: number;
+    /** `cyfs:///<path>`, or `object:<object id>` when an object was shared. */
     source_path: string;
     retained: boolean;
     /** Link shares. `url` is only returned to the owner. */
@@ -633,12 +653,17 @@ export interface SharePlan {
         kind: 'file' | 'dir';
         mime?: string | null;
     };
+    /** `files`: the first files of a folder, by their path in it. */
     estimate: {
         total_size: number;
         item_count: number;
         excluded: {
             path: string;
             reason: string;
+        }[];
+        files: {
+            path: string;
+            size: number;
         }[];
     };
     warnings: string[];
@@ -662,16 +687,24 @@ export interface SharePolicyInput {
     expires_at?: number | null;
     allow_download?: boolean;
 }
+/** What the target app takes over. The rest is only there while the handoff is `open`. */
 export interface ShareHandoff {
     share_id: string;
-    obj_id: string;
     name: string;
     size: number;
     mime?: string | null;
     kind: ShareContentKind;
     mode: 'attachment' | 'link';
+    open: boolean;
+    delivery_state: ShareDeliveryState;
+    /** Milliseconds; without a report by then the outcome stays unknown. */
+    deadline?: number | null;
+    obj_id?: string;
+    title?: string;
+    caption?: string | null;
     link_share_id?: string | null;
     url?: string | null;
+    /** Carries the share id alone; the target asks for the handoff with it. */
     launch: {
         appId: ShareTargetApp;
         payload: Record<string, unknown>;
@@ -696,10 +729,14 @@ export interface ShareOperation {
     share?: ShareInfo;
     handoff?: ShareHandoff | null;
 }
+/** On a page of the system: the App (`<app id>@<user>`) whose content is shared for the user. */
+export interface ShareForApp {
+    sourceApp?: string;
+}
 export interface ShareListFilter {
     kind?: ShareKind;
     status?: ShareStatus;
-    source?: string | Locator;
+    source?: string | Locator | ShareObjectSource;
     objId?: string;
     q?: string;
     includeHidden?: boolean;
@@ -802,6 +839,8 @@ export interface NfspClientOptions {
     fetch?: typeof fetch;
     /** tus PATCH chunk size; server guidance is 4–16 MB. Default 8 MB. */
     uploadChunkSize?: number;
+    /** `cap_id` of the folder the user opened to this App: every request reads under it, with the App's own session. */
+    grant?: string;
 }
 interface EnvelopeExtras {
     at?: Locator;
@@ -813,6 +852,7 @@ export declare class NfspClient {
     readonly baseUrl: string;
     private readonly fetchFn;
     private readonly chunkSize;
+    private readonly grantId?;
     private session;
     private seq;
     private helloResult;
@@ -1000,12 +1040,16 @@ export declare class NfspClient {
     }): Promise<{
         revision: string;
     }>;
-    grant(subtree: LocatorLike, opts?: {
-        ops?: string[];
+    /**
+     * Lets one of the user's Apps read a folder as itself, for `ttl` seconds (30 days when omitted).
+     * Only the system's own pages may ask; an App opens the system's folder dialog instead.
+     */
+    grant(subtree: LocatorLike, appInstance: string, opts?: {
+        ops?: AppGrant['ops'];
         ttl?: number;
-        audience?: string;
-        maxUses?: number;
-    }): Promise<GrantResult>;
+    }): Promise<AppGrant>;
+    /** The folders Apps of this user may read right now. */
+    listGrants(): Promise<AppGrant[]>;
     revoke(capId: string): Promise<{
         revoked: string;
     }>;
@@ -1043,20 +1087,22 @@ export declare class NfspClient {
     }>;
     shareCapabilities(): Promise<ShareCapabilities>;
     /** Side-effect free: size, exclusions, existing links, Public state, target fit. */
-    sharePlan(source: LocatorLike, opts?: {
+    sharePlan(source: ShareSource, opts?: {
         intent?: 'create_link' | 'app_handoff';
         target?: ShareTargetApp;
-    }): Promise<SharePlan>;
+    } & ShareForApp): Promise<SharePlan>;
     /** Snapshots the source and creates a link. Large sources return `state: 'running'`. */
-    shareCreate(source: LocatorLike, policy: SharePolicyInput, opts?: {
+    shareCreate(source: ShareSource, policy: SharePolicyInput, opts?: {
         title?: string;
         idempotencyKey?: string;
         planFingerprint?: string;
         sourceHint?: 'gui' | 'cli' | 'agent';
-    }): Promise<ShareOperation>;
+    } & ShareForApp): Promise<ShareOperation>;
     shareOperation(operationId: string, opts?: {
         cancel?: boolean;
     }): Promise<ShareOperation>;
+    /** The handoff a target app was launched with (`handoff.launch` carries its share id). */
+    shareHandoff(shareId: string): Promise<ShareHandoff | null>;
     /** Polls a running operation until it settles. */
     waitShareOperation(op: ShareOperation, opts?: {
         intervalMs?: number;
@@ -1087,11 +1133,12 @@ export declare class NfspClient {
         hidden: boolean;
         revision: number;
     }>;
-    /** Snapshot for an app target; the result's `handoff.launch` opens the app. */
-    shareAppHandoff(source: LocatorLike, targetApp: ShareTargetApp, opts?: {
+    /** Snapshot for an app target; the result's `handoff.launch` opens the app. `caption` is for the target alone. */
+    shareAppHandoff(source: ShareSource, targetApp: ShareTargetApp, opts?: {
         title?: string;
+        caption?: string;
         idempotencyKey?: string;
-    }): Promise<ShareOperation>;
+    } & ShareForApp): Promise<ShareOperation>;
     /** What the target app did; older facts (by `observedAt`, ms) are refused. */
     shareAppReport(shareId: string, deliveryState: Exclude<ShareDeliveryState, 'handed_off'>, opts?: {
         businessRef?: Record<string, unknown>;
@@ -1110,10 +1157,17 @@ export declare class NfspClient {
         to?: number;
         granularity?: 'hour' | 'day';
     }): Promise<ShareStatsResult>;
+    /** Whether the server offers the watch stream; ask again after every `hello()`. */
+    get canWatch(): boolean;
     /**
      * Opens the watch stream. `tokens` filters to specific containers using the
      * `watch_token` returned by list. The stream is lossy by contract: on any
      * `resync` event, re-list watched containers.
+     *
+     * Throws `UNSUPPORTED`, without asking the server, when it does not offer
+     * watch (`canWatch`) or when `tokens` is given but empty: list hands out no
+     * token when there is nothing to watch, and an unfiltered stream is not a
+     * substitute. Do not retry it; re-check what you care about instead.
      */
     watch(opts?: {
         tokens?: string[];

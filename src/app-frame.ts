@@ -1,4 +1,4 @@
-import { isOpenRequest, isTransferableRef, isTransferableSession, readContentHints, readSelectDialogResult, readShareMessage, readZoneContent, ShareError, systemOpenUrl, SELECT_DIALOG_PATH, SystemDialogError, SYSTEM_DIALOG_ERROR_CODES, type ContentHints, type ContentOpenTarget, type OpenRequest, type SelectDialogParams, type SelectDialogResult, type ShareMessage, type ShareRequest, type ShareStatus, type SystemDialogErrorCode, type TransferableContentRef, type TransferableSessionContext, type ZoneContent } from './content'
+import { isOpenRequest, isTransferableRef, isTransferableSession, readContentHints, readSelectDialogResult, readShareDialogResult, readShareMessage, readZoneContent, ShareError, systemOpenUrl, SELECT_DIALOG_PATH, SHARE_DIALOG_PATH, SystemDialogError, SYSTEM_DIALOG_ERROR_CODES, type ContentHints, type ContentOpenTarget, type OpenRequest, type SelectDialogParams, type SelectDialogResult, type ShareDialogParams, type ShareDialogResult, type ShareMessage, type ShareRequest, type ShareStatus, type SystemDialogErrorCode, type TransferableContentRef, type TransferableSessionContext, type ZoneContent } from './content'
 import { appWindowId, readAppOpenRequest, systemAppUrl, type AppOpenRequest } from './open_app'
 import { getBuckyApi, type BuckyApi, type RuntimeContainer } from './runtime_env'
 import { CONTENT_REFS_FORMAT, MAX_CONTENT_REFS, newOfferId, readContentRefs } from './transfer'
@@ -1067,22 +1067,17 @@ export class AppFrameClient {
    * (`systemOrigin`) is framed over this page. Rejects with a `SystemDialogError` when no picker is available or the
    * request did not complete.
    */
-  selectContent(params: SelectDialogParams = {}, options: { signal?: AbortSignal; theme?: 'light' | 'dark'; locale?: string } = {}): Promise<SelectDialogResult> {
-    const offered = this.init?.shellCapabilities.includes(SELECT_DIALOG_PATH)
-    if (this.init && (offered || !this.native)) {
-      if (!offered) return Promise.reject(new SystemDialogError('unsupported'))
-      if (this.dialogs.size) return Promise.reject(new SystemDialogError('busy'))
-      const id = crypto.randomUUID()
-      return new Promise((resolve, reject) => {
-        this.dialogs.set(id, { resolve: resolve as (result: never) => void, reject, read: value => readSelectDialogResult(value, { allowLocal: params.allowLocal === true }) })
-        this.channel.post(envelope('sysdlg.open', { path: SELECT_DIALOG_PATH, params }, { id }))
-      })
-    }
-    if (!this.options.systemOrigin) return Promise.reject(new SystemDialogError('unsupported'))
-    const abort = this.embedAbort = new AbortController()
-    options.signal?.addEventListener('abort', () => abort.abort(), { once: true })
-    if (options.signal?.aborted) abort.abort()
-    return openSelectEmbed(this.options.systemOrigin, params, { ...options, signal: abort.signal })
+  selectContent(params: SelectDialogParams = {}, options: SystemDialogOptions = {}): Promise<SelectDialogResult> {
+    return this.systemDialog(selectDialog(params), params, options)
+  }
+  /**
+   * Shows the system share dialog (`sysdlg/share`) for content this App may share, and resolves with what was done;
+   * cancelling resolves with `{ action: 'cancelled' }`. The dialog shows the user what it is, how large it is, who can
+   * open it and for how long. The App only learns that a link was made or that another App took the content over.
+   * Drawn and rejected as `selectContent`.
+   */
+  shareContent(params: ShareDialogParams, options: SystemDialogOptions = {}): Promise<ShareDialogResult> {
+    return this.systemDialog(shareDialog, params, options)
   }
   /**
    * Shows the system installer dialog (`sysdlg/app_installer`) for a `.pikg`: a Zone file (`zone_path`), or the system
@@ -1091,22 +1086,25 @@ export class AppFrameClient {
    * `{ action: 'closed' }`; in the shell the dialog is drawn over this App's window, in a standalone tab the
    * installer page of the Zone's system entry is framed over this page.
    */
-  openAppInstaller(params: AppInstallerParams = {}, options: { signal?: AbortSignal; theme?: 'light' | 'dark'; locale?: string } = {}): Promise<AppInstallerResult> {
-    const offered = this.init?.shellCapabilities.includes(APP_INSTALLER_DIALOG_PATH)
+  openAppInstaller(params: AppInstallerParams = {}, options: SystemDialogOptions = {}): Promise<AppInstallerResult> {
+    return this.systemDialog(appInstallerDialog, params, options)
+  }
+  private systemDialog<T>(dialog: SystemDialogPage<T>, params: unknown, options: SystemDialogOptions): Promise<T> {
+    const offered = this.init?.shellCapabilities.includes(dialog.capability)
     if (this.init && (offered || !this.native)) {
       if (!offered) return Promise.reject(new SystemDialogError('unsupported'))
       if (this.dialogs.size) return Promise.reject(new SystemDialogError('busy'))
       const id = crypto.randomUUID()
       return new Promise((resolve, reject) => {
-        this.dialogs.set(id, { resolve: resolve as (result: never) => void, reject, read: readAppInstallerResult })
-        this.channel.post(envelope('sysdlg.open', { path: APP_INSTALLER_DIALOG_PATH, params }, { id }))
+        this.dialogs.set(id, { resolve: resolve as (result: never) => void, reject, read: dialog.read })
+        this.channel.post(envelope('sysdlg.open', { path: dialog.capability, params }, { id }))
       })
     }
     if (!this.options.systemOrigin) return Promise.reject(new SystemDialogError('unsupported'))
     const abort = this.embedAbort = new AbortController()
     options.signal?.addEventListener('abort', () => abort.abort(), { once: true })
     if (options.signal?.aborted) abort.abort()
-    return openAppInstallerEmbed(this.options.systemOrigin, params, { ...options, signal: abort.signal })
+    return openSystemDialogEmbed(this.options.systemOrigin, dialog, params, { ...options, signal: abort.signal })
   }
   /** Whether the Shell takes offers from this document (`transfer.v1` on both sides, link connected). */
   get transferAvailable(): boolean { return !!this.transferLink }
@@ -1351,6 +1349,7 @@ export class PreviewEmbedHost {
  */
 const SYSDLG_EMBED = 'buckyos.sysdlg-embed'
 export const SELECT_EMBED_PATH = '/embed/sysdlg/select'
+export const SHARE_EMBED_PATH = '/embed/sysdlg/share'
 export const APP_INSTALLER_EMBED_PATH = '/embed/sysdlg/app_installer'
 /** The system installer dialog; a shell that offers it lists this path among its capabilities. */
 export const APP_INSTALLER_DIALOG_PATH = 'sysdlg/app_installer' as const
@@ -1377,7 +1376,7 @@ export interface SelectEmbedInit { nonce: string; params: unknown; theme: 'light
 let selectEmbedOpen = false
 
 /** App side of `buckyos.sysdlg-embed`: the full-page layer that frames a system dialog page. One at a time per page. */
-function openSystemDialogEmbed<T>(systemOrigin: string, dialog: SystemDialogEmbedPage<T>, params: unknown, options: { signal?: AbortSignal; theme?: 'light' | 'dark'; locale?: string }): Promise<T> {
+function openSystemDialogEmbed<T>(systemOrigin: string, dialog: SystemDialogPage<T>, params: unknown, options: SystemDialogOptions): Promise<T> {
   if (options.signal?.aborted) return Promise.reject(new SystemDialogError('closed'))
   if (selectEmbedOpen) return Promise.reject(new SystemDialogError('busy'))
   selectEmbedOpen = true
@@ -1482,33 +1481,46 @@ function openSystemDialogEmbed<T>(systemOrigin: string, dialog: SystemDialogEmbe
 }
 
 
-interface SystemDialogEmbedPage<T> {
+export interface SystemDialogOptions { signal?: AbortSignal; theme?: 'light' | 'dark'; locale?: string }
+interface SystemDialogPage<T> {
   kind: string
+  /** The dialog's path in the shell, and what a shell that offers it lists among its capabilities. */
+  capability: string
+  /** The dialog's own page on the Zone's system entry. */
   path: string
   label: { en: string; zh: string }
   read: (value: unknown) => T | undefined
 }
+const selectDialog = (params: SelectDialogParams): SystemDialogPage<SelectDialogResult> => ({
+  kind: 'select', capability: SELECT_DIALOG_PATH, path: SELECT_EMBED_PATH, label: { en: 'File picker', zh: '文件选择器' },
+  read: value => readSelectDialogResult(value, { allowLocal: params.allowLocal === true, grant: !!params.grant }),
+})
+const shareDialog: SystemDialogPage<ShareDialogResult> = {
+  kind: 'share', capability: SHARE_DIALOG_PATH, path: SHARE_EMBED_PATH, label: { en: 'Share dialog', zh: '分享窗口' }, read: readShareDialogResult,
+}
+const appInstallerDialog: SystemDialogPage<AppInstallerResult> = {
+  kind: 'app_installer', capability: APP_INSTALLER_DIALOG_PATH, path: APP_INSTALLER_EMBED_PATH, label: { en: 'App installer', zh: '安装器' }, read: readAppInstallerResult,
+}
 
 /** App side of `buckyos.sysdlg-embed` for the file picker. One system dialog at a time per page. */
-export function openSelectEmbed(systemOrigin: string, params: SelectDialogParams, options: { signal?: AbortSignal; theme?: 'light' | 'dark'; locale?: string } = {}): Promise<SelectDialogResult> {
-  return openSystemDialogEmbed(systemOrigin, {
-    kind: 'select', path: SELECT_EMBED_PATH, label: { en: 'File picker', zh: '文件选择器' },
-    read: value => readSelectDialogResult(value, { allowLocal: params.allowLocal === true }),
-  }, params, options)
+export function openSelectEmbed(systemOrigin: string, params: SelectDialogParams, options: SystemDialogOptions = {}): Promise<SelectDialogResult> {
+  return openSystemDialogEmbed(systemOrigin, selectDialog(params), params, options)
+}
+
+/** The system share dialog, framed from the Zone's system entry over a standalone App page; see `AppFrameClient.shareContent`. */
+export function openShareEmbed(systemOrigin: string, params: ShareDialogParams, options: SystemDialogOptions = {}): Promise<ShareDialogResult> {
+  return openSystemDialogEmbed(systemOrigin, shareDialog, params, options)
 }
 
 /**
  * The system installer dialog (`sysdlg/app_installer`) for a `.pikg`, framed from the Zone's system entry over a
  * standalone App page (`APP_INSTALLER_EMBED_PATH`). Same protocol as the picker; see `AppFrameClient.openAppInstaller`.
  */
-export function openAppInstallerEmbed(systemOrigin: string, params: AppInstallerParams = {}, options: { signal?: AbortSignal; theme?: 'light' | 'dark'; locale?: string } = {}): Promise<AppInstallerResult> {
-  return openSystemDialogEmbed(systemOrigin, {
-    kind: 'app_installer', path: APP_INSTALLER_EMBED_PATH, label: { en: 'App installer', zh: '安装器' },
-    read: readAppInstallerResult,
-  }, params, options)
+export function openAppInstallerEmbed(systemOrigin: string, params: AppInstallerParams = {}, options: SystemDialogOptions = {}): Promise<AppInstallerResult> {
+  return openSystemDialogEmbed(systemOrigin, appInstallerDialog, params, options)
 }
 
-/** System side: the picker page at `SELECT_EMBED_PATH`. Works only for an embedding page whose origin `accept` admits. */
+/** System side: a system dialog's page (`SELECT_EMBED_PATH`, …). Works only for an embedding page whose origin `accept` admits. */
 export class SelectEmbedHost {
   readonly parentOrigin: string | null
   private readonly nonce: string | null
@@ -1537,7 +1549,7 @@ export class SelectEmbedHost {
   private post(type: string, payload: unknown): void {
     if (this.ready && this.parentOrigin) window.parent.postMessage(embedEnvelope(type, payload, SYSDLG_EMBED), this.parentOrigin)
   }
-  result(result: SelectDialogResult): void { this.post('embed.result', { result }) }
+  result(result: SelectDialogResult | ShareDialogResult | AppInstallerResult): void { this.post('embed.result', { result }) }
   error(code: SystemDialogErrorCode): void { this.post('embed.error', { code }) }
   dispose(): void { clearInterval(this.hello); window.removeEventListener('message', this.listener) }
 }

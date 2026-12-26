@@ -1,4 +1,4 @@
-import { readZoneContent, SystemDialogError, isOpenRequest, readContentHints, ShareError, readShareMessage, systemOpenUrl, SELECT_DIALOG_PATH, readSelectDialogResult, isTransferableRef, isTransferableSession, SYSTEM_DIALOG_ERROR_CODES } from "./content.mjs";
+import { readZoneContent, SystemDialogError, isOpenRequest, readContentHints, ShareError, readShareMessage, systemOpenUrl, isTransferableRef, isTransferableSession, SELECT_DIALOG_PATH, readSelectDialogResult, SHARE_DIALOG_PATH, readShareDialogResult, SYSTEM_DIALOG_ERROR_CODES } from "./content.mjs";
 import { readAppOpenRequest, systemAppUrl, appWindowId } from "./open-app.mjs";
 import { g as getBuckyApi, s as setFrameAppearance } from "./user_preferences-1d49850a.mjs";
 import { MAX_CONTENT_REFS, CONTENT_REFS_FORMAT, readContentRefs, newOfferId } from "./transfer.mjs";
@@ -1051,26 +1051,16 @@ class AppFrameClient {
    * request did not complete.
    */
   selectContent(params = {}, options = {}) {
-    var _a, _b, _c;
-    const offered = (_a = this.init) == null ? void 0 : _a.shellCapabilities.includes(SELECT_DIALOG_PATH);
-    if (this.init && (offered || !this.native)) {
-      if (!offered)
-        return Promise.reject(new SystemDialogError("unsupported"));
-      if (this.dialogs.size)
-        return Promise.reject(new SystemDialogError("busy"));
-      const id = crypto.randomUUID();
-      return new Promise((resolve, reject) => {
-        this.dialogs.set(id, { resolve, reject, read: (value) => readSelectDialogResult(value, { allowLocal: params.allowLocal === true }) });
-        this.channel.post(envelope("sysdlg.open", { path: SELECT_DIALOG_PATH, params }, { id }));
-      });
-    }
-    if (!this.options.systemOrigin)
-      return Promise.reject(new SystemDialogError("unsupported"));
-    const abort = this.embedAbort = new AbortController();
-    (_b = options.signal) == null ? void 0 : _b.addEventListener("abort", () => abort.abort(), { once: true });
-    if ((_c = options.signal) == null ? void 0 : _c.aborted)
-      abort.abort();
-    return openSelectEmbed(this.options.systemOrigin, params, { ...options, signal: abort.signal });
+    return this.systemDialog(selectDialog(params), params, options);
+  }
+  /**
+   * Shows the system share dialog (`sysdlg/share`) for content this App may share, and resolves with what was done;
+   * cancelling resolves with `{ action: 'cancelled' }`. The dialog shows the user what it is, how large it is, who can
+   * open it and for how long. The App only learns that a link was made or that another App took the content over.
+   * Drawn and rejected as `selectContent`.
+   */
+  shareContent(params, options = {}) {
+    return this.systemDialog(shareDialog, params, options);
   }
   /**
    * Shows the system installer dialog (`sysdlg/app_installer`) for a `.pikg`: a Zone file (`zone_path`), or the system
@@ -1080,8 +1070,11 @@ class AppFrameClient {
    * installer page of the Zone's system entry is framed over this page.
    */
   openAppInstaller(params = {}, options = {}) {
+    return this.systemDialog(appInstallerDialog, params, options);
+  }
+  systemDialog(dialog, params, options) {
     var _a, _b, _c;
-    const offered = (_a = this.init) == null ? void 0 : _a.shellCapabilities.includes(APP_INSTALLER_DIALOG_PATH);
+    const offered = (_a = this.init) == null ? void 0 : _a.shellCapabilities.includes(dialog.capability);
     if (this.init && (offered || !this.native)) {
       if (!offered)
         return Promise.reject(new SystemDialogError("unsupported"));
@@ -1089,8 +1082,8 @@ class AppFrameClient {
         return Promise.reject(new SystemDialogError("busy"));
       const id = crypto.randomUUID();
       return new Promise((resolve, reject) => {
-        this.dialogs.set(id, { resolve, reject, read: readAppInstallerResult });
-        this.channel.post(envelope("sysdlg.open", { path: APP_INSTALLER_DIALOG_PATH, params }, { id }));
+        this.dialogs.set(id, { resolve, reject, read: dialog.read });
+        this.channel.post(envelope("sysdlg.open", { path: dialog.capability, params }, { id }));
       });
     }
     if (!this.options.systemOrigin)
@@ -1099,7 +1092,7 @@ class AppFrameClient {
     (_b = options.signal) == null ? void 0 : _b.addEventListener("abort", () => abort.abort(), { once: true });
     if ((_c = options.signal) == null ? void 0 : _c.aborted)
       abort.abort();
-    return openAppInstallerEmbed(this.options.systemOrigin, params, { ...options, signal: abort.signal });
+    return openSystemDialogEmbed(this.options.systemOrigin, dialog, params, { ...options, signal: abort.signal });
   }
   /** Whether the Shell takes offers from this document (`transfer.v1` on both sides, link connected). */
   get transferAvailable() {
@@ -1377,6 +1370,7 @@ class PreviewEmbedHost {
 }
 const SYSDLG_EMBED = "buckyos.sysdlg-embed";
 const SELECT_EMBED_PATH = "/embed/sysdlg/select";
+const SHARE_EMBED_PATH = "/embed/sysdlg/share";
 const APP_INSTALLER_EMBED_PATH = "/embed/sysdlg/app_installer";
 const APP_INSTALLER_DIALOG_PATH = "sysdlg/app_installer";
 const PIKG_LANDING_KINDS = ["app", "agent_template", "aiws", "ext_tools", "agent_skills"];
@@ -1551,21 +1545,35 @@ function openSystemDialogEmbed(systemOrigin, dialog, params, options) {
     load();
   });
 }
+const selectDialog = (params) => ({
+  kind: "select",
+  capability: SELECT_DIALOG_PATH,
+  path: SELECT_EMBED_PATH,
+  label: { en: "File picker", zh: "文件选择器" },
+  read: (value) => readSelectDialogResult(value, { allowLocal: params.allowLocal === true, grant: !!params.grant })
+});
+const shareDialog = {
+  kind: "share",
+  capability: SHARE_DIALOG_PATH,
+  path: SHARE_EMBED_PATH,
+  label: { en: "Share dialog", zh: "分享窗口" },
+  read: readShareDialogResult
+};
+const appInstallerDialog = {
+  kind: "app_installer",
+  capability: APP_INSTALLER_DIALOG_PATH,
+  path: APP_INSTALLER_EMBED_PATH,
+  label: { en: "App installer", zh: "安装器" },
+  read: readAppInstallerResult
+};
 function openSelectEmbed(systemOrigin, params, options = {}) {
-  return openSystemDialogEmbed(systemOrigin, {
-    kind: "select",
-    path: SELECT_EMBED_PATH,
-    label: { en: "File picker", zh: "文件选择器" },
-    read: (value) => readSelectDialogResult(value, { allowLocal: params.allowLocal === true })
-  }, params, options);
+  return openSystemDialogEmbed(systemOrigin, selectDialog(params), params, options);
+}
+function openShareEmbed(systemOrigin, params, options = {}) {
+  return openSystemDialogEmbed(systemOrigin, shareDialog, params, options);
 }
 function openAppInstallerEmbed(systemOrigin, params = {}, options = {}) {
-  return openSystemDialogEmbed(systemOrigin, {
-    kind: "app_installer",
-    path: APP_INSTALLER_EMBED_PATH,
-    label: { en: "App installer", zh: "安装器" },
-    read: readAppInstallerResult
-  }, params, options);
+  return openSystemDialogEmbed(systemOrigin, appInstallerDialog, params, options);
 }
 class SelectEmbedHost {
   constructor(options) {
@@ -1989,6 +1997,7 @@ export {
   PreviewEmbedHost,
   SELECT_EMBED_PATH,
   SHARE_CAPABILITY,
+  SHARE_EMBED_PATH,
   SelectEmbedHost,
   TRANSFER_CAPABILITY,
   TRANSFER_ERROR_CODES,
@@ -1997,6 +2006,7 @@ export {
   embedderOrigin,
   openAppInstallerEmbed,
   openSelectEmbed,
+  openShareEmbed,
   originInZone,
   readAppInstallerResult,
   readTransferDelivery,

@@ -1,4 +1,4 @@
-import { type ContentHints, type ContentOpenTarget, type OpenRequest, type SelectDialogParams, type SelectDialogResult, type ShareMessage, type ShareRequest, type ShareStatus, type SystemDialogErrorCode, type TransferableContentRef, type TransferableSessionContext } from './content';
+import { type ContentHints, type ContentOpenTarget, type OpenRequest, type SelectDialogParams, type SelectDialogResult, type ShareDialogParams, type ShareDialogResult, type ShareMessage, type ShareRequest, type ShareStatus, type SystemDialogErrorCode, type TransferableContentRef, type TransferableSessionContext } from './content';
 import { type AppOpenRequest } from './open_app';
 import { type RuntimeContainer } from './runtime_env';
 export type SystemDialogReply = {
@@ -517,11 +517,14 @@ export declare class AppFrameClient {
      * (`systemOrigin`) is framed over this page. Rejects with a `SystemDialogError` when no picker is available or the
      * request did not complete.
      */
-    selectContent(params?: SelectDialogParams, options?: {
-        signal?: AbortSignal;
-        theme?: 'light' | 'dark';
-        locale?: string;
-    }): Promise<SelectDialogResult>;
+    selectContent(params?: SelectDialogParams, options?: SystemDialogOptions): Promise<SelectDialogResult>;
+    /**
+     * Shows the system share dialog (`sysdlg/share`) for content this App may share, and resolves with what was done;
+     * cancelling resolves with `{ action: 'cancelled' }`. The dialog shows the user what it is, how large it is, who can
+     * open it and for how long. The App only learns that a link was made or that another App took the content over.
+     * Drawn and rejected as `selectContent`.
+     */
+    shareContent(params: ShareDialogParams, options?: SystemDialogOptions): Promise<ShareDialogResult>;
     /**
      * Shows the system installer dialog (`sysdlg/app_installer`) for a `.pikg`: a Zone file (`zone_path`), or the system
      * picker when there is none. The App never installs anything itself (PIKG §3.6): the dialog inspects the package,
@@ -529,11 +532,8 @@ export declare class AppFrameClient {
      * `{ action: 'closed' }`; in the shell the dialog is drawn over this App's window, in a standalone tab the
      * installer page of the Zone's system entry is framed over this page.
      */
-    openAppInstaller(params?: AppInstallerParams, options?: {
-        signal?: AbortSignal;
-        theme?: 'light' | 'dark';
-        locale?: string;
-    }): Promise<AppInstallerResult>;
+    openAppInstaller(params?: AppInstallerParams, options?: SystemDialogOptions): Promise<AppInstallerResult>;
+    private systemDialog;
     /** Whether the Shell takes offers from this document (`transfer.v1` on both sides, link connected). */
     get transferAvailable(): boolean;
     /** Once per document, after the first `frame.init` that lists `transfer.v1`: one port, to the exact Shell origin. */
@@ -636,6 +636,7 @@ export declare class PreviewEmbedHost {
     dispose(): void;
 }
 export declare const SELECT_EMBED_PATH = "/embed/sysdlg/select";
+export declare const SHARE_EMBED_PATH = "/embed/sysdlg/share";
 export declare const APP_INSTALLER_EMBED_PATH = "/embed/sysdlg/app_installer";
 /** The system installer dialog; a shell that offers it lists this path among its capabilities. */
 export declare const APP_INSTALLER_DIALOG_PATH: "sysdlg/app_installer";
@@ -666,22 +667,21 @@ export interface SelectEmbedInit {
     theme: 'light' | 'dark';
     locale: string;
 }
-/** App side of `buckyos.sysdlg-embed` for the file picker. One system dialog at a time per page. */
-export declare function openSelectEmbed(systemOrigin: string, params: SelectDialogParams, options?: {
+export interface SystemDialogOptions {
     signal?: AbortSignal;
     theme?: 'light' | 'dark';
     locale?: string;
-}): Promise<SelectDialogResult>;
+}
+/** App side of `buckyos.sysdlg-embed` for the file picker. One system dialog at a time per page. */
+export declare function openSelectEmbed(systemOrigin: string, params: SelectDialogParams, options?: SystemDialogOptions): Promise<SelectDialogResult>;
+/** The system share dialog, framed from the Zone's system entry over a standalone App page; see `AppFrameClient.shareContent`. */
+export declare function openShareEmbed(systemOrigin: string, params: ShareDialogParams, options?: SystemDialogOptions): Promise<ShareDialogResult>;
 /**
  * The system installer dialog (`sysdlg/app_installer`) for a `.pikg`, framed from the Zone's system entry over a
  * standalone App page (`APP_INSTALLER_EMBED_PATH`). Same protocol as the picker; see `AppFrameClient.openAppInstaller`.
  */
-export declare function openAppInstallerEmbed(systemOrigin: string, params?: AppInstallerParams, options?: {
-    signal?: AbortSignal;
-    theme?: 'light' | 'dark';
-    locale?: string;
-}): Promise<AppInstallerResult>;
-/** System side: the picker page at `SELECT_EMBED_PATH`. Works only for an embedding page whose origin `accept` admits. */
+export declare function openAppInstallerEmbed(systemOrigin: string, params?: AppInstallerParams, options?: SystemDialogOptions): Promise<AppInstallerResult>;
+/** System side: a system dialog's page (`SELECT_EMBED_PATH`, …). Works only for an embedding page whose origin `accept` admits. */
 export declare class SelectEmbedHost {
     private options;
     readonly parentOrigin: string | null;
@@ -695,7 +695,7 @@ export declare class SelectEmbedHost {
     });
     private receive;
     private post;
-    result(result: SelectDialogResult): void;
+    result(result: SelectDialogResult | ShareDialogResult | AppInstallerResult): void;
     error(code: SystemDialogErrorCode): void;
     dispose(): void;
 }

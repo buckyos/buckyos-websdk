@@ -55,6 +55,11 @@ export interface ContentHints {
     name?: string;
     mime?: string;
     size?: number;
+    /**
+     * Which document format the object named by the request's `object-id` holds, with its version (`binder.page.v1`).
+     * It only chooses among handlers that declare a `schema`; whoever opens the object checks what it really holds.
+     */
+    schema?: string;
 }
 export declare function readContentHints(value: unknown): ContentHints;
 export interface ContentSelector {
@@ -136,11 +141,7 @@ export declare const contentRefString: (ref: TransferableContentRef) => string;
 export declare function isTransferableRef(value: unknown): value is TransferableContentRef;
 export declare function isOpenRequest(value: unknown): value is OpenRequest;
 export declare function isTransferableSession(value: unknown): value is TransferableSessionContext;
-export declare function contentDescriptor(source: TransferableContentRef, hints?: {
-    name?: string;
-    mime?: string;
-    size?: number;
-}): ContentDescriptor;
+export declare function contentDescriptor(source: TransferableContentRef, hints?: ContentHints): ContentDescriptor;
 export declare function matchSelector(s: ContentSelector, d: ContentTraits): number;
 /** The best selector for each of `items`, and of those the one that fits worst; undefined when an item has none. */
 export declare function matchSelectors(selectors: ContentSelector[], items: ContentTraits[]): HandlerPlan['matched'] | undefined;
@@ -199,6 +200,13 @@ export interface SelectDialogParams {
     accept?: ContentSelector[];
     /** folder: only a folder that can be written to. */
     writable?: boolean;
+    /** folder: also let this App read the folder as itself, for work that goes on while the user is away. The dialog says
+     * so before the user confirms. `list`: names, sizes and times; `read`: contents too. `ttl` in seconds, 30 days when
+     * omitted, at most 365 days. The folder must be in the Zone. */
+    grant?: {
+        ops?: ('list' | 'read')[];
+        ttl?: number;
+    };
     /** folder, save: folders that cannot be the target, with everything below them (at most 1000; only `cyfs-path`). */
     exclude?: TransferableContentRef[];
     /** save: the suggested file name. */
@@ -234,9 +242,16 @@ export interface LocalFolder {
     }>;
 }
 export type SelectedContent = ZoneContent | LocalFile | LocalFolder;
+/** What the App got with a folder: `capId` goes into `NfspClientOptions.grant`. The user can take it back at any time. */
+export interface FolderGrant {
+    capId: string;
+    ops: ('list' | 'read')[]; /** Unix seconds. */
+    expiresAt: number;
+}
 export type SelectDialogResult = {
     action: 'selected';
     items: SelectedContent[];
+    grant?: FolderGrant;
 } | {
     action: 'save';
     parent: TransferableContentRef;
@@ -256,11 +271,49 @@ export declare class SystemDialogError extends Error {
 export declare function readZoneContent(value: unknown): ZoneContent | undefined;
 /**
  * Checks a result that crossed a window boundary and returns a clean copy, or undefined when its shape is not valid.
- * Items of one result share an origin; items from this device are only valid when the caller asked for `allowLocal`.
+ * Items of one result share an origin; items from this device are only valid when the caller asked for `allowLocal`,
+ * and the one folder of a request with `grant` always comes with it.
  */
 export declare function readSelectDialogResult(value: unknown, options?: {
     allowLocal?: boolean;
+    grant?: boolean;
 }): SelectDialogResult | undefined;
+/** The system share dialog (`sysdlg/share`): the user hands content of an App to people or to another App. */
+export declare const SHARE_DIALOG_PATH: "sysdlg/share";
+/**
+ * What an App may offer: a file or folder of the user, as it is now; a File or Dir object the App brought into this Zone;
+ * or one version of a key in its own bucket. An object must consist of standard Files and Dirs only.
+ */
+export type ShareDialogSource = {
+    kind: 'cyfs-path';
+    path: string;
+} | {
+    kind: 'object-id';
+    objectId: string;
+} | {
+    kind: 'bucket';
+    bucketId: string;
+    key: string;
+    version: number;
+};
+export interface ShareDialogParams {
+    source: ShareDialogSource;
+    /** The name people see. At most 200 characters. */
+    title?: string;
+    /** Words for a post or a message; the user can change them there. At most 5000 characters. */
+    caption?: string;
+    /** Where the dialog starts. The user can still choose something else. */
+    preferred?: 'link' | 'messagehub' | 'homestation';
+}
+/** What the App learns: that a link was made or the content was handed to another App, not to whom or what came of it. */
+export type ShareDialogResult = {
+    action: 'link' | 'handed_off';
+    shareId: string;
+} | {
+    action: 'cancelled';
+};
+/** Checks a result that crossed a window boundary; undefined when its shape is not valid. */
+export declare function readShareDialogResult(value: unknown): ShareDialogResult | undefined;
 /** Structured data that was recognized in an item, by its schema. */
 export interface TypedData {
     schema: string;

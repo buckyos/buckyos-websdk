@@ -33,6 +33,8 @@ const toLocator = (at) => {
     return { ref: at };
   return at;
 };
+const APP_GRANT_FEATURE = "grant.app";
+const toShareSource = (source) => typeof source === "object" && ("bucket_id" in source || "obj_id" in source && !("type" in source)) ? source : toLocator(source);
 const newIdempotencyKey = () => typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 class NfspError extends Error {
   constructor(body, httpStatus) {
@@ -53,6 +55,7 @@ class NfspClient {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, "");
     this.fetchFn = opts.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.chunkSize = opts.uploadChunkSize ?? 8 * 1024 * 1024;
+    this.grantId = opts.grant;
   }
   get sessionId() {
     return this.session;
@@ -304,6 +307,8 @@ class NfspClient {
       params.set("download", "1");
     if (opts == null ? void 0 : opts.name)
       params.set("name", opts.name);
+    if (this.grantId)
+      params.set("grant", this.grantId);
     const qs = params.size > 0 ? `?${params.toString()}` : "";
     return `${this.baseUrl}/nfs/v1/read/${encodeURIComponent(nodeId)}${qs}`;
   }
@@ -390,16 +395,18 @@ class NfspClient {
     });
   }
   // ---------- grants ----------
-  async grant(subtree, opts) {
+  /**
+   * Lets one of the user's Apps read a folder as itself, for `ttl` seconds (30 days when omitted).
+   * Only the system's own pages may ask; an App opens the system's folder dialog instead.
+   */
+  async grant(subtree, appInstance, opts) {
     return await this.write("grant", {
-      args: {
-        subtree: toLocator(subtree),
-        ops: opts == null ? void 0 : opts.ops,
-        ttl: opts == null ? void 0 : opts.ttl,
-        audience: opts == null ? void 0 : opts.audience,
-        max_uses: opts == null ? void 0 : opts.maxUses
-      }
+      args: { subtree: toLocator(subtree), app_instance: appInstance, ops: opts == null ? void 0 : opts.ops, ttl: opts == null ? void 0 : opts.ttl }
     });
+  }
+  /** The folders Apps of this user may read right now. */
+  async listGrants() {
+    return (await this.call("list_grants", {})).grants;
   }
   async revoke(capId) {
     return await this.write("revoke", { args: { cap_id: capId } });
@@ -446,14 +453,15 @@ class NfspClient {
   /** Side-effect free: size, exclusions, existing links, Public state, target fit. */
   async sharePlan(source, opts) {
     return await this.call("share.plan", {
-      args: { source: toLocator(source), intent: opts == null ? void 0 : opts.intent, target: opts == null ? void 0 : opts.target }
+      args: { source: toShareSource(source), intent: opts == null ? void 0 : opts.intent, target: opts == null ? void 0 : opts.target, source_app: opts == null ? void 0 : opts.sourceApp }
     });
   }
   /** Snapshots the source and creates a link. Large sources return `state: 'running'`. */
   async shareCreate(source, policy, opts) {
     return await this.write("share.create", {
       args: {
-        source: toLocator(source),
+        source: toShareSource(source),
+        source_app: opts == null ? void 0 : opts.sourceApp,
         policy,
         title: opts == null ? void 0 : opts.title,
         idempotency_key: (opts == null ? void 0 : opts.idempotencyKey) ?? newIdempotencyKey(),
@@ -466,6 +474,11 @@ class NfspClient {
     return await this.call("share.operation", {
       args: { operation_id: operationId, cancel: opts == null ? void 0 : opts.cancel }
     });
+  }
+  /** The handoff a target app was launched with (`handoff.launch` carries its share id). */
+  async shareHandoff(shareId) {
+    const op = await this.call("share.operation", { args: { share_id: shareId } });
+    return op.handoff ?? null;
   }
   /** Polls a running operation until it settles. */
   async waitShareOperation(op, opts) {
@@ -484,7 +497,7 @@ class NfspClient {
     return await this.call("share.get", { args: { share_id: shareId } });
   }
   async shareList(filter) {
-    const source = (filter == null ? void 0 : filter.source) === void 0 || typeof filter.source === "string" ? filter == null ? void 0 : filter.source : toLocator(filter.source);
+    const source = (filter == null ? void 0 : filter.source) === void 0 || typeof filter.source === "string" ? filter == null ? void 0 : filter.source : toShareSource(filter.source);
     return await this.call("share.list", {
       args: {
         kind: filter == null ? void 0 : filter.kind,
@@ -512,13 +525,15 @@ class NfspClient {
   async shareHide(shareId, hidden) {
     return await this.write("share.hide", { args: { share_id: shareId, hidden } });
   }
-  /** Snapshot for an app target; the result's `handoff.launch` opens the app. */
+  /** Snapshot for an app target; the result's `handoff.launch` opens the app. `caption` is for the target alone. */
   async shareAppHandoff(source, targetApp, opts) {
     return await this.write("share.app.handoff", {
       args: {
-        source: toLocator(source),
+        source: toShareSource(source),
+        source_app: opts == null ? void 0 : opts.sourceApp,
         target_app: targetApp,
         title: opts == null ? void 0 : opts.title,
+        caption: opts == null ? void 0 : opts.caption,
         idempotency_key: (opts == null ? void 0 : opts.idempotencyKey) ?? newIdempotencyKey()
       }
     });
@@ -544,10 +559,19 @@ class NfspClient {
     });
   }
   // ---------- watch (SSE) ----------
+  /** Whether the server offers the watch stream; ask again after every `hello()`. */
+  get canWatch() {
+    return this.features.includes("watch.sse");
+  }
   /**
    * Opens the watch stream. `tokens` filters to specific containers using the
    * `watch_token` returned by list. The stream is lossy by contract: on any
    * `resync` event, re-list watched containers.
+   *
+   * Throws `UNSUPPORTED`, without asking the server, when it does not offer
+   * watch (`canWatch`) or when `tokens` is given but empty: list hands out no
+   * token when there is nothing to watch, and an unfiltered stream is not a
+   * substitute. Do not retry it; re-check what you care about instead.
    */
   watch(opts) {
     if (!this.session)
@@ -558,8 +582,11 @@ class NfspClient {
     }
     const connect = async () => {
       var _a;
+      if (!this.canWatch || ((_a = opts == null ? void 0 : opts.tokens) == null ? void 0 : _a.length) === 0) {
+        throw new NfspError({ code: "UNSUPPORTED", message: "the server offers no watch stream for this" }, 501);
+      }
       const params = new URLSearchParams({ session: this.session ?? "" });
-      if ((_a = opts == null ? void 0 : opts.tokens) == null ? void 0 : _a.length)
+      if (opts == null ? void 0 : opts.tokens)
         params.set("tokens", opts.tokens.join(","));
       const resp = await this.fetchFn(`${this.baseUrl}/nfs/v1/watch?${params.toString()}`, {
         headers: { ...await this.authHeaders(), Accept: "text/event-stream" },
@@ -671,6 +698,8 @@ class NfspClient {
   }
   envelope(extras) {
     const body = { args: pruneUndefined(extras.args ?? {}) };
+    if (this.grantId)
+      body.grant = this.grantId;
     if (this.session)
       body.session = this.session;
     if (extras.at)
@@ -724,6 +753,7 @@ const pruneUndefined = (obj) => {
   return out;
 };
 export {
+  APP_GRANT_FEATURE,
   ARCHIVE_BRANCH,
   ARCHIVE_ERROR_CODES,
   ARCHIVE_INNER_ROOT,

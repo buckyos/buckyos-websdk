@@ -43,7 +43,16 @@ export interface OpenRequest {
   origin?: { appInstanceId?: string; windowId?: string; hostContext?: string }
 }
 export type ContentOpenTarget = 'default' | 'preview' | 'chooser'
-export interface ContentHints { name?: string; mime?: string; size?: number }
+export interface ContentHints {
+  name?: string
+  mime?: string
+  size?: number
+  /**
+   * Which document format the object named by the request's `object-id` holds, with its version (`binder.page.v1`).
+   * It only chooses among handlers that declare a `schema`; whoever opens the object checks what it really holds.
+   */
+  schema?: string
+}
 export function readContentHints(value: unknown): ContentHints {
   if (!value || typeof value !== 'object') return {}
   const v = value as Record<string, unknown>
@@ -52,6 +61,7 @@ export function readContentHints(value: unknown): ContentHints {
   if (typeof v.mime === 'string' && /^[\w.+-]+\/[\w.+-]+$/.test(v.mime)) hints.mime = v.mime.toLowerCase()
   const size = typeof v.size === 'string' ? Number(v.size) : v.size
   if (typeof size === 'number' && Number.isSafeInteger(size) && size >= 0) hints.size = size
+  if (typeof v.schema === 'string' && /^[\w.+:/-]{1,128}$/.test(v.schema)) hints.schema = v.schema
   return hints
 }
 export interface ContentSelector {
@@ -137,12 +147,15 @@ export function isTransferableSession(value: unknown): value is TransferableSess
     (v.kind === 'list' && Array.isArray(v.items) && v.items.every(i => i && isTransferableRef(i.source)) &&
       Number.isInteger(v.currentIndex) && v.currentIndex >= 0 && v.currentIndex < v.items.length)
 }
-export function contentDescriptor(source: TransferableContentRef, hints: { name?: string; mime?: string; size?: number } = {}): ContentDescriptor {
+export function contentDescriptor(source: TransferableContentRef, hints: ContentHints = {}): ContentDescriptor {
   const tail = source.kind === 'cyfs-path' ? source.path : source.innerPath ?? ''
   const name = hints.name ?? tail.split('/').pop() ?? ''
   const ext = extensionOf(name)
+  const object = source.kind === 'object-id' && !source.innerPath
   return { source, name, size: hints.size, ext: ext ? `.${ext}` : undefined,
-    objType: source.kind === 'cyfs-path' || source.innerPath ? 'cyfile' : source.objectId.split(':')[0],
+    objType: object ? source.objectId.split(':')[0] : 'cyfile',
+    // What a path holds can change after the hint was given; an object id always names the same content.
+    ...(object && hints.schema ? { schema: hints.schema } : {}),
     mime: hints.mime || mediaTypeFromExtension(ext) || 'application/octet-stream' }
 }
 const values = (v?: string | string[]) => v === undefined ? [] : Array.isArray(v) ? v : [v]
@@ -266,7 +279,7 @@ export function systemOpenUrl(systemOrigin: string, open: SystemOpenRequest): st
   const session = encodeSession(open.request.session, open.request.source)
   if (session) url.searchParams.set('session', session)
   if (open.request.mode) url.searchParams.set('mode', open.request.mode)
-  for (const key of ['name', 'mime', 'size'] as const) if (open.hints[key] !== undefined) url.searchParams.set(key, String(open.hints[key]))
+  for (const key of ['name', 'mime', 'size', 'schema'] as const) if (open.hints[key] !== undefined) url.searchParams.set(key, String(open.hints[key]))
   if (open.from) url.searchParams.set('from', open.from)
   return url.href
 }
@@ -288,7 +301,7 @@ export function parseSystemOpen(params: URLSearchParams): SystemOpenRequest | un
     } catch {}
   }
   const from = params.get('from')
-  return { request, target, hints: readContentHints({ name: params.get('name') ?? undefined, mime: params.get('mime') ?? undefined, size: params.get('size') ?? undefined }), from: from && /^[\w.@-]+$/.test(from) ? from : undefined }
+  return { request, target, hints: readContentHints({ name: params.get('name') ?? undefined, mime: params.get('mime') ?? undefined, size: params.get('size') ?? undefined, schema: params.get('schema') ?? undefined }), from: from && /^[\w.@-]+$/.test(from) ? from : undefined }
 }
 /** Whether a handler belongs to the App identified by `appId` (an AppId, or an AppInstanceId `<appId>@<owner>`). */
 export const handlerOfApp = (plan: Pick<HandlerPlan, 'appInstanceId'>, appId: string): boolean =>
@@ -349,6 +362,10 @@ export interface SelectDialogParams {
   accept?: ContentSelector[]
   /** folder: only a folder that can be written to. */
   writable?: boolean
+  /** folder: also let this App read the folder as itself, for work that goes on while the user is away. The dialog says
+   * so before the user confirms. `list`: names, sizes and times; `read`: contents too. `ttl` in seconds, 30 days when
+   * omitted, at most 365 days. The folder must be in the Zone. */
+  grant?: { ops?: ('list' | 'read')[]; ttl?: number }
   /** folder, save: folders that cannot be the target, with everything below them (at most 1000; only `cyfs-path`). */
   exclude?: TransferableContentRef[]
   /** save: the suggested file name. */
@@ -371,8 +388,10 @@ export interface LocalFile { origin: 'local'; kind: 'file'; file: File; hints: C
 /** A folder from this device: every file below it, each with its path relative to (and starting with) the folder. */
 export interface LocalFolder { origin: 'local'; kind: 'folder'; name: string; files: Array<{ file: File; relativePath: string }> }
 export type SelectedContent = ZoneContent | LocalFile | LocalFolder
+/** What the App got with a folder: `capId` goes into `NfspClientOptions.grant`. The user can take it back at any time. */
+export interface FolderGrant { capId: string; ops: ('list' | 'read')[]; /** Unix seconds. */ expiresAt: number }
 export type SelectDialogResult =
-  | { action: 'selected'; items: SelectedContent[] }
+  | { action: 'selected'; items: SelectedContent[]; grant?: FolderGrant }
   | { action: 'save'; parent: TransferableContentRef; name: string; overwrite: boolean }
   | { action: 'cancelled' }
 export type SystemDialogErrorCode = 'unsupported' | 'invalid_params' | 'busy' | 'closed' | 'load_failed' | 'protocol'
@@ -411,11 +430,19 @@ function readSelectedContent(value: unknown): SelectedContent | undefined {
   }
   return { origin: 'local', kind: 'folder', name: v.name, files }
 }
+const validId = (value: unknown): value is string => typeof value === 'string' && /^[\w.:-]{1,256}$/.test(value)
+function readFolderGrant(value: unknown): FolderGrant | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const v = value as Record<string, unknown>
+  const ops = Array.isArray(v.ops) ? v.ops.filter((op): op is 'list' | 'read' => op === 'list' || op === 'read') : []
+  return validId(v.capId) && ops.length && Number.isSafeInteger(v.expiresAt) ? { capId: v.capId, ops, expiresAt: v.expiresAt as number } : undefined
+}
 /**
  * Checks a result that crossed a window boundary and returns a clean copy, or undefined when its shape is not valid.
- * Items of one result share an origin; items from this device are only valid when the caller asked for `allowLocal`.
+ * Items of one result share an origin; items from this device are only valid when the caller asked for `allowLocal`,
+ * and the one folder of a request with `grant` always comes with it.
  */
-export function readSelectDialogResult(value: unknown, options: { allowLocal?: boolean } = {}): SelectDialogResult | undefined {
+export function readSelectDialogResult(value: unknown, options: { allowLocal?: boolean; grant?: boolean } = {}): SelectDialogResult | undefined {
   if (!value || typeof value !== 'object') return undefined
   const v = value as Record<string, unknown>
   if (v.action === 'cancelled') return { action: 'cancelled' }
@@ -431,7 +458,40 @@ export function readSelectDialogResult(value: unknown, options: { allowLocal?: b
     if (!item || item.origin !== (items[0]?.origin ?? item.origin) || (item.origin === 'local' && !options.allowLocal)) return undefined
     items.push(item)
   }
-  return { action: 'selected', items }
+  if (!options.grant) return { action: 'selected', items }
+  const grant = readFolderGrant(v.grant)
+  return grant && items.length === 1 && items[0].origin === 'zone' && items[0].kind === 'folder' ? { action: 'selected', items, grant } : undefined
+}
+
+/** The system share dialog (`sysdlg/share`): the user hands content of an App to people or to another App. */
+export const SHARE_DIALOG_PATH = 'sysdlg/share' as const
+/**
+ * What an App may offer: a file or folder of the user, as it is now; a File or Dir object the App brought into this Zone;
+ * or one version of a key in its own bucket. An object must consist of standard Files and Dirs only.
+ */
+export type ShareDialogSource =
+  | { kind: 'cyfs-path'; path: string }
+  | { kind: 'object-id'; objectId: string }
+  | { kind: 'bucket'; bucketId: string; key: string; version: number }
+export interface ShareDialogParams {
+  source: ShareDialogSource
+  /** The name people see. At most 200 characters. */
+  title?: string
+  /** Words for a post or a message; the user can change them there. At most 5000 characters. */
+  caption?: string
+  /** Where the dialog starts. The user can still choose something else. */
+  preferred?: 'link' | 'messagehub' | 'homestation'
+}
+/** What the App learns: that a link was made or the content was handed to another App, not to whom or what came of it. */
+export type ShareDialogResult =
+  | { action: 'link' | 'handed_off'; shareId: string }
+  | { action: 'cancelled' }
+/** Checks a result that crossed a window boundary; undefined when its shape is not valid. */
+export function readShareDialogResult(value: unknown): ShareDialogResult | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const v = value as Record<string, unknown>
+  if (v.action === 'cancelled') return { action: 'cancelled' }
+  return (v.action === 'link' || v.action === 'handed_off') && validId(v.shareId) ? { action: v.action, shareId: v.shareId } : undefined
 }
 
 // ─── share: what the user shares with BuckyOS from another App of the device ───

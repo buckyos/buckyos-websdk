@@ -227,7 +227,12 @@ export interface RouteTrace { attempts: RouteTraceAttempt[]; final_model?: strin
   usecase_layer?: RouteUsecaseLayer; route_group_ignored?: boolean }
 export interface AiToolCall { name: string; args: Record<string, JsonValue>; call_id: string }
 export type AiMethodStatus = 'succeeded' | 'running' | 'failed'
-export interface AiTaskOptions { parent_id?: string }
+export interface AiTaskOptions {
+  parent_id?: string
+  /** Store only an input summary in Task Manager and suppress provider echoes in task progress and errors.
+   * AICC also does this automatically for Base64 and URL resources. INFO diagnostics and results are unchanged. */
+  omit_input?: boolean
+}
 export interface AiOutputOptions { media_type?: string; size?: string; sample_rate?: number; fps?: number }
 export interface ModelRequirement { decision?: DecisionRequirements; streaming?: boolean; tool_call?: boolean; json_schema?: boolean; web_search?: boolean;
   vision?: boolean; image_generation?: boolean; min_context_tokens?: number; video?: VideoGenerationRequirement }
@@ -335,7 +340,9 @@ export interface RouteResolveRequest { trace_id?: string; execution_mode?: AiccE
 export interface RouteResolveResponse { selected_exact_model: string; selected_model_uid: string; provider_instance_name: string;
   provider_profile_id: string; protocol_adapter_id: string; model_driver_id: string; provider_driver?: string;
   origin_model_id: string; provider_model_id: string; operation: string; enabled_capabilities?: Feature[];
-  disabled_capabilities?: Feature[]; route_trace?: RouteTrace; inventory_revision: string }
+  disabled_capabilities?: Feature[]; route_trace?: RouteTrace; inventory_revision: string;
+  /** Require true before sending content that depends on task_options.omit_input. Older servers may omit this. */
+  supports_task_input_omission?: boolean }
 export interface InferenceRequest { exact_model: string; trace_id?: string; execution_mode?: AiccExecutionMode;
   idempotency_key?: string; task_options?: AiTaskOptions }
 export interface InferenceResponse { task_id: string; status: AiMethodStatus; usage?: AiUsage; cost?: AiCost;
@@ -669,8 +676,9 @@ export interface CreditInsufficientDetails { balance: string; provider_instance_
 export const PROVIDER_ACCESS_DISABLED_REASON = 'provider_access_disabled'
 export interface ProviderAccessDeniedDetails { reason: typeof PROVIDER_ACCESS_DISABLED_REASON }
 /** AICC contract version. Version 1 is the 0.7.0 interface. Version 2 adds `inference.lookup`.
+ * Version 3 adds `task_options.omit_input` and `route.resolve` support reporting.
  * Sent by a calling AICC in the reserved kRPC parameter `aicc_contract_version`. */
-export const AICC_CONTRACT_VERSION = 2
+export const AICC_CONTRACT_VERSION = 3
 export const AICC_CONTRACT_VERSION_PARAM = 'aicc_contract_version'
 /** API keys are `bkai_<16 lowercase hex token id>_<64 hex secret>`. */
 export const AICC_API_TOKEN_PREFIX = 'bkai_'

@@ -44,6 +44,36 @@ describe('BucketClient', () => {
     })
   })
 
+  it('commits with checkpoints, and never degrades on an older Zone', async () => {
+    const state = { state: 'deleted', epoch: 'ep_1', checkpoint: 'ck1_a' }
+    const committed = { epoch: 'ep_1', results: [{ op: 'put', key: 's', version: 3, etag: 'cyfile:aa', created: true, checkpoint: 'ck1_b' }] }
+    const fetcher = jest.fn()
+      .mockResolvedValueOnce(rpcResponse({ strict_commit: true, strict_commit_enforced: false, key_events: true }))
+      .mockResolvedValueOnce(rpcResponse(state, 2))
+      .mockResolvedValueOnce(rpcResponse(committed, 3))
+    const client = new BucketClient(new kRPCClient('/kapi/nfs-server/', null, 1, { fetcher }))
+    expect(await client.keyState('user/game/alice/saves', 's')).toEqual(state)
+    expect(await client.commit('user/game/alice/saves', [{ intent: 'restore', key: 's', checkpoint: 'ck1_a', obj_id: 'cyfile:aa' }])).toEqual(committed)
+    expect(bodyOf(fetcher, 2)).toEqual({
+      method: 'bucket.commit',
+      params: { bucket_id: 'user/game/alice/saves', ops: [{ intent: 'restore', key: 's', checkpoint: 'ck1_a', obj_id: 'cyfile:aa' }] },
+      sys: [3],
+    })
+
+    const old = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ error: 'unknown method', code: 'invalid_argument', sys: [1] }) })
+    const oldClient = new BucketClient(new kRPCClient('/kapi/nfs-server/', null, 1, { fetcher: old }))
+    await expect(oldClient.commit('user/game/alice/saves', [{ intent: 'delete', key: 's', checkpoint: 'x' }])).rejects.toMatchObject({ name: 'BucketError', code: 'unsupported' })
+    expect(old).toHaveBeenCalledTimes(1)
+
+    const flaky = jest.fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(rpcResponse({ strict_commit: true, strict_commit_enforced: false, key_events: true }, 2))
+      .mockResolvedValueOnce(rpcResponse(state, 3))
+    const flakyClient = new BucketClient(new kRPCClient('/kapi/nfs-server/', null, 1, { fetcher: flaky }))
+    await expect(flakyClient.keyState('user/game/alice/saves', 's')).rejects.toMatchObject({ code: 'transport' })
+    expect(await flakyClient.keyState('user/game/alice/saves', 's')).toEqual(state)
+  })
+
   it('releases an app and deletes a bucket with an explicit session token', async () => {
     const release = { appid: 'photos', owner: 'alice', buckets: [{ bucket_id: 'user/photos/alice/library', data_policy: 'documents', unique_bytes: 5, action: 'orphaned' }] }
     const fetcher = jest.fn()

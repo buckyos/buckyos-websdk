@@ -437,6 +437,8 @@ function readContentHints(value) {
   const size = typeof v.size === "string" ? Number(v.size) : v.size;
   if (typeof size === "number" && Number.isSafeInteger(size) && size >= 0)
     hints.size = size;
+  if (typeof v.schema === "string" && /^[\w.+:/-]{1,128}$/.test(v.schema))
+    hints.schema = v.schema;
   return hints;
 }
 const previewHandler = {
@@ -471,12 +473,15 @@ function contentDescriptor(source, hints = {}) {
   const tail = source.kind === "cyfs-path" ? source.path : source.innerPath ?? "";
   const name = hints.name ?? tail.split("/").pop() ?? "";
   const ext = extensionOf(name);
+  const object = source.kind === "object-id" && !source.innerPath;
   return {
     source,
     name,
     size: hints.size,
     ext: ext ? `.${ext}` : void 0,
-    objType: source.kind === "cyfs-path" || source.innerPath ? "cyfile" : source.objectId.split(":")[0],
+    objType: object ? source.objectId.split(":")[0] : "cyfile",
+    // What a path holds can change after the hint was given; an object id always names the same content.
+    ...object && hints.schema ? { schema: hints.schema } : {},
     mime: hints.mime || mediaTypeFromExtension(ext) || "application/octet-stream"
   };
 }
@@ -625,7 +630,7 @@ function systemOpenUrl(systemOrigin, open) {
     url.searchParams.set("session", session);
   if (open.request.mode)
     url.searchParams.set("mode", open.request.mode);
-  for (const key of ["name", "mime", "size"])
+  for (const key of ["name", "mime", "size", "schema"])
     if (open.hints[key] !== void 0)
       url.searchParams.set(key, String(open.hints[key]));
   if (open.from)
@@ -655,7 +660,7 @@ function parseSystemOpen(params) {
     }
   }
   const from = params.get("from");
-  return { request, target, hints: readContentHints({ name: params.get("name") ?? void 0, mime: params.get("mime") ?? void 0, size: params.get("size") ?? void 0 }), from: from && /^[\w.@-]+$/.test(from) ? from : void 0 };
+  return { request, target, hints: readContentHints({ name: params.get("name") ?? void 0, mime: params.get("mime") ?? void 0, size: params.get("size") ?? void 0, schema: params.get("schema") ?? void 0 }), from: from && /^[\w.@-]+$/.test(from) ? from : void 0 };
 }
 const handlerOfApp = (plan, appId) => !!plan.appInstanceId && plan.appInstanceId.split("@")[0] === appId.split("@")[0];
 const PRE_RELEASE_DATA_HINT = "Incompatible data: it was written by a pre-release build of BuckyOS. Uninstall BuckyOS completely, including its data, then install the official release.";
@@ -754,6 +759,14 @@ function readSelectedContent(value) {
   }
   return { origin: "local", kind: "folder", name: v.name, files };
 }
+const validId = (value) => typeof value === "string" && /^[\w.:-]{1,256}$/.test(value);
+function readFolderGrant(value) {
+  if (!value || typeof value !== "object")
+    return void 0;
+  const v = value;
+  const ops = Array.isArray(v.ops) ? v.ops.filter((op) => op === "list" || op === "read") : [];
+  return validId(v.capId) && ops.length && Number.isSafeInteger(v.expiresAt) ? { capId: v.capId, ops, expiresAt: v.expiresAt } : void 0;
+}
 function readSelectDialogResult(value, options = {}) {
   var _a;
   if (!value || typeof value !== "object")
@@ -774,7 +787,19 @@ function readSelectDialogResult(value, options = {}) {
       return void 0;
     items.push(item);
   }
-  return { action: "selected", items };
+  if (!options.grant)
+    return { action: "selected", items };
+  const grant = readFolderGrant(v.grant);
+  return grant && items.length === 1 && items[0].origin === "zone" && items[0].kind === "folder" ? { action: "selected", items, grant } : void 0;
+}
+const SHARE_DIALOG_PATH = "sysdlg/share";
+function readShareDialogResult(value) {
+  if (!value || typeof value !== "object")
+    return void 0;
+  const v = value;
+  if (v.action === "cancelled")
+    return { action: "cancelled" };
+  return (v.action === "link" || v.action === "handed_off") && validId(v.shareId) ? { action: v.action, shareId: v.shareId } : void 0;
 }
 const SHARE_LIMITS = { items: 20, textBytes: 64 * 1024, url: 4096, title: 300, dataBytes: 16 * 1024 };
 const SHARE_FILE_PREFIX = "/.buckyos/share/";
@@ -855,6 +880,7 @@ export {
   ContentRegistryClient,
   PLACE_SCHEMA,
   SELECT_DIALOG_PATH,
+  SHARE_DIALOG_PATH,
   SHARE_FILE_PREFIX,
   SHARE_LIMITS,
   SYSTEM_DIALOG_ERROR_CODES,
@@ -886,6 +912,7 @@ export {
   previewHandler,
   readContentHints,
   readSelectDialogResult,
+  readShareDialogResult,
   readShareMessage,
   readZoneContent,
   recognizeShare,

@@ -1,4 +1,7 @@
+import { KeyWatcher, type BucketKeyWatch, type WatchKeysOptions } from './bucket_key_watch'
 import type { kRPCClient } from './krpc_client'
+
+export type { BucketKeyWatch, WatchKeysOptions }
 
 // Application object buckets (BuckyOS doc/arch/应用对象桶 Bucket 设计.md).
 // Mirrors ../../buckyos/src/kernel/buckyos-api/src/bucket_client.rs; the model
@@ -145,6 +148,47 @@ export type BatchOp =
 
 export type BatchResult = ({ op: 'put' } & PutResult) | ({ op: 'delete' } & DeleteResult)
 
+/** What this Zone's bucket service can do (`bucket.capabilities`). */
+export interface BucketCapabilities {
+  /** `keyState` and `commit`. */
+  strict_commit: boolean
+  /** False: other clients may still write without a checkpoint and so bring a deleted key back. */
+  strict_commit_enforced: boolean
+  /** Reminders of changed keys for `watchKeys`; without them it only polls. */
+  key_events: boolean
+}
+
+/**
+ * What is known about a key. `never`: not written since the bucket was created.
+ * `unknown`: not bound now, and the record does not reach back to the bucket's creation.
+ */
+export type KeyStateKind = 'never' | 'live' | 'deleted' | 'unknown'
+
+export interface KeyState {
+  state: KeyStateKind
+  /** The bucket instance; it changes when the bucket is recreated or restored. Stop merging automatically then. */
+  epoch: string
+  /** Opaque: shows a `commit` what the caller saw. Not a credential. */
+  checkpoint: string
+  /** The current binding of a `live` key. */
+  binding?: Binding
+}
+
+/**
+ * One key of a strict commit. Each intent fits one state: `create_first` never,
+ * `replace` and `delete` live, `restore` deleted (after the user agreed),
+ * `initialize` unknown (after the user agreed).
+ */
+export type CommitOp =
+  | ({ intent: 'create_first' | 'replace' | 'restore' | 'initialize'; checkpoint: string } & Omit<PutRequest, keyof Conditions>)
+  | { intent: 'delete'; checkpoint: string; key: string }
+
+export interface CommitResult {
+  epoch: string
+  /** In the order of the operations, with the checkpoint after the commit. */
+  results: (BatchResult & { key: string; checkpoint: string })[]
+}
+
 export interface Grantee {
   kind: 'app' | 'user' | 'group' | 'zone_users' | 'agent'
   id?: string
@@ -283,6 +327,8 @@ export class BucketError extends Error {
 }
 
 const NDM_PUT_OBJECT_PATH = '/ndm/v1/store/put_object'
+const KEVENT_BUCKET_KEYS_PATH = '/kapi/kevent/bucket_keys'
+const MAX_WATCHED_KEYS = 100
 
 /** Derives the data-plane base from a service kRPC URL (`…/kapi/nfs-server`). */
 export function bucketDataPlaneBase(serviceUrl: string): string {
@@ -417,6 +463,65 @@ export class BucketClient {
 
   batch(bucketId: string, ops: BatchOp[]): Promise<BatchResult[]> {
     return this.call('bucket.batch', { bucket_id: bucketId, ops })
+  }
+
+  private supported?: Promise<BucketCapabilities>
+
+  /** Asked once per client. A Zone too old to answer has none of them. */
+  capabilities(): Promise<BucketCapabilities> {
+    this.supported ??= this.call<BucketCapabilities>('bucket.capabilities', {}).catch(e => {
+      if ((e as { code?: unknown }).code === 'invalid_argument') return { strict_commit: false, strict_commit_enforced: false, key_events: false }
+      this.supported = undefined
+      throw e
+    })
+    return this.supported
+  }
+
+  private async requireStrictCommit(): Promise<void> {
+    if (!(await this.capabilities()).strict_commit) throw new BucketError('unsupported', 'this Zone does not support strict commits')
+  }
+
+  /**
+   * What is known about `key`, and the checkpoint a `commit` of it needs. Only in user
+   * `documents` / `app_data` / `collected` buckets. `BucketError` `unsupported` on an older Zone.
+   */
+  async keyState(bucketId: string, key: string): Promise<KeyState> {
+    await this.requireStrictCommit()
+    return this.call('bucket.key_state', { bucket_id: bucketId, key })
+  }
+
+  /**
+   * Writes 1 to 100 distinct keys only if each is still as its checkpoint says; all or
+   * nothing. `precondition_failed`: read the states again and decide again. When the answer
+   * was lost, `keyState` shows the current state, not whether this request succeeded.
+   * On an older Zone this fails with `unsupported`; it never turns into an unconditional write.
+   */
+  async commit(bucketId: string, ops: CommitOp[]): Promise<CommitResult> {
+    await this.requireStrictCommit()
+    return this.call('bucket.commit', { bucket_id: bucketId, ops })
+  }
+
+  /**
+   * Calls `onCheck` with keys to read again: once following starts, after a reminder, and all of
+   * them every `pollIntervalMs`. Reminders carry no content and may be lost, repeated or merged,
+   * a change of one's own included, so `onCheck` compares the current binding with what it has.
+   * Only exact keys (1 to 100, `*` is a character) of the user's own buckets of this app; without
+   * the right to follow them, or on an older Zone, it polls. Calls do not overlap.
+   */
+  watchKeys(bucketId: string, keys: string[], onCheck: (keys: string[]) => void | Promise<void>, options: WatchKeysOptions = {}): BucketKeyWatch {
+    const exact = [...new Set(keys)]
+    if (exact.length === 0 || exact.length > MAX_WATCHED_KEYS) throw new BucketError('invalid_argument', `1 to ${MAX_WATCHED_KEYS} keys`)
+    return new KeyWatcher(exact, {
+      supported: async () => (await this.capabilities()).key_events === true,
+      open: async (keepaliveMs, signal) => (this.options.fetcher ?? fetch)(`${this.options.dataPlaneBase}${KEVENT_BUCKET_KEYS_PATH}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(await this.authHeaders()) },
+        body: JSON.stringify({ keys: exact.map(key => ({ bucket_id: bucketId, key })), keepalive_ms: keepaliveMs }),
+        cache: 'no-store',
+        credentials: 'omit',
+        signal,
+      }),
+    }, onCheck, options)
   }
 
   setMetadata(bucketId: string, key: string, update: { content_type?: string; metadata?: Record<string, string>; tags?: Record<string, string> }): Promise<Binding> {

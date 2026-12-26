@@ -42,7 +42,7 @@ describe('AICC inference handles', () => {
   afterEach(() => { jest.useRealTimers() })
 
   it('looks up each supported method without sending an inference body or execution mode', async () => {
-    expect(AICC_CONTRACT_VERSION).toBe(2)
+    expect(AICC_CONTRACT_VERSION).toBe(3)
     const methods = [...Object.values(AICC_AI_METHODS), 'helper.llm_chat', 'helper.text_to_image', 'helper.video_generate'] as const
     const { client, sent } = slowModel(methods.map(() => missing))
     for (const method of methods) {

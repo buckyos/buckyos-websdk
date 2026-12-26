@@ -1,4 +1,4 @@
-import { readSelectDialogResult, SystemDialogError } from '../src/content'
+import { readSelectDialogResult, readShareDialogResult, SystemDialogError } from '../src/content'
 import { AppFrameClient, AppFrameHost, readAppInstallerResult } from '../src/app-frame'
 
 /** A fake window: what is posted to it is delivered to its listeners with its peer as the sender. */
@@ -48,6 +48,26 @@ describe('select dialog result validation', () => {
     expect(readSelectDialogResult({ action: 'selected', items: [folder] }, { allowLocal: true })).toEqual({ action: 'selected', items: [folder] })
     expect(readSelectDialogResult({ action: 'selected', items: [{ ...folder, files: [{ file, relativePath: 'other/local.txt' }] }] }, { allowLocal: true })).toBeUndefined()
     expect(readSelectDialogResult({ action: 'selected', items: [{ ...folder, files: [{ file, relativePath: 'album/../x' }] }] }, { allowLocal: true })).toBeUndefined()
+  })
+  it('gives a folder grant only to who asked for one, and always with the one folder', () => {
+    const folder = { origin: 'zone', kind: 'folder', source: { kind: 'cyfs-path', path: 'cyfs:///home/photos' }, hints: { name: 'photos' } }
+    const grant = { capId: 'cap-1', ops: ['list', 'read'], expiresAt: 1_800_000_000 }
+    const answer = { action: 'selected', items: [folder], grant: { ...grant, issuer: 'alice' } }
+    expect(readSelectDialogResult(answer, { grant: true })).toEqual({ action: 'selected', items: [folder], grant })
+    expect(readSelectDialogResult(answer)).toEqual({ action: 'selected', items: [folder] })
+    expect(readSelectDialogResult({ ...answer, grant: undefined }, { grant: true })).toBeUndefined()
+    expect(readSelectDialogResult({ ...answer, items: [zoneFile] }, { grant: true })).toBeUndefined()
+    expect(readSelectDialogResult({ ...answer, grant: { ...grant, ops: ['write'] } }, { grant: true })).toBeUndefined()
+  })
+})
+
+describe('share dialog result validation', () => {
+  it('passes on what was done and nothing about the target', () => {
+    expect(readShareDialogResult({ action: 'cancelled', reason: 'x' })).toEqual({ action: 'cancelled' })
+    expect(readShareDialogResult({ action: 'handed_off', shareId: 's-1', app: 'messagehub', delivery_state: 'confirmed' })).toEqual({ action: 'handed_off', shareId: 's-1' })
+    expect(readShareDialogResult({ action: 'link', shareId: 's-2', url: 'https://share.zone.example/s-2' })).toEqual({ action: 'link', shareId: 's-2' })
+    expect(readShareDialogResult({ action: 'link' })).toBeUndefined()
+    expect(readShareDialogResult({ action: 'created', shareId: 's-2' })).toBeUndefined()
   })
 })
 
@@ -104,6 +124,15 @@ describe('sysdlg.open over the App Frame', () => {
     const bare = connect()
     await flush()
     await expect(bare.client.selectContent()).rejects.toMatchObject({ code: 'unsupported' })
+  })
+  it('opens the share dialog where the shell offers it', async () => {
+    const calls: unknown[] = []
+    const { client } = connect({ capabilities: ['sysdlg/share'], onSystemDialog: async (path, params) => { calls.push([path, params]); return { ok: true, result: { action: 'handed_off', shareId: 's-1' } } } })
+    await flush()
+    const params = { source: { kind: 'bucket' as const, bucketId: 'b-1', key: 'pages/2.html', version: 3 }, caption: 'Look' }
+    await expect(client.shareContent(params)).resolves.toEqual({ action: 'handed_off', shareId: 's-1' })
+    expect(calls).toEqual([['sysdlg/share', params]])
+    await expect(client.selectContent()).rejects.toMatchObject({ code: 'unsupported' })
   })
   it('allows one dialog at a time and rejects the open request with `closed` on dispose', async () => {
     let release: (value: { ok: true; result: unknown }) => void = () => {}

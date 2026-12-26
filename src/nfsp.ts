@@ -458,23 +458,41 @@ export interface SearchResult {
   next_cursor?: string
 }
 
-export interface GrantResult {
+/** `grant` in `hello.features`: folders can be opened to Apps. */
+export const APP_GRANT_FEATURE = 'grant.app'
+
+/** A folder an App may read as itself, also while the user is away. */
+export interface AppGrant {
   cap_id: string
-  token: string
+  /** `cyfs:///<root>/<path>` */
   subtree: string
-  ops: string[]
-  expires_at?: number
+  /** `<app id>@<user>` */
+  app_instance: string
+  issuer: string
+  /** `list` (names, sizes, times), `read` (contents and previews). */
+  ops: ('list' | 'read')[]
+  /** Unix seconds. */
+  created_at: number
+  expires_at: number
 }
 
 // ---------- shares (`share.*`, nfs-server share module) ----------
 
 export type ShareAccess = 'holder' | 'password'
-export type ShareStatus = 'active' | 'stopping' | 'stopped' | 'expired' | 'failed'
+/** `handed_off` is all an App learns about a share it gave to another App. */
+export type ShareStatus = 'active' | 'stopping' | 'stopped' | 'expired' | 'failed' | 'handed_off'
 export type ShareKind = 'link' | 'app_delivery'
 export type ShareTargetApp = 'messagehub' | 'homestation'
 export type ShareContentKind = 'image' | 'video' | 'audio' | 'file' | 'folder'
 export type ShareDeliveryState = 'handed_off' | 'confirmed' | 'canceled' | 'failed' | 'unknown'
 export type ShareOperationState = 'preparing' | 'running' | 'completed' | 'failed' | 'canceled'
+
+/** One version of a key in a bucket of the user, or an object brought into this Zone; both are standard Files or Dirs. */
+export type ShareObjectSource = { bucket_id: string; key: string; version: number } | { obj_id: string }
+export type ShareSource = LocatorLike | ShareObjectSource
+
+const toShareSource = (source: ShareSource): Locator | ShareObjectSource =>
+  typeof source === 'object' && ('bucket_id' in source || ('obj_id' in source && !('type' in source))) ? source : toLocator(source as LocatorLike)
 
 export interface ShareStatsTotals {
   views: number
@@ -507,6 +525,7 @@ export interface ShareInfo {
   content_kind?: ShareContentKind
   excluded?: { path: string; reason: string }[]
   prepared_at?: number
+  /** `cyfs:///<path>`, or `object:<object id>` when an object was shared. */
   source_path: string
   retained: boolean
   /** Link shares. `url` is only returned to the owner. */
@@ -566,7 +585,8 @@ export interface ShareTargetFit {
 export interface SharePlan {
   plan_fingerprint: string
   source: { path: string; name: string; kind: 'file' | 'dir'; mime?: string | null }
-  estimate: { total_size: number; item_count: number; excluded: { path: string; reason: string }[] }
+  /** `files`: the first files of a folder, by their path in it. */
+  estimate: { total_size: number; item_count: number; excluded: { path: string; reason: string }[]; files: { path: string; size: number }[] }
   warnings: string[]
   requires_task: boolean
   existing: ShareInfo[]
@@ -584,16 +604,24 @@ export interface SharePolicyInput {
   allow_download?: boolean
 }
 
+/** What the target app takes over. The rest is only there while the handoff is `open`. */
 export interface ShareHandoff {
   share_id: string
-  obj_id: string
   name: string
   size: number
   mime?: string | null
   kind: ShareContentKind
   mode: 'attachment' | 'link'
+  open: boolean
+  delivery_state: ShareDeliveryState
+  /** Milliseconds; without a report by then the outcome stays unknown. */
+  deadline?: number | null
+  obj_id?: string
+  title?: string
+  caption?: string | null
   link_share_id?: string | null
   url?: string | null
+  /** Carries the share id alone; the target asks for the handoff with it. */
   launch: { appId: ShareTargetApp; payload: Record<string, unknown> }
 }
 
@@ -614,10 +642,15 @@ export interface ShareOperation {
   handoff?: ShareHandoff | null
 }
 
+/** On a page of the system: the App (`<app id>@<user>`) whose content is shared for the user. */
+export interface ShareForApp {
+  sourceApp?: string
+}
+
 export interface ShareListFilter {
   kind?: ShareKind
   status?: ShareStatus
-  source?: string | Locator
+  source?: string | Locator | ShareObjectSource
   objId?: string
   q?: string
   includeHidden?: boolean
@@ -731,6 +764,8 @@ export interface NfspClientOptions {
   fetch?: typeof fetch
   /** tus PATCH chunk size; server guidance is 4–16 MB. Default 8 MB. */
   uploadChunkSize?: number
+  /** `cap_id` of the folder the user opened to this App: every request reads under it, with the App's own session. */
+  grant?: string
 }
 
 interface EnvelopeExtras {
@@ -744,6 +779,7 @@ export class NfspClient {
   readonly baseUrl: string
   private readonly fetchFn: typeof fetch
   private readonly chunkSize: number
+  private readonly grantId?: string
   private session: string | null = null
   private seq = 0
   private helloResult: HelloResult | null = null
@@ -757,6 +793,7 @@ export class NfspClient {
     // Bind to globalThis: an unbound fetch throws "Illegal invocation".
     this.fetchFn = opts.fetch ?? ((input, init) => globalThis.fetch(input, init))
     this.chunkSize = opts.uploadChunkSize ?? 8 * 1024 * 1024
+    this.grantId = opts.grant
   }
 
   get sessionId(): string | null {
@@ -1080,6 +1117,7 @@ export class NfspClient {
     const params = new URLSearchParams()
     if (opts?.download) params.set('download', '1')
     if (opts?.name) params.set('name', opts.name)
+    if (this.grantId) params.set('grant', this.grantId)
     const qs = params.size > 0 ? `?${params.toString()}` : ''
     return `${this.baseUrl}/nfs/v1/read/${encodeURIComponent(nodeId)}${qs}`
   }
@@ -1195,19 +1233,23 @@ export class NfspClient {
 
   // ---------- grants ----------
 
+  /**
+   * Lets one of the user's Apps read a folder as itself, for `ttl` seconds (30 days when omitted).
+   * Only the system's own pages may ask; an App opens the system's folder dialog instead.
+   */
   async grant(
     subtree: LocatorLike,
-    opts?: { ops?: string[]; ttl?: number; audience?: string; maxUses?: number },
-  ): Promise<GrantResult> {
+    appInstance: string,
+    opts?: { ops?: AppGrant['ops']; ttl?: number },
+  ): Promise<AppGrant> {
     return (await this.write('grant', {
-      args: {
-        subtree: toLocator(subtree),
-        ops: opts?.ops,
-        ttl: opts?.ttl,
-        audience: opts?.audience,
-        max_uses: opts?.maxUses,
-      },
-    })) as GrantResult
+      args: { subtree: toLocator(subtree), app_instance: appInstance, ops: opts?.ops, ttl: opts?.ttl },
+    })) as AppGrant
+  }
+
+  /** The folders Apps of this user may read right now. */
+  async listGrants(): Promise<AppGrant[]> {
+    return ((await this.call('list_grants', {})) as { grants: AppGrant[] }).grants
   }
 
   async revoke(capId: string): Promise<{ revoked: string }> {
@@ -1270,23 +1312,24 @@ export class NfspClient {
 
   /** Side-effect free: size, exclusions, existing links, Public state, target fit. */
   async sharePlan(
-    source: LocatorLike,
-    opts?: { intent?: 'create_link' | 'app_handoff'; target?: ShareTargetApp },
+    source: ShareSource,
+    opts?: { intent?: 'create_link' | 'app_handoff'; target?: ShareTargetApp } & ShareForApp,
   ): Promise<SharePlan> {
     return (await this.call('share.plan', {
-      args: { source: toLocator(source), intent: opts?.intent, target: opts?.target },
+      args: { source: toShareSource(source), intent: opts?.intent, target: opts?.target, source_app: opts?.sourceApp },
     })) as SharePlan
   }
 
   /** Snapshots the source and creates a link. Large sources return `state: 'running'`. */
   async shareCreate(
-    source: LocatorLike,
+    source: ShareSource,
     policy: SharePolicyInput,
-    opts?: { title?: string; idempotencyKey?: string; planFingerprint?: string; sourceHint?: 'gui' | 'cli' | 'agent' },
+    opts?: { title?: string; idempotencyKey?: string; planFingerprint?: string; sourceHint?: 'gui' | 'cli' | 'agent' } & ShareForApp,
   ): Promise<ShareOperation> {
     return (await this.write('share.create', {
       args: {
-        source: toLocator(source),
+        source: toShareSource(source),
+        source_app: opts?.sourceApp,
         policy,
         title: opts?.title,
         idempotency_key: opts?.idempotencyKey ?? newIdempotencyKey(),
@@ -1300,6 +1343,12 @@ export class NfspClient {
     return (await this.call('share.operation', {
       args: { operation_id: operationId, cancel: opts?.cancel },
     })) as ShareOperation
+  }
+
+  /** The handoff a target app was launched with (`handoff.launch` carries its share id). */
+  async shareHandoff(shareId: string): Promise<ShareHandoff | null> {
+    const op = (await this.call('share.operation', { args: { share_id: shareId } })) as ShareOperation
+    return op.handoff ?? null
   }
 
   /** Polls a running operation until it settles. */
@@ -1322,7 +1371,7 @@ export class NfspClient {
   }
 
   async shareList(filter?: ShareListFilter): Promise<{ items: ShareInfo[]; next_cursor?: string | null }> {
-    const source = filter?.source === undefined || typeof filter.source === 'string' ? filter?.source : toLocator(filter.source)
+    const source = filter?.source === undefined || typeof filter.source === 'string' ? filter?.source : toShareSource(filter.source)
     return (await this.call('share.list', {
       args: {
         kind: filter?.kind,
@@ -1359,17 +1408,19 @@ export class NfspClient {
     return (await this.write('share.hide', { args: { share_id: shareId, hidden } })) as { hidden: boolean; revision: number }
   }
 
-  /** Snapshot for an app target; the result's `handoff.launch` opens the app. */
+  /** Snapshot for an app target; the result's `handoff.launch` opens the app. `caption` is for the target alone. */
   async shareAppHandoff(
-    source: LocatorLike,
+    source: ShareSource,
     targetApp: ShareTargetApp,
-    opts?: { title?: string; idempotencyKey?: string },
+    opts?: { title?: string; caption?: string; idempotencyKey?: string } & ShareForApp,
   ): Promise<ShareOperation> {
     return (await this.write('share.app.handoff', {
       args: {
-        source: toLocator(source),
+        source: toShareSource(source),
+        source_app: opts?.sourceApp,
         target_app: targetApp,
         title: opts?.title,
+        caption: opts?.caption,
         idempotency_key: opts?.idempotencyKey ?? newIdempotencyKey(),
       },
     })) as ShareOperation
@@ -1404,10 +1455,20 @@ export class NfspClient {
 
   // ---------- watch (SSE) ----------
 
+  /** Whether the server offers the watch stream; ask again after every `hello()`. */
+  get canWatch(): boolean {
+    return this.features.includes('watch.sse')
+  }
+
   /**
    * Opens the watch stream. `tokens` filters to specific containers using the
    * `watch_token` returned by list. The stream is lossy by contract: on any
    * `resync` event, re-list watched containers.
+   *
+   * Throws `UNSUPPORTED`, without asking the server, when it does not offer
+   * watch (`canWatch`) or when `tokens` is given but empty: list hands out no
+   * token when there is nothing to watch, and an unfiltered stream is not a
+   * substitute. Do not retry it; re-check what you care about instead.
    */
   watch(opts?: { tokens?: string[]; signal?: AbortSignal }): AsyncIterableIterator<WatchEvent> & {
     close: () => void
@@ -1418,8 +1479,11 @@ export class NfspClient {
       opts.signal.addEventListener('abort', () => controller.abort(), { once: true })
     }
     const connect = async (): Promise<Response> => {
+      if (!this.canWatch || opts?.tokens?.length === 0) {
+        throw new NfspError({ code: 'UNSUPPORTED', message: 'the server offers no watch stream for this' }, 501)
+      }
       const params = new URLSearchParams({ session: this.session ?? '' })
-      if (opts?.tokens?.length) params.set('tokens', opts.tokens.join(','))
+      if (opts?.tokens) params.set('tokens', opts.tokens.join(','))
       const resp = await this.fetchFn(`${this.baseUrl}/nfs/v1/watch?${params.toString()}`, {
         headers: { ...await this.authHeaders(), Accept: 'text/event-stream' },
         signal: controller.signal,
@@ -1529,6 +1593,7 @@ export class NfspClient {
 
   private envelope(extras: EnvelopeExtras): Record<string, unknown> {
     const body: Record<string, unknown> = { args: pruneUndefined(extras.args ?? {}) }
+    if (this.grantId) body.grant = this.grantId
     if (this.session) body.session = this.session
     if (extras.at) body.at = pruneUndefined(extras.at as unknown as Record<string, unknown>)
     if (extras.want) body.want = extras.want

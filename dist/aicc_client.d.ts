@@ -385,6 +385,9 @@ export interface AiToolCall {
 export type AiMethodStatus = 'succeeded' | 'running' | 'failed';
 export interface AiTaskOptions {
     parent_id?: string;
+    /** Store only an input summary in Task Manager and suppress provider echoes in task progress and errors.
+     * AICC also does this automatically for Base64 and URL resources. INFO diagnostics and results are unchanged. */
+    omit_input?: boolean;
 }
 export interface AiOutputOptions {
     media_type?: string;
@@ -677,6 +680,8 @@ export interface RouteResolveResponse {
     disabled_capabilities?: Feature[];
     route_trace?: RouteTrace;
     inventory_revision: string;
+    /** Require true before sending content that depends on task_options.omit_input. Older servers may omit this. */
+    supports_task_input_omission?: boolean;
 }
 export interface InferenceRequest {
     exact_model: string;
@@ -1710,8 +1715,9 @@ export interface ProviderAccessDeniedDetails {
     reason: typeof PROVIDER_ACCESS_DISABLED_REASON;
 }
 /** AICC contract version. Version 1 is the 0.7.0 interface. Version 2 adds `inference.lookup`.
+ * Version 3 adds `task_options.omit_input` and `route.resolve` support reporting.
  * Sent by a calling AICC in the reserved kRPC parameter `aicc_contract_version`. */
-export declare const AICC_CONTRACT_VERSION = 2;
+export declare const AICC_CONTRACT_VERSION = 3;
 export declare const AICC_CONTRACT_VERSION_PARAM = "aicc_contract_version";
 /** API keys are `bkai_<16 lowercase hex token id>_<64 hex secret>`. */
 export declare const AICC_API_TOKEN_PREFIX = "bkai_";

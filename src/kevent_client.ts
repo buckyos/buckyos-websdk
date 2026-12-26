@@ -1,3 +1,5 @@
+import { readNdjsonStream } from './ndjson_stream'
+
 declare const require: undefined | ((name: string) => any)
 
 const DEFAULT_HTTP_KEEPALIVE_MS = 15_000
@@ -375,9 +377,6 @@ export abstract class KEventReader {
   protected abstract closeTransport(): Promise<void>
 }
 
-/** Keepalive periods without any data after which a stream counts as dead. */
-const SILENT_PERIODS = 3
-
 class BrowserKEventReader extends KEventReader {
   private readonly controller: AbortController
   private readonly readyPromise: Promise<void>
@@ -456,7 +455,7 @@ class BrowserKEventReader extends KEventReader {
       rejectAck = reject
     })
 
-    this.streamTask = this.consumeStream(response.body, (frame) => {
+    this.streamTask = readNdjsonStream<KEventStreamFrame>(response.body, this.controller, this.keepaliveMs, (frame) => {
       if (frame.type === 'ack') {
         acked = true
         resolveAck?.()
@@ -493,75 +492,6 @@ class BrowserKEventReader extends KEventReader {
     })
 
     await ackPromise
-  }
-
-  private async consumeStream(
-    body: ReadableStream<Uint8Array>,
-    onFrame: (frame: KEventStreamFrame) => void,
-  ): Promise<void> {
-    const reader = body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-    // A connection that broke without notice never ends by itself. Periods are counted instead of
-    // measured, so a page that was frozen does not give up a working stream when it wakes up.
-    let silentPeriods = 0
-    const watchdog = setInterval(() => {
-      silentPeriods += 1
-      if (silentPeriods >= SILENT_PERIODS) {
-        this.controller.abort()
-        void reader.cancel().catch(() => undefined)
-      }
-    }, this.keepaliveMs)
-
-    try {
-      while (!this.controller.signal.aborted) {
-        const { value, done } = await reader.read()
-        if (done) {
-          break
-        }
-        silentPeriods = 0
-
-        buffer += decoder.decode(value, { stream: true })
-        buffer = this.processFrameBuffer(buffer, onFrame)
-      }
-
-      buffer += decoder.decode()
-      buffer = this.processFrameBuffer(buffer, onFrame)
-      if (buffer.trim().length > 0) {
-        this.handleFrameLine(buffer, onFrame)
-      }
-    } finally {
-      clearInterval(watchdog)
-      try {
-        await reader.cancel()
-      } catch {
-        // Ignore cancellation failures during shutdown.
-      }
-    }
-  }
-
-  private processFrameBuffer(buffer: string, onFrame: (frame: KEventStreamFrame) => void): string {
-    let cursor = buffer
-    while (true) {
-      const newlineIndex = cursor.indexOf('\n')
-      if (newlineIndex < 0) {
-        return cursor
-      }
-
-      const line = cursor.slice(0, newlineIndex)
-      cursor = cursor.slice(newlineIndex + 1)
-      this.handleFrameLine(line, onFrame)
-    }
-  }
-
-  private handleFrameLine(line: string, onFrame: (frame: KEventStreamFrame) => void) {
-    const trimmed = line.trim()
-    if (!trimmed) {
-      return
-    }
-
-    const frame = JSON.parse(trimmed) as KEventStreamFrame
-    onFrame(frame)
   }
 
   protected async closeTransport(): Promise<void> {

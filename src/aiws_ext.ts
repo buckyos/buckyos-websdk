@@ -9,7 +9,7 @@
  */
 import type { AiwsPlacement } from './aiws_write'
 import type { AiwsViewParams, AiwsDirectoryOptions, AiwsDirectoryListing, AiWorkspaceClient, AiwsControlMigration, AiwsMigration, AiwsTemplateItem } from './aiworkspace_client'
-import type { NfspClient, WireRef } from './nfsp'
+import { NfspError, type NfspClient, type WireRef } from './nfsp'
 import { checkBindSteps, type BindingDecl } from './aiws_bind'
 
 /** The two service calls these drivers make (an `AiWorkspaceClient`, or a host's own session with the same shape). */
@@ -1055,7 +1055,8 @@ export async function pullControl(client: AiwsExtRpc, nfsp: NfspClient, workspac
 
 /**
  * Rebuild whenever the folder changes: NFSP watch events (lossy: a `resync` lists again), debounced, and only when
- * the files' objects differ from the last build. Returns when `signal` aborts.
+ * the files' objects differ from the last build. Returns when `signal` aborts. Throws an `UNSUPPORTED` NfspError when
+ * the Zone does not report changes of this folder, before the first build or once it stops doing so: build by hand then.
  */
 export async function watchControl(nfsp: NfspClient, dir: string, onChange: (files: AiwsSourceFile[]) => Promise<void>, opts: { debounceMs?: number; signal?: AbortSignal } = {}): Promise<void> {
   let last = ''
@@ -1071,24 +1072,34 @@ export async function watchControl(nfsp: NfspClient, dir: string, onChange: (fil
       await onChange(files)
     }).catch(() => undefined)
   }
-  check()
-  while (!opts.signal?.aborted) {
-    const listing = await nfsp.list(dir, { limit: 1 }, ['base'])
-    const stream = nfsp.watch({ tokens: listing.watch_token ? [listing.watch_token] : [], signal: opts.signal })
-    try {
-      for await (const _ of stream) {
-        if (timer) clearTimeout(timer)
-        timer = setTimeout(check, opts.debounceMs ?? 500)
-      }
-    } catch {
-      if (opts.signal?.aborted) break
-      await sleep(2_000)
-    } finally {
-      stream.close()
-    }
+  const watchToken = async () => {
+    const token = nfsp.canWatch ? (await nfsp.list(dir, { limit: 1 }, ['base'])).watch_token : undefined
+    if (!token) throw new NfspError({ code: 'UNSUPPORTED', message: `changes of ${dir} are not reported by this Zone` }, 501)
+    return token
   }
-  if (timer) clearTimeout(timer)
-  await running
+  let token = await watchToken()
+  check()
+  try {
+    while (!opts.signal?.aborted) {
+      const stream = nfsp.watch({ tokens: [token], signal: opts.signal })
+      try {
+        for await (const _ of stream) {
+          if (timer) clearTimeout(timer)
+          timer = setTimeout(check, opts.debounceMs ?? 500)
+        }
+      } catch (error) {
+        if (opts.signal?.aborted) break
+        if (error instanceof NfspError && error.code === 'UNSUPPORTED') throw error
+        await sleep(2_000)
+      } finally {
+        stream.close()
+      }
+      token = await watchToken()
+    }
+  } finally {
+    if (timer) clearTimeout(timer)
+    await running
+  }
 }
 
 // ---- skeletons

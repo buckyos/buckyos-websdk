@@ -1,4 +1,4 @@
-import { ContentRegistryClient, emptyDefaults, handlerOfApp, parseSystemOpen, readContentHints, systemOpenUrl } from '../src/content'
+import { ContentRegistryClient, contentDescriptor, emptyDefaults, handlerOfApp, parseSystemOpen, readContentHints, resolveContentHandlers, systemOpenUrl, type ContentRegistry } from '../src/content'
 
 describe('system content open entry', () => {
   const source = { kind: 'cyfs-path' as const, path: 'cyfs:///home/alice/pics/a b#1.png' }
@@ -31,6 +31,25 @@ describe('system content open entry', () => {
   it('accepts only well-formed hints', () => {
     expect(readContentHints({ name: '../x', mime: 'text/html; charset=utf-8', size: -1 })).toEqual({})
     expect(readContentHints({ name: 'r.pdf', mime: 'Application/PDF', size: '7' })).toEqual({ name: 'r.pdf', mime: 'application/pdf', size: 7 })
+  })
+
+  it('chooses a reader of a native object by the format the asking App names', () => {
+    const page = { kind: 'object-id' as const, objectId: `jobj:${'a'.repeat(64)}` }
+    const url = new URL(systemOpenUrl('https://zone.example', { request: { source: page }, target: 'default', hints: { schema: 'binder.page.v1' } }))
+    const { hints } = parseSystemOpen(url.searchParams)!
+    expect(hints).toEqual({ schema: 'binder.page.v1' })
+    expect(readContentHints({ schema: 'binder.page.*' })).toEqual({})
+    const handler = (id: string, schema: string | string[]) => ({ provider: 'app' as const, app_instance_id: id, handler_id: 'page', handler_version: 1,
+      enabled: true, selectors: [{ objType: 'jobj', schema }], intents: { open: { entry: { type: 'web' as const, path: '/page' } } } })
+    const registry: ContentRegistry = { schema_version: 1, handlers: { 'binder@a#page': handler('binder@a', 'binder.page.v1'), 'ledger@a#page': handler('ledger@a', 'ledger.*') } }
+    const readers = (source: Parameters<typeof contentDescriptor>[0], schema?: string) =>
+      resolveContentHandlers(registry, emptyDefaults(), contentDescriptor(source, { schema }), 'open', {}, ['binder@a', 'ledger@a']).map(plan => plan.handlerKey)
+    expect(readers(page, hints.schema)).toEqual(['binder@a#page', 'system#preview'])
+    expect(readers(page, 'ledger.book.v3')).toEqual(['ledger@a#page', 'system#preview'])
+    expect(readers(page, 'binder.page.v2')).toEqual(['system#preview'])
+    expect(readers(page)).toEqual(['system#preview'])
+    // What a path holds may have changed since: the hint is for the one object it names.
+    expect(readers({ kind: 'cyfs-path', path: 'cyfs:///home/alice/page' }, 'binder.page.v1')).toEqual(['system#preview'])
   })
 
   it('matches every handler of the same App, whatever instance', () => {

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { join } from 'path'
-import { AIWS_MANIFEST_VERSION, AIWS_MAX_INLINE_BYTES, aiwsContentDigest, aiwsTemplateDigest, AiwsSourceError, buildFiles, checkComponent, checkComposition, checkDeclarative, collectSources, compatManifest, controlSkeleton, homeControlDir, packBuildFiles, slotCells, sourcesKey, verifyBundle } from '../src/aiws_ext'
-import type { NfspClient } from '../src/nfsp'
+import { AIWS_MANIFEST_VERSION, AIWS_MAX_INLINE_BYTES, aiwsContentDigest, aiwsTemplateDigest, AiwsSourceError, buildFiles, checkComponent, checkComposition, checkDeclarative, collectSources, compatManifest, controlSkeleton, homeControlDir, packBuildFiles, slotCells, sourcesKey, verifyBundle, watchControl } from '../src/aiws_ext'
+import { NfspError, type NfspClient } from '../src/nfsp'
 
 const enc = new TextEncoder()
 
@@ -120,6 +120,34 @@ describe('aiws extension controls (shared drivers)', () => {
       },
     } as unknown as NfspClient
     expect((await collectSources(nested, '/home/alice/y')).map((f) => f.name)).toEqual(['component.json', 'icons/check.svg'])
+  })
+
+  it('builds on change only where the Zone reports changes', async () => {
+    const files = { container: {}, entries: [{ name: 'component.json', binding: 'native', target: { kind: 'file', ref: { type: 'live', node_id: 'n1' }, attrs: { obj_id: 'cyfile:aa' } } }] }
+    const zone = (opts: { canWatch: boolean; token?: string; streams?: (() => AsyncGenerator<unknown>)[] }) => {
+      const asked: unknown[] = []
+      return {
+        asked,
+        nfsp: {
+          canWatch: opts.canWatch,
+          list: async () => ({ ...files, watch_token: opts.token }),
+          watch: (o: { tokens: string[] }) => { asked.push(o.tokens); return Object.assign(opts.streams!.shift()!(), { close: () => undefined }) },
+        } as unknown as NfspClient,
+      }
+    }
+    for (const without of [zone({ canWatch: false, token: 'w_1' }), zone({ canWatch: true })]) {
+      let builds = 0
+      await expect(watchControl(without.nfsp, '/home/alice/x', async () => { builds++ })).rejects.toMatchObject({ code: 'UNSUPPORTED' })
+      expect([builds, without.asked]).toEqual([0, []])
+    }
+    // it stops once the Zone answers that it no longer reports changes, instead of asking for ever
+    const ending = zone({ canWatch: true, token: 'w_1', streams: [
+      async function* () { yield { event: 'resync' } },
+      async function* () { throw new NfspError({ code: 'UNSUPPORTED', message: 'no watch' }, 400) },
+    ] })
+    let builds = 0
+    await expect(watchControl(ending.nfsp, '/home/alice/x', async () => { builds++ })).rejects.toMatchObject({ code: 'UNSUPPORTED' })
+    expect([builds, ending.asked]).toEqual([1, [['w_1'], ['w_1']]])
   })
 
   it('v3: render controls declare events, HTML speaks host API 2 or 3, older versions get a hint', () => {

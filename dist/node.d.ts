@@ -123,5 +123,5 @@ export * from './aiws_write';
 export * from './aiws_bind';
 export type { AiwsAddPage, AiwsAddTemplateResult, AiwsSurfaceParameter, AiwsSurfaceParams, AiwsDirectoryOptions, AiwsDirectoryMember, AiwsDirectoryListing, AiwsTemplateMigration, AiwsTemplateMigrationResult } from './aiworkspace_client';
 export { AiwsFailure, aiwsPageUrl, aiwsTarget, commitWithParts } from './aiworkspace_client';
-export { NfspClient } from './nfsp';
+export { NfspClient, NfspError } from './nfsp';
 //# sourceMappingURL=node.d.ts.map
