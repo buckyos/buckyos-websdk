@@ -273,7 +273,7 @@ export interface HelloResult {
     /** Who this session acts as (`admin` = the zone owner or a trusted service). */
     identity?: {
         user_id: string | null;
-        role: 'admin' | 'user' | 'anonymous';
+        role: 'admin' | 'user' | 'delegated' | 'anonymous';
     };
     /** The Preview Pipeline's converter, also when `repr` is not advertised. */
     repr?: ReprCapability;
@@ -816,6 +816,9 @@ export declare class NfspClient {
     private session;
     private seq;
     private helloResult;
+    private clientFeatures;
+    /** The one `hello` that replaces an expired session, shared by every request that ran into it. */
+    private renewal;
     constructor(opts: NfspClientOptions);
     get sessionId(): string | null;
     /** The Preview Pipeline converter reported by hello (null before hello). */
@@ -827,8 +830,18 @@ export declare class NfspClient {
     /** Features advertised by the server in hello (empty before hello). */
     get features(): string[];
     get limits(): HelloResult['limits'] | null;
+    /**
+     * Opens the session every other call needs. It is needed once: the server forgets sessions when
+     * it restarts, and the client then opens a new one for the same identity on its own. When the
+     * caller is somebody else by then, calls fail with `reason: "session_principal_changed"` until
+     * `hello()` is called again; drop what was cached for the previous identity first.
+     */
     hello(clientFeatures?: string[]): Promise<HelloResult>;
+    private requestHello;
+    private adopt;
     bye(): Promise<void>;
+    /** Replaces the session `expired` unless another request already did; the identity must not change. */
+    private renewSession;
     resolve(at: LocatorLike, want?: WantGroup[]): Promise<NodeInfo>;
     /** stat with an optional child `name` step (server-side walk). */
     stat(at: LocatorLike, opts?: {
@@ -1111,8 +1124,17 @@ export declare class NfspClient {
     /** Read-path call: no seq. Throws NfspError on `ok:false`. */
     call(method: string, extras: EnvelopeExtras): Promise<unknown>;
     /**
+     * Runs `request`, and once more in a new session when the server no longer knows this one
+     * (it restarted). The server refuses before it executes anything, so the second run is safe.
+     */
+    private withSession;
+    /**
      * Write-path call: assigns the next seq once and reuses it across network
      * retries so the server's replay window guarantees exactly-once.
+     *
+     * The window is gone when the server restarted between two attempts: whether the first one was
+     * carried out is unknown, so the call fails with `reason: "session_expired"` and the caller has
+     * to read the state back.
      */
     write(method: string, extras: EnvelopeExtras, retries?: number): Promise<unknown>;
     private envelope;

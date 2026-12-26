@@ -48,6 +48,7 @@ class NfspClient {
     this.session = null;
     this.seq = 0;
     this.helloResult = null;
+    this.renewal = null;
     this.sessionToken = opts.sessionToken;
     this.baseUrl = opts.baseUrl.replace(/\/+$/, "");
     this.fetchFn = opts.fetch ?? ((input, init) => globalThis.fetch(input, init));
@@ -82,20 +83,55 @@ class NfspClient {
     return ((_a = this.helloResult) == null ? void 0 : _a.limits) ?? null;
   }
   // ---------- session ----------
+  /**
+   * Opens the session every other call needs. It is needed once: the server forgets sessions when
+   * it restarts, and the client then opens a new one for the same identity on its own. When the
+   * caller is somebody else by then, calls fail with `reason: "session_principal_changed"` until
+   * `hello()` is called again; drop what was cached for the previous identity first.
+   */
   async hello(clientFeatures) {
+    this.clientFeatures = clientFeatures;
+    return this.adopt(await this.requestHello());
+  }
+  async requestHello() {
     const args = { versions: [NFSP_VERSION] };
-    if (clientFeatures)
-      args.features = clientFeatures;
-    const r = await this.post("hello", { args });
+    if (this.clientFeatures)
+      args.features = this.clientFeatures;
+    return await this.post("hello", { args });
+  }
+  adopt(r) {
     this.session = r.session;
     this.seq = 0;
     this.helloResult = r;
     return r;
   }
   async bye() {
-    await this.call("bye", {});
+    try {
+      await this.post("bye", this.envelope({}));
+    } catch (e) {
+      if (!isSessionExpired(e))
+        throw e;
+    }
     this.session = null;
     this.helloResult = null;
+  }
+  /** Replaces the session `expired` unless another request already did; the identity must not change. */
+  renewSession(expired) {
+    if (this.session !== expired)
+      return Promise.resolve();
+    this.renewal ?? (this.renewal = this.requestHello().then((r) => {
+      var _a, _b, _c;
+      if (this.session !== expired)
+        return;
+      const before = (_a = this.helloResult) == null ? void 0 : _a.identity;
+      if ((before == null ? void 0 : before.role) !== ((_b = r.identity) == null ? void 0 : _b.role) || (before == null ? void 0 : before.user_id) !== ((_c = r.identity) == null ? void 0 : _c.user_id)) {
+        throw new NfspError({ code: "PERMISSION_DENIED", message: "session belongs to another principal; call hello() again", reason: "session_principal_changed" }, 403);
+      }
+      this.adopt(r);
+    }).finally(() => {
+      this.renewal = null;
+    }));
+    return this.renewal;
   }
   // ---------- resolve / stat / list / batch ----------
   async resolve(at, want) {
@@ -514,27 +550,30 @@ class NfspClient {
    * `resync` event, re-list watched containers.
    */
   watch(opts) {
-    var _a;
     if (!this.session)
       throw new Error("watch requires an active session; call hello() first");
-    const params = new URLSearchParams({ session: this.session });
-    if ((_a = opts == null ? void 0 : opts.tokens) == null ? void 0 : _a.length)
-      params.set("tokens", opts.tokens.join(","));
-    const url = `${this.baseUrl}/nfs/v1/watch?${params.toString()}`;
     const controller = new AbortController();
     if (opts == null ? void 0 : opts.signal) {
       opts.signal.addEventListener("abort", () => controller.abort(), { once: true });
     }
-    const fetchFn = this.fetchFn;
-    const authHeaders = () => this.authHeaders();
-    async function* events() {
-      const resp = await fetchFn(url, {
-        headers: { ...await authHeaders(), Accept: "text/event-stream" },
+    const connect = async () => {
+      var _a;
+      const params = new URLSearchParams({ session: this.session ?? "" });
+      if ((_a = opts == null ? void 0 : opts.tokens) == null ? void 0 : _a.length)
+        params.set("tokens", opts.tokens.join(","));
+      const resp = await this.fetchFn(`${this.baseUrl}/nfs/v1/watch?${params.toString()}`, {
+        headers: { ...await this.authHeaders(), Accept: "text/event-stream" },
         signal: controller.signal
       });
-      if (!resp.ok || !resp.body) {
-        throw new Error(`watch failed: HTTP ${resp.status}`);
-      }
+      if (!resp.ok)
+        throw await this.httpError(resp);
+      return resp;
+    };
+    const open = () => this.withSession(connect);
+    async function* events() {
+      const resp = await open();
+      if (!resp.body)
+        throw new Error("watch failed: no response body");
       const reader = resp.body.getReader();
       const decoder = new TextDecoder();
       let buf = "";
@@ -586,19 +625,42 @@ class NfspClient {
   // ---------- envelope plumbing ----------
   /** Read-path call: no seq. Throws NfspError on `ok:false`. */
   async call(method, extras) {
-    return this.post(method, this.envelope(extras));
+    return this.withSession(() => this.post(method, this.envelope(extras)));
+  }
+  /**
+   * Runs `request`, and once more in a new session when the server no longer knows this one
+   * (it restarted). The server refuses before it executes anything, so the second run is safe.
+   */
+  async withSession(request) {
+    const session = this.session;
+    try {
+      return await request();
+    } catch (e) {
+      if (session === null || !isSessionExpired(e))
+        throw e;
+      await this.renewSession(session);
+      return request();
+    }
   }
   /**
    * Write-path call: assigns the next seq once and reuses it across network
    * retries so the server's replay window guarantees exactly-once.
+   *
+   * The window is gone when the server restarted between two attempts: whether the first one was
+   * carried out is unknown, so the call fails with `reason: "session_expired"` and the caller has
+   * to read the state back.
    */
   async write(method, extras, retries = 2) {
-    const seq = ++this.seq;
-    const body = { ...this.envelope(extras), seq };
+    let body = {};
     let lastErr;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
-        return await this.post(method, body);
+        if (attempt > 0)
+          return await this.post(method, body);
+        return await this.withSession(() => {
+          body = { ...this.envelope(extras), seq: ++this.seq };
+          return this.post(method, body);
+        });
       } catch (e) {
         if (e instanceof NfspError)
           throw e;
@@ -652,6 +714,7 @@ class NfspClient {
     return new NfspError({ code: "INTERNAL", message: `HTTP ${resp.status}` }, resp.status);
   }
 }
+const isSessionExpired = (e) => e instanceof NfspError && e.details.reason === "session_expired";
 const pruneUndefined = (obj) => {
   const out = {};
   for (const [k, v] of Object.entries(obj)) {

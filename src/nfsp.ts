@@ -285,7 +285,7 @@ export interface HelloResult {
   limits: { max_batch: number; max_list: number; replay_window: number; attr_ttl_ms: number }
   realms: { id: string; writable: boolean; label?: string }[]
   /** Who this session acts as (`admin` = the zone owner or a trusted service). */
-  identity?: { user_id: string | null; role: 'admin' | 'user' | 'anonymous' }
+  identity?: { user_id: string | null; role: 'admin' | 'user' | 'delegated' | 'anonymous' }
   /** The Preview Pipeline's converter, also when `repr` is not advertised. */
   repr?: ReprCapability
   archive?: ArchiveCapability
@@ -747,6 +747,9 @@ export class NfspClient {
   private session: string | null = null
   private seq = 0
   private helloResult: HelloResult | null = null
+  private clientFeatures: string[] | undefined
+  /** The one `hello` that replaces an expired session, shared by every request that ran into it. */
+  private renewal: Promise<void> | null = null
 
   constructor(opts: NfspClientOptions) {
     this.sessionToken = opts.sessionToken
@@ -787,10 +790,24 @@ export class NfspClient {
 
   // ---------- session ----------
 
+  /**
+   * Opens the session every other call needs. It is needed once: the server forgets sessions when
+   * it restarts, and the client then opens a new one for the same identity on its own. When the
+   * caller is somebody else by then, calls fail with `reason: "session_principal_changed"` until
+   * `hello()` is called again; drop what was cached for the previous identity first.
+   */
   async hello(clientFeatures?: string[]): Promise<HelloResult> {
+    this.clientFeatures = clientFeatures
+    return this.adopt(await this.requestHello())
+  }
+
+  private async requestHello(): Promise<HelloResult> {
     const args: Record<string, unknown> = { versions: [NFSP_VERSION] }
-    if (clientFeatures) args.features = clientFeatures
-    const r = (await this.post('hello', { args })) as HelloResult
+    if (this.clientFeatures) args.features = this.clientFeatures
+    return (await this.post('hello', { args })) as HelloResult
+  }
+
+  private adopt(r: HelloResult): HelloResult {
     this.session = r.session
     this.seq = 0
     this.helloResult = r
@@ -798,9 +815,29 @@ export class NfspClient {
   }
 
   async bye(): Promise<void> {
-    await this.call('bye', {})
+    try {
+      await this.post('bye', this.envelope({}))
+    } catch (e) {
+      if (!isSessionExpired(e)) throw e
+    }
     this.session = null
     this.helloResult = null
+  }
+
+  /** Replaces the session `expired` unless another request already did; the identity must not change. */
+  private renewSession(expired: string | null): Promise<void> {
+    if (this.session !== expired) return Promise.resolve()
+    this.renewal ??= this.requestHello()
+      .then((r) => {
+        if (this.session !== expired) return
+        const before = this.helloResult?.identity
+        if (before?.role !== r.identity?.role || before?.user_id !== r.identity?.user_id) {
+          throw new NfspError({ code: 'PERMISSION_DENIED', message: 'session belongs to another principal; call hello() again', reason: 'session_principal_changed' }, 403)
+        }
+        this.adopt(r)
+      })
+      .finally(() => { this.renewal = null })
+    return this.renewal
   }
 
   // ---------- resolve / stat / list / batch ----------
@@ -1376,24 +1413,25 @@ export class NfspClient {
     close: () => void
   } {
     if (!this.session) throw new Error('watch requires an active session; call hello() first')
-    const params = new URLSearchParams({ session: this.session })
-    if (opts?.tokens?.length) params.set('tokens', opts.tokens.join(','))
-    const url = `${this.baseUrl}/nfs/v1/watch?${params.toString()}`
     const controller = new AbortController()
     if (opts?.signal) {
       opts.signal.addEventListener('abort', () => controller.abort(), { once: true })
     }
-    const fetchFn = this.fetchFn
-    const authHeaders = () => this.authHeaders()
-
-    async function* events(): AsyncIterableIterator<WatchEvent> {
-      const resp = await fetchFn(url, {
-        headers: { ...await authHeaders(), Accept: 'text/event-stream' },
+    const connect = async (): Promise<Response> => {
+      const params = new URLSearchParams({ session: this.session ?? '' })
+      if (opts?.tokens?.length) params.set('tokens', opts.tokens.join(','))
+      const resp = await this.fetchFn(`${this.baseUrl}/nfs/v1/watch?${params.toString()}`, {
+        headers: { ...await this.authHeaders(), Accept: 'text/event-stream' },
         signal: controller.signal,
       })
-      if (!resp.ok || !resp.body) {
-        throw new Error(`watch failed: HTTP ${resp.status}`)
-      }
+      if (!resp.ok) throw await this.httpError(resp)
+      return resp
+    }
+    const open = () => this.withSession(connect)
+
+    async function* events(): AsyncIterableIterator<WatchEvent> {
+      const resp = await open()
+      if (!resp.body) throw new Error('watch failed: no response body')
       const reader = resp.body.getReader()
       const decoder = new TextDecoder()
       let buf = ''
@@ -1443,20 +1481,42 @@ export class NfspClient {
 
   /** Read-path call: no seq. Throws NfspError on `ok:false`. */
   async call(method: string, extras: EnvelopeExtras): Promise<unknown> {
-    return this.post(method, this.envelope(extras))
+    return this.withSession(() => this.post(method, this.envelope(extras)))
+  }
+
+  /**
+   * Runs `request`, and once more in a new session when the server no longer knows this one
+   * (it restarted). The server refuses before it executes anything, so the second run is safe.
+   */
+  private async withSession<T>(request: () => Promise<T>): Promise<T> {
+    const session = this.session
+    try {
+      return await request()
+    } catch (e) {
+      if (session === null || !isSessionExpired(e)) throw e
+      await this.renewSession(session)
+      return request()
+    }
   }
 
   /**
    * Write-path call: assigns the next seq once and reuses it across network
    * retries so the server's replay window guarantees exactly-once.
+   *
+   * The window is gone when the server restarted between two attempts: whether the first one was
+   * carried out is unknown, so the call fails with `reason: "session_expired"` and the caller has
+   * to read the state back.
    */
   async write(method: string, extras: EnvelopeExtras, retries = 2): Promise<unknown> {
-    const seq = ++this.seq
-    const body = { ...this.envelope(extras), seq }
+    let body: Record<string, unknown> = {}
     let lastErr: unknown
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
-        return await this.post(method, body)
+        if (attempt > 0) return await this.post(method, body)
+        return await this.withSession(() => {
+          body = { ...this.envelope(extras), seq: ++this.seq }
+          return this.post(method, body)
+        })
       } catch (e) {
         // Only network-level failures are retried (same seq → replay-safe).
         // NfspError means the server answered: propagate immediately.
@@ -1510,6 +1570,8 @@ export class NfspClient {
     return new NfspError({ code: 'INTERNAL', message: `HTTP ${resp.status}` }, resp.status)
   }
 }
+
+const isSessionExpired = (e: unknown): boolean => e instanceof NfspError && e.details.reason === 'session_expired'
 
 /** Drops undefined values so they don't serialize as JSON nulls. */
 const pruneUndefined = (obj: Record<string, unknown>): Record<string, unknown> => {
