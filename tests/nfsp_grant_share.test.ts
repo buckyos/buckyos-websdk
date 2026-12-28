@@ -39,11 +39,13 @@ describe('NFSP shares of objects', () => {
     await client.sharePlan('/home/alice/a.jpg')
     await client.sharePlan(page, { sourceApp: 'notes.example.bns.did@alice' })
     await client.shareCreate({ obj_id: 'cydir:abc' }, { access: 'holder' }, { idempotencyKey: 'k-1' })
+    await client.shareCreate({ obj_ids: ['cyfile:b', 'cyfile:a'] }, { access: 'holder' }, { idempotencyKey: 'k-3' })
     await client.shareAppHandoff(page, 'homestation', { caption: 'Look', idempotencyKey: 'k-2', sourceApp: 'notes.example.bns.did@alice' })
     expect(calls.map(call => call.body.args)).toEqual([
       { source: { realm: 'dfs', path: '/home/alice/a.jpg' } },
       { source: page, source_app: 'notes.example.bns.did@alice' },
       { source: { obj_id: 'cydir:abc' }, policy: { access: 'holder' }, idempotency_key: 'k-1' },
+      { source: { obj_ids: ['cyfile:b', 'cyfile:a'] }, policy: { access: 'holder' }, idempotency_key: 'k-3' },
       { source: page, source_app: 'notes.example.bns.did@alice', target_app: 'homestation', caption: 'Look', idempotency_key: 'k-2' },
     ])
   })

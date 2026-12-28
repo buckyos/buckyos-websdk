@@ -483,16 +483,20 @@ export type ShareAccess = 'holder' | 'password'
 export type ShareStatus = 'active' | 'stopping' | 'stopped' | 'expired' | 'failed' | 'handed_off'
 export type ShareKind = 'link' | 'app_delivery'
 export type ShareTargetApp = 'messagehub' | 'homestation'
-export type ShareContentKind = 'image' | 'video' | 'audio' | 'file' | 'folder'
+/** `images`: several pictures shared together. */
+export type ShareContentKind = 'image' | 'images' | 'video' | 'audio' | 'file' | 'folder'
 export type ShareDeliveryState = 'handed_off' | 'confirmed' | 'canceled' | 'failed' | 'unknown'
 export type ShareOperationState = 'preparing' | 'running' | 'completed' | 'failed' | 'canceled'
 
-/** One version of a key in a bucket of the user, or an object brought into this Zone; both are standard Files or Dirs. */
-export type ShareObjectSource = { bucket_id: string; key: string; version: number } | { obj_id: string }
+/**
+ * One version of a key in a bucket of the user, or an object brought into this Zone; both are standard Files or Dirs.
+ * `obj_ids`: 1 to 9 pictures as one share, in their order. An error about one of them says which (`index`, from 0).
+ */
+export type ShareObjectSource = { bucket_id: string; key: string; version: number } | { obj_id: string } | { obj_ids: string[] }
 export type ShareSource = LocatorLike | ShareObjectSource
 
 const toShareSource = (source: ShareSource): Locator | ShareObjectSource =>
-  typeof source === 'object' && ('bucket_id' in source || ('obj_id' in source && !('type' in source))) ? source : toLocator(source as LocatorLike)
+  typeof source === 'object' && ('bucket_id' in source || 'obj_ids' in source || ('obj_id' in source && !('type' in source))) ? source : toLocator(source as LocatorLike)
 
 export interface ShareStatsTotals {
   views: number
@@ -568,7 +572,8 @@ export interface ShareCapabilities {
   access: ShareAccess[]
   expiry_presets: (number | null)[]
   default_expiry: number
-  limits: { sync_threshold: number; max_total_size: number; max_items: number }
+  /** `max_images`: how many pictures one share takes; missing where they are shared one by one. */
+  limits: { sync_threshold: number; max_total_size: number; max_items: number; max_images?: number }
   targets: { app: ShareTargetApp; accepts: string | string[]; max_item_size: number; fallback: 'link' }[]
   blocked: { action: string; reason: string }[]
   share_base_url?: string | null
@@ -584,8 +589,9 @@ export interface ShareTargetFit {
 
 export interface SharePlan {
   plan_fingerprint: string
-  source: { path: string; name: string; kind: 'file' | 'dir'; mime?: string | null }
-  /** `files`: the first files of a folder, by their path in it. */
+  /** `images`: `name` is the first one's. */
+  source: { path: string; name: string; kind: 'file' | 'dir' | 'images'; mime?: string | null }
+  /** `files`: the first files of a folder, by their path in it, or the pictures in their order. */
   estimate: { total_size: number; item_count: number; excluded: { path: string; reason: string }[]; files: { path: string; size: number }[] }
   warnings: string[]
   requires_task: boolean
@@ -617,6 +623,8 @@ export interface ShareHandoff {
   /** Milliseconds; without a report by then the outcome stays unknown. */
   deadline?: number | null
   obj_id?: string
+  /** `kind: 'images'`: the pictures in their order; `obj_id` is a folder of them. */
+  images?: { obj_id: string; name: string; mime?: string | null; size: number }[]
   title?: string
   caption?: string | null
   link_share_id?: string | null
