@@ -34,7 +34,7 @@ const toLocator = (at) => {
   return at;
 };
 const APP_GRANT_FEATURE = "grant.app";
-const toShareSource = (source) => typeof source === "object" && ("bucket_id" in source || "obj_id" in source && !("type" in source)) ? source : toLocator(source);
+const toShareSource = (source) => typeof source === "object" && ("bucket_id" in source || "obj_ids" in source || "obj_id" in source && !("type" in source)) ? source : toLocator(source);
 const newIdempotencyKey = () => typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 class NfspError extends Error {
   constructor(body, httpStatus) {

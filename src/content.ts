@@ -467,11 +467,14 @@ export function readSelectDialogResult(value: unknown, options: { allowLocal?: b
 export const SHARE_DIALOG_PATH = 'sysdlg/share' as const
 /**
  * What an App may offer: a file or folder of the user, as it is now; a File or Dir object the App brought into this Zone;
- * or one version of a key in its own bucket. An object must consist of standard Files and Dirs only.
+ * one version of a key in its own bucket; or 1 to 9 pictures (File objects, as for `object-id`) that belong together, in
+ * their order. An object must consist of standard Files and Dirs only. An older Zone rejects `images` with
+ * `invalid_params`.
  */
 export type ShareDialogSource =
   | { kind: 'cyfs-path'; path: string }
   | { kind: 'object-id'; objectId: string }
+  | { kind: 'images'; objectIds: string[] }
   | { kind: 'bucket'; bucketId: string; key: string; version: number }
 export interface ShareDialogParams {
   source: ShareDialogSource

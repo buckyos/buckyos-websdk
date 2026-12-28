@@ -264,7 +264,7 @@ await files.hello()
 
 ```ts
 const result = await frame.shareContent({
-  source: { kind: 'bucket', bucketId, key: 'pages/42.html', version },   // 或 cyfs-path、object-id
+  source: { kind: 'bucket', bucketId, key: 'pages/42.html', version },   // 或 cyfs-path、object-id、images
   title: '旅行计划', caption: '下周的安排', preferred: 'link',
 })
 if (result.action !== 'cancelled') remember(result.shareId)
@@ -273,6 +273,20 @@ if (result.action !== 'cancelled') remember(result.shareId)
 - 只能分享应用和当前用户都读得到的内容。桶里的内容必须指明版本，分享的是那一刻的内容，之后再改原文件不影响已分享的。
 - 谁能打开、保留多久由用户在窗口里决定。返回值只说明生成了链接（`link`）还是交给了别的应用（`handed_off`），没有收件人，也不说交给了哪个应用。
 - 应用可以用自己的会话按 `shareId` 查询自己发起的分享，看不到用户的其他分享。自己生成的链接能查到地址，也能停止。已经交接出去的只能查到“已交接”，查不到后来有没有发布，也不能停止。
+
+一次分享几张图片：先用 `ndm.importFiles()` 上传，等 `ndm.ensureUploaded()` 完成，再把对象 ID 按想要的顺序交出去。
+
+```ts
+await frame.shareContent({
+  source: { kind: 'images', objectIds: [first, second, third] },   // 1 到 9 张
+  caption: '京都三日', preferred: 'homestation',
+})
+```
+
+- 几张图片是一次分享：用户确认一次，配文一份，`shareId` 一个。发到 HomeStation 是一条动态，发到 MessageHub 是一条消息，顺序不变。选择生成链接时，对方打开的是一个按顺序排列的图片文件夹。
+- 有一张不是图片、还没上传完或不是这个应用的，整组都不会分享，窗口会告诉用户是第几张。有一张超过目标应用的附件上限（目前 32 MiB）时，窗口会说明原因，改为把整组的链接放进动态或消息。
+- 旧版 Zone 不认识 `images`，`shareContent()` 以 `invalid_params` 拒绝。这时可以请用户选一张，改用 `object-id`。
+- 不要再用 `openApp()` 给 HomeStation 传 `compose.attachments`。HomeStation 会保留文字，并提示用户有几个附件没有带过来。
 
 ### 在应用内按业务键打开 Agent 会话并确认发送
 
