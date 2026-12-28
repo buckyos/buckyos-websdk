@@ -8,7 +8,10 @@ export type JsonSchema = {
     items?: JsonSchema;
     enum?: unknown[];
     minLength?: number;
+    maxLength?: number;
+    maxItems?: number;
     minimum?: number;
+    maximum?: number;
     default?: unknown;
     secret?: boolean;
 };

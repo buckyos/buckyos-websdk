@@ -316,6 +316,8 @@ function validateSchema(value, schema, path) {
   if (schema.type === "array") {
     if (!Array.isArray(value))
       throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} must be an array`);
+    if (schema.maxItems !== void 0 && value.length > schema.maxItems)
+      throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} has too many items`);
     const items = schema.items;
     if (items)
       value.forEach((item, index) => validateSchema(item, items, `${path}[${index}]`));
@@ -324,6 +326,8 @@ function validateSchema(value, schema, path) {
   if (schema.type === "string") {
     if (typeof value !== "string")
       throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} must be a string`);
+    if (schema.maxLength !== void 0 && value.length > schema.maxLength)
+      throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} is too long`);
     if (schema.minLength !== void 0 && value.length < schema.minLength)
       throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} is too short`);
     return;
@@ -332,6 +336,9 @@ function validateSchema(value, schema, path) {
     throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} must be a boolean`);
   if (schema.type === "integer" && (!Number.isInteger(value) || typeof value !== "number")) {
     throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} must be an integer`);
+  }
+  if (typeof value === "number" && (!Number.isFinite(value) || schema.minimum !== void 0 && value < schema.minimum || schema.maximum !== void 0 && value > schema.maximum)) {
+    throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} is out of range`);
   }
   if (schema.type === "number" && typeof value !== "number")
     throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} must be a number`);
