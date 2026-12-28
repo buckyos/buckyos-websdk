@@ -51,6 +51,7 @@ Deno.test('aiws verbs are registered with their access levels', () => {
       ['run-report', 'write'],
       ['run-rollback', 'write'],
       ['run-start', 'write'],
+      ['macro', 'write'],
     ]
   ) {
     const described = registry.describe('aiws', verb)
@@ -605,6 +606,40 @@ Deno.test('a service failure becomes a tool error carrying its code', async () =
   let code: string | undefined
   await assertRejects(() => run('run-heartbeat', { workspace_id: 'ws_a', run_id: 'run_1', attempt: 1 }, clients).catch((error: unknown) => { code = (error as { code?: string }).code; throw error }))
   assertEquals(code, 'RUN_REVOKED')
+})
+
+Deno.test('macros on devices: publish fixes the devices, a run is shown first and started with --yes, one confirmation is one run', async () => {
+  const calls: RecordedCall[] = []
+  let ready = true
+  let polled = 0
+  const clients = clientsFor(calls, (method) => {
+    if (method === 'macro.get') return { ok: true, versions: [{ release_id: 'mr_2', version: 2 }, { release_id: 'mr_1', version: 1 }] }
+    if (method === 'macro.prepare') return ready ? { ok: true, ready: true, confirm_token: 'cf_1', problems: [] } : { ok: true, ready: false, problems: [{ code: 'TARGET_OFFLINE', target: 'dev' }] }
+    if (method === 'proc.start') return { ok: true, run_id: 'run_1', state: 'queued' }
+    if (method === 'proc.get') return { ok: true, run_id: 'run_1', state: polled++ > 0 ? 'succeeded' : 'running' }
+    return { ok: true, method }
+  })
+  const parse = (...args: string[]) => parseCommandArgs(createRegistry().get('aiws', 'macro'), [...args, '--workspace', 'ws_a'], undefined).input
+  const last = () => [calls.at(-1)?.method, calls.at(-1)?.params]
+  await run('macro', parse('publish', 'w', '--bindings', '{"dev":[{"runtime_id":"rt_1","root":"/srv"}]}', '--open-to', 'bob, @dev', '--confirm-buckyos', 'rt_1'), clients)
+  assertEquals(last(), ['macro.publish', { workspace_id: 'ws_a', wish_id: 'w', bindings: { dev: [{ runtime_id: 'rt_1', root: '/srv' }] }, confirm_buckyos: ['rt_1'], open: true, subjects: ['bob', '@dev'] }])
+  await run('macro', parse('publish', 'w', '--bindings', '{}', '--open-to', 'nobody'), clients)
+  assertEquals((last()[1] as Record<string, unknown>).subjects, [])
+  await run('macro', parse('open', 'w', '--open-to', 'bob'), clients)
+  assertEquals(last(), ['macro.open', { workspace_id: 'ws_a', release_id: 'mr_2', subjects: ['bob'] }])
+  await run('macro', parse('schedule', 'w', '--every', 'off'), clients)
+  assertEquals(last(), ['macro.schedule', { workspace_id: 'ws_a', wish_id: 'w' }])
+  const input = parse('run', 'w', '--params', '{"todo":"t1"}', '--on', 'dev=rt_1')
+  assertEquals((await run('macro', input, clients)).confirm_token, 'cf_1')
+  assertEquals([calls.at(-1)?.method, calls.at(-1)?.params.params, calls.at(-1)?.params.targets], ['macro.prepare', { todo: 't1' }, { dev: 'rt_1' }])
+  assertEquals((await run('macro', { ...input, yes: true }, clients)).state, 'succeeded')
+  assertEquals((calls.find((c) => c.method === 'proc.start')?.params.params as Record<string, unknown>).execution, { mode: 'delegated', confirm_token: 'cf_1' })
+  ready = false
+  const before = calls.length
+  await assertRejects(() => run('macro', { ...input, yes: true }, clients))
+  assertEquals(calls.slice(before).map((c) => c.method), ['macro.prepare'])
+  await run('macro', parse('retry-write', '--run', 'run_1', '--overwrite'), clients)
+  assertEquals(last(), ['proc.retry_write', { workspace_id: 'ws_a', run_id: 'run_1', overwrite: true }])
 })
 
 Deno.test('Block-controls: the catalogue, import from an outline file and export dispatch to control.*', async () => {

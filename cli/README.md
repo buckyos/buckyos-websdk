@@ -100,6 +100,17 @@ A calendar list takes an offset-qualified `from` and `to`. An all-day event take
 `start_date` and an inclusive `end_date`. A resource owner can resolve a conflict between
 existing named workspaces with `buckyos aiws select-name schedule --workspace <workspace_id>`.
 
+A wish macro that declares devices runs only after the owner of the workspace published it. `buckyos aiws macro`
+covers the whole path: `devices` lists the machines of the owner's Agent, `publish` binds them and says who may run,
+`run` shows what would run and starts it only with `--yes`, `schedule` repeats a read-only one.
+
+```bash
+buckyos aiws macro devices --workspace "$WS"
+buckyos aiws macro publish macro-sync --bindings '{"github":[{"runtime_id":"host"}]}' --confirm-buckyos host --open-to alice --workspace "$WS"
+buckyos aiws macro run macro-sync --workspace "$WS"
+buckyos aiws macro run macro-sync --yes --workspace "$WS"
+```
+
 ## Verification
 
 ```bash
