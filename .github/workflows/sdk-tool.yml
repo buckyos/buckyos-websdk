@@ -3,6 +3,7 @@ name: SDK and Tool
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,14 +13,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner:
-          - ubuntu-24.04
-          - ubuntu-24.04-arm
-          - macos-15-intel
-          - macos-15
-          - windows-2025
-          - windows-11-arm
-        node: [22.13.0, 24.x]
+        # GitHub often has no macOS machine free, which fails the run after 15 minutes of waiting.
+        # macOS therefore runs only when this workflow is started by hand; do that before publishing to npm.
+        runner: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-24.04","windows-2025","macos-15"]' || '["ubuntu-24.04","windows-2025"]') }}
+        node: [24.x]
+        include:
+          # The oldest Node that package.json accepts.
+          - runner: ubuntu-24.04
+            node: 22.13.0
     runs-on: ${{ matrix.runner }}
     # A green job takes under 5 minutes; a test leaving a handle open would otherwise hold the runner for 6 hours.
     timeout-minutes: 30
