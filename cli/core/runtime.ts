@@ -45,11 +45,11 @@ interface RpcClient {
   ): Promise<T>
 }
 
-type RpcClientConstructor = new (
+export type RpcClientConstructor = new (
   url: string,
   token?: string | null,
   sequence?: number | null,
-  options?: { sessionTokenProvider?: () => Promise<string | null> },
+  options?: { sessionTokenProvider?: () => Promise<string | null>; fetcher?: typeof fetch },
 ) => RpcClient
 
 export class BuckyOSRuntimeAdapter implements RuntimeAdapter {

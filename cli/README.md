@@ -100,16 +100,37 @@ A calendar list takes an offset-qualified `from` and `to`. An all-day event take
 `start_date` and an inclusive `end_date`. A resource owner can resolve a conflict between
 existing named workspaces with `buckyos aiws select-name schedule --workspace <workspace_id>`.
 
-A wish macro that declares devices runs only after the owner of the workspace published it. `buckyos aiws macro`
-covers the whole path: `devices` lists the machines of the owner's Agent, `publish` binds them and says who may run,
-`run` shows what would run and starts it only with `--yes`, `schedule` repeats a read-only one.
+### Workspace command grants
+
+The owner reviews the exact version, resource schema, execution Agent, trigger modes and limits with
+`buckyos aiws macro commands`. The command also returns the current `revision`. Preserve all desired
+grants when updating that revision. An empty array revokes every grant. For a workspace that only
+needs the installed version, the complete grants file might contain
+
+```json
+[{"id":"system.info","version":1,"resource":"zone","binding":{},"agent":"jarvis.example.com","max_calls":1,"schedule":false}]
+```
 
 ```bash
-buckyos aiws macro devices --workspace "$WS"
-buckyos aiws macro publish macro-sync --bindings '{"github":[{"runtime_id":"host"}]}' --confirm-buckyos host --open-to alice --workspace "$WS"
-buckyos aiws macro run macro-sync --workspace "$WS"
-buckyos aiws macro run macro-sync --yes --workspace "$WS"
+buckyos aiws macro commands --workspace "$WS"
+buckyos aiws macro grant --workspace "$WS" --revision "$REV" --grants-file grants.json
+buckyos aiws macro publish macro-version --open-to alice --workspace "$WS"
+buckyos aiws macro run macro-version --workspace "$WS"
+buckyos aiws macro run macro-version --confirm-token "$CONFIRM_TOKEN" --yes --workspace "$WS"
 ```
+
+Use the `confirm_token` from the reviewed preview. A grant, source or input change can invalidate it.
+Start a new preview if it expires. The owner can use `trial` in place of `run` to test a draft.
+Only explicitly granted background collection may be scheduled. Use `resume` to check an interrupted
+operation and `retry-write` to apply the saved results again.
+
+The AIWS section of `buckyos command describe bucket ls` documents listing one bound prefix. Bind
+`{"target":"obj://bucket/user/build/alice/project/releases/"}` or the equivalent bare bucket path.
+For media progress, bind `task.get` to `{"task_id":"t-parent","children":["t-child"]}`.
+A macro requesting resource `transcode` can read its progress with
+`await aiws.buckyos.command('task.get', { resource: 'transcode' })` and request the approved direct
+child by adding `child: 't-child'`. Results expose phase, outcome and progress. CLI management,
+session credentials, raw RPC and process execution are unavailable to background macros.
 
 ## Verification
 

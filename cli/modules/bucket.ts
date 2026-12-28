@@ -1,7 +1,8 @@
+import { objectSchema, zoneRead } from '../core/aiws_policy.ts'
 import type { CommandDefinition, CommandModule, JsonSchema } from '../core/command.ts'
 import type { CommandContext } from '../core/context.ts'
 import { EXIT_INTERNAL, ToolError, UsageError } from '../core/errors.ts'
-import { callService, inputString, parseTimestamp, requiredInputString } from '../core/service.ts'
+import { callService, expectObject, inputString, parseTimestamp, requiredInputString } from '../core/service.ts'
 import { getHost } from '../runtime/host.ts'
 
 // Application object buckets (BuckyOS doc/arch/应用对象桶 Bucket 设计.md §12.4):
@@ -86,9 +87,71 @@ async function failure(response: Response): Promise<never> {
 
 const TARGET = { name: 'target', description: 'obj://bucket/<scope>/<appid>/<owner>/<name>[/<key>]', required: true }
 
+function bucketPath(value: string, prefix: boolean): string {
+  const path = prefix && !value.endsWith('/') ? value + '/' : value
+  if (value.trim() !== value || /[\\%?#\p{Cc}]/u.test(value) ||
+    path.replace(/\/$/, '').split('/').some(part => !part || part === '.' || part === '..') ||
+    new TextEncoder().encode(path).length > 1024) {
+    throw new UsageError('RESOURCE_SCOPE', 'invalid bucket key or prefix')
+  }
+  return path
+}
+
+function boundBucket(raw: string) {
+  const { bucketId, key } = parseBucketTarget(raw, false)
+  const parts = bucketId.split('/')
+  if (parts.some(p => !/^[a-zA-Z0-9_.-]{1,128}$/.test(p) || p === '.' || p === '..') ||
+    (parts[0] === 'zone') !== (parts[2] === '_')) {
+    throw new UsageError('RESOURCE_SCOPE', 'invalid bucket ID or owner')
+  }
+  return { target: bucketId + '/' + (key ? bucketPath(key, true) : '') }
+}
+
+const pageKey: JsonSchema = { type: 'string', minLength: 1, maxLength: 1024 }
+
 function lsCommand(): CommandDefinition {
   return {
     verb: 'ls',
+    aiws: {
+      ...zoneRead('bucket', objectSchema({
+        target: { type: 'string', minLength: 1, description: 'obj://bucket/<scope>/<appid>/<owner>/<name>[/prefix/]' },
+      }, ['target']), ({ target }) => boundBucket(target as string)),
+      input_schema: objectSchema({
+        limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+        prefix: { ...pageKey, description: 'Path from the bucket root under the granted prefix' },
+        delimiter: { type: 'string', enum: ['/'] }, start_after: pageKey,
+      }),
+      output_schema: objectSchema({
+        items: { type: 'array', items: objectSchema({
+          key: pageKey, version: { type: 'integer' }, size: { type: 'integer' },
+          content_type: { type: 'string' }, created_at: { type: 'integer' },
+        }, ['key']) },
+        common_prefixes: { type: 'array', items: pageKey }, next_start_after: pageKey,
+      }, ['items']),
+      resolve: ({ target }, { prefix, start_after, ...args }) => {
+        const bucket = parseBucketTarget(target as string, false)
+        const key = prefix === undefined ? bucket.key : bucketPath(prefix as string, true)
+        if (!key.startsWith(bucket.key) ||
+          (start_after !== undefined && !bucketPath(start_after as string, false).startsWith(key))) {
+          throw new UsageError('RESOURCE_SCOPE', 'the key is outside the granted bucket prefix')
+        }
+        return { ...args, target: bucket.bucketId + '/' + key, ...(start_after ? { start_after } : {}) }
+      },
+      project: (page, _, input) => {
+        const bucket = parseBucketTarget(input.target as string, false)
+        const inScope = (key: unknown) => typeof key === 'string' && key.startsWith(bucket.key)
+        if (!Array.isArray(page.items) || page.items.length > Number(input.limit) ||
+          !page.items.every(item => {
+            const { key, bucket_id } = expectObject(item, 'object')
+            return inScope(key) && (bucket_id === undefined || bucket_id === bucket.bucketId)
+          }) ||
+          (page.common_prefixes !== undefined && (!Array.isArray(page.common_prefixes) || !page.common_prefixes.every(inScope))) ||
+          (page.next_start_after !== undefined && !inScope(page.next_start_after))) {
+          throw new ToolError('INVALID_SERVICE_RESPONSE', 'unexpected bucket page')
+        }
+        return page
+      },
+    },
     summary: 'List your buckets, or the keys of one bucket',
     positionals: [{ ...TARGET, required: false }],
     options: [

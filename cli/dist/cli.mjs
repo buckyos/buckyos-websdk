@@ -288,6 +288,8 @@ function validateSchema$1(value, schema, path) {
   if (schema.type === "array") {
     if (!Array.isArray(value))
       throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} must be an array`);
+    if (schema.maxItems !== void 0 && value.length > schema.maxItems)
+      throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} has too many items`);
     const items = schema.items;
     if (items)
       value.forEach((item, index) => validateSchema$1(item, items, `${path}[${index}]`));
@@ -296,6 +298,8 @@ function validateSchema$1(value, schema, path) {
   if (schema.type === "string") {
     if (typeof value !== "string")
       throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} must be a string`);
+    if (schema.maxLength !== void 0 && value.length > schema.maxLength)
+      throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} is too long`);
     if (schema.minLength !== void 0 && value.length < schema.minLength)
       throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} is too short`);
     return;
@@ -304,6 +308,9 @@ function validateSchema$1(value, schema, path) {
     throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} must be a boolean`);
   if (schema.type === "integer" && (!Number.isInteger(value) || typeof value !== "number")) {
     throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} must be an integer`);
+  }
+  if (typeof value === "number" && (!Number.isFinite(value) || schema.minimum !== void 0 && value < schema.minimum || schema.maximum !== void 0 && value > schema.maximum)) {
+    throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} is out of range`);
   }
   if (schema.type === "number" && typeof value !== "number")
     throw new CommandArgsError("SCHEMA_VALIDATION_FAILED", `${path} must be a number`);
@@ -1422,22 +1429,22 @@ function identityRootPairs(config, environment2 = readEnvironment(), options = {
     }];
   }
   const home = environment2.HOME ?? environment2.USERPROFILE ?? getHost().homeDir();
-  const pairs2 = [];
+  const pairs = [];
   if (options.includeOperations ?? true) {
-    pairs2.push({
+    pairs.push({
       publicRoot: join$2(home, ".buckyos", "local", "identity"),
       securityRoot: join$2(home, ".buckyos", "security"),
       source: "buckyos-home"
     });
   }
   if (options.includeDeveloper ?? false) {
-    pairs2.push({
+    pairs.push({
       publicRoot: join$2(home, ".buckycli", "local", "identity"),
       securityRoot: join$2(home, ".buckycli", "security"),
       source: "buckycli-home"
     });
   }
-  return deduplicatePairs(pairs2);
+  return deduplicatePairs(pairs);
 }
 async function resolveIdentityMaterial(selectedIdentity, config, environment2 = readEnvironment(), options = {}) {
   const selected = selectedIdentity.trim();
@@ -1676,9 +1683,9 @@ function invalidDeviceIdentity(path) {
 function nonEmptyString(value) {
   return typeof value === "string" && value.trim() ? value.trim() : void 0;
 }
-function deduplicatePairs(pairs2) {
+function deduplicatePairs(pairs) {
   const seen = /* @__PURE__ */ new Set();
-  return pairs2.filter((pair) => {
+  return pairs.filter((pair) => {
     const key = `${pair.publicRoot}\0${pair.securityRoot}`;
     if (seen.has(key))
       return false;
@@ -2239,6 +2246,76 @@ function displayValue(value) {
     return String(value);
   return JSON.stringify(value);
 }
+const policy$1 = new Map([
+  ["system.info@1", "control-panel/system.buckyos_info.get"],
+  ["bucket.ls@1", "nfs-server/bucket.list_objects"],
+  ["task.get@1", "task-manager/get_task"],
+  ...[
+    "github.status",
+    "github.issues",
+    "github.pulls",
+    "github.pull",
+    "github.snapshot",
+    "github.prepare",
+    "github.bundle",
+    "github.accept",
+    "github.push",
+    "github.issue",
+    "github.propose",
+    "github.review",
+    "github.candidate",
+    "coding.analyze",
+    "coding.develop",
+    "coding.verify",
+    "coding.test"
+  ].map((id) => [`${id}@1`, "device"])
+]);
+function admitted(command2) {
+  const a = command2.aiws;
+  if (!a || command2.module === "executor" || command2.access.mode !== "fixed" || !command2.requiresSession || command2.execution === "local" || command2.asyncMode === "stream")
+    return false;
+  const rule = policy$1.get(`${command2.module}.${command2.verb}@${a.version}`);
+  return !!rule && rule === "device" === !!a.device && Number.isSafeInteger(a.version) && [a.max_calls, a.timeout_ms, a.max_result_bytes].every(
+    (n) => Number.isSafeInteger(n) && n > 0
+  ) && (a.effect === "read" || !a.triggers.includes("schedule"));
+}
+function aiwsContract(command2) {
+  const a = command2.aiws;
+  return {
+    id: `${command2.module}.${command2.verb}`,
+    version: a.version,
+    summary: command2.summary,
+    resource_kind: a.resource_kind,
+    resource_schema: a.resource_schema,
+    input_schema: a.input_schema ?? command2.inputSchema,
+    output_schema: a.output_schema ?? command2.outputSchema,
+    effect: a.effect,
+    triggers: a.triggers,
+    async_mode: command2.asyncMode,
+    recovery: a.recovery,
+    device: !!a.device,
+    max_calls: a.max_calls,
+    timeout_ms: a.timeout_ms,
+    max_result_bytes: a.max_result_bytes
+  };
+}
+function objectSchema(properties, required = []) {
+  return { type: "object", properties, required, additionalProperties: false };
+}
+function zoneRead(resourceKind, schema, bind) {
+  return {
+    version: 1,
+    resource_kind: resourceKind,
+    resource_schema: schema,
+    effect: "read",
+    triggers: ["manual", "schedule"],
+    max_calls: 32,
+    timeout_ms: 15e3,
+    max_result_bytes: 128 * 1024,
+    recovery: "retry",
+    bind
+  };
+}
 const KEBAB_CASE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const GLOBAL_OPTIONS = [
   { name: "config-dir", property: "configDir", type: "string", scope: "process" },
@@ -2347,6 +2424,19 @@ class CommandRegistry {
       (a, b) => `${a.module}.${a.verb}`.localeCompare(`${b.module}.${b.verb}`)
     );
   }
+  aiwsCatalog() {
+    return this.commands().filter(admitted).map(aiwsContract);
+  }
+  aiwsCommand(id, version) {
+    const command2 = this.#commands.get(id);
+    if (!command2 || !admitted(command2)) {
+      throw new UsageError("COMMAND_DENIED", "command is unavailable to AIWS");
+    }
+    if (version !== command2.aiws.version) {
+      throw new UsageError("COMMAND_VERSION", "AIWS contract version mismatch");
+    }
+    return command2;
+  }
   describe(module, verb) {
     const command2 = this.get(module, verb);
     return {
@@ -2356,6 +2446,7 @@ class CommandRegistry {
       summary: command2.summary,
       description: command2.description ?? command2.summary,
       syntax: this.syntax(command2),
+      ...admitted(command2) ? { aiws: aiwsContract(command2) } : {},
       global_options: GLOBAL_OPTIONS,
       repl_command_options: GLOBAL_OPTIONS.filter(
         (option) => REPL_COMMAND_OPTION_NAMES.has(option.name)
@@ -3118,6 +3209,10 @@ function createSystemModule() {
       },
       {
         verb: "info",
+        aiws: {
+          ...zoneRead("zone", EMPTY_INPUT$1, () => ({})),
+          output_schema: { ...BUCKYOS_INFO, required: ["version"], additionalProperties: false }
+        },
         summary: "Get the installed BuckyOS version, build version, and release channel",
         description: "build_version is build<YYMMDD>.<branch>.<commit12>[.dirty]; any authenticated identity may read it.",
         inputSchema: EMPTY_INPUT$1,
@@ -9909,9 +10004,52 @@ function listCommand$3() {
     }
   };
 }
+const taskRef = { type: "string", minLength: 1, maxLength: 256 };
+const counter = objectSchema({ completed: { type: "number" }, total: { type: "number" } });
 function getCommand$2() {
   return {
     verb: "get",
+    aiws: {
+      ...zoneRead("task", objectSchema({
+        task_id: taskRef,
+        children: { type: "array", items: taskRef, maxItems: 100, default: [] }
+      }, ["task_id"]), ({ task_id, children }) => {
+        const approved = children;
+        if ([task_id, ...approved].some((id) => id.trim() !== id) || approved.includes(task_id)) {
+          throw new UsageError("RESOURCE_SCOPE", "invalid task binding");
+        }
+        return { task_id, children: [...new Set(approved)].sort() };
+      }),
+      input_schema: objectSchema({ child: taskRef }),
+      output_schema: objectSchema({
+        task: objectSchema({
+          task_id: taskRef,
+          parent_id: taskRef,
+          phase: { type: "string" },
+          outcome: { type: "string" },
+          progress: objectSchema({ percent: { type: "number" }, items: counter, bytes: counter }),
+          updated_at: { type: "integer" }
+        }, ["task_id", "phase"])
+      }, ["task"]),
+      resolve: ({ task_id, children }, { child }) => {
+        if (child !== void 0 && !children.includes(child)) {
+          throw new UsageError("RESOURCE_SCOPE", "this child task was not granted");
+        }
+        return { task_id: child ?? task_id };
+      },
+      project: (result, binding, input) => {
+        const task = expectObject$4(result.task, "task");
+        if (task.task_id !== input.task_id || input.task_id !== binding.task_id && task.parent_id !== binding.task_id) {
+          throw new ToolError("RESOURCE_SCOPE", "service returned an unrelated task");
+        }
+        const projected = { ...task };
+        if (task.task_id === binding.task_id)
+          delete projected.parent_id;
+        if (typeof task.progress === "number")
+          projected.progress = { percent: task.progress };
+        return { task: projected };
+      }
+    },
     summary: "Get one Task snapshot and its direct children",
     positionals: [{ name: "task_id", description: "Opaque Task ID", required: true }],
     options: [
@@ -9946,8 +10084,13 @@ function getCommand$2() {
     examples: ["buckyos task get t-0123456789abcdef0123456789abcdef"],
     handler: async (ctx, input) => {
       const taskId = requiredInputString(input, "task_id");
+      const snapshot = callService(ctx, TASK_MANAGER, "get_task", { task_id: taskId });
+      if (ctx.aiws) {
+        const envelope = expectObject$4(await snapshot, "TaskManager get_task response");
+        return { task: expectObject$4(envelope.task ?? envelope, "TaskManager task") };
+      }
       const [taskResponse, childrenResponse] = await Promise.all([
-        callService(ctx, TASK_MANAGER, "get_task", { task_id: taskId }),
+        snapshot,
         callService(
           ctx,
           TASK_MANAGER,
@@ -13380,9 +13523,66 @@ async function failure(response) {
   throw new ToolError(`BUCKET_${String(body.error ?? response.status).toUpperCase()}`, String(body.message ?? `HTTP ${response.status}`));
 }
 const TARGET = { name: "target", description: "obj://bucket/<scope>/<appid>/<owner>/<name>[/<key>]", required: true };
+function bucketPath(value, prefix) {
+  const path = prefix && !value.endsWith("/") ? value + "/" : value;
+  if (value.trim() !== value || /[\\%?#\p{Cc}]/u.test(value) || path.replace(/\/$/, "").split("/").some((part) => !part || part === "." || part === "..") || new TextEncoder().encode(path).length > 1024) {
+    throw new UsageError("RESOURCE_SCOPE", "invalid bucket key or prefix");
+  }
+  return path;
+}
+function boundBucket(raw) {
+  const { bucketId, key } = parseBucketTarget(raw, false);
+  const parts = bucketId.split("/");
+  if (parts.some((p) => !/^[a-zA-Z0-9_.-]{1,128}$/.test(p) || p === "." || p === "..") || parts[0] === "zone" !== (parts[2] === "_")) {
+    throw new UsageError("RESOURCE_SCOPE", "invalid bucket ID or owner");
+  }
+  return { target: bucketId + "/" + (key ? bucketPath(key, true) : "") };
+}
+const pageKey = { type: "string", minLength: 1, maxLength: 1024 };
 function lsCommand$1() {
   return {
     verb: "ls",
+    aiws: {
+      ...zoneRead("bucket", objectSchema({
+        target: { type: "string", minLength: 1, description: "obj://bucket/<scope>/<appid>/<owner>/<name>[/prefix/]" }
+      }, ["target"]), ({ target }) => boundBucket(target)),
+      input_schema: objectSchema({
+        limit: { type: "integer", minimum: 1, maximum: 100, default: 20 },
+        prefix: { ...pageKey, description: "Path from the bucket root under the granted prefix" },
+        delimiter: { type: "string", enum: ["/"] },
+        start_after: pageKey
+      }),
+      output_schema: objectSchema({
+        items: { type: "array", items: objectSchema({
+          key: pageKey,
+          version: { type: "integer" },
+          size: { type: "integer" },
+          content_type: { type: "string" },
+          created_at: { type: "integer" }
+        }, ["key"]) },
+        common_prefixes: { type: "array", items: pageKey },
+        next_start_after: pageKey
+      }, ["items"]),
+      resolve: ({ target }, { prefix, start_after, ...args }) => {
+        const bucket = parseBucketTarget(target, false);
+        const key = prefix === void 0 ? bucket.key : bucketPath(prefix, true);
+        if (!key.startsWith(bucket.key) || start_after !== void 0 && !bucketPath(start_after, false).startsWith(key)) {
+          throw new UsageError("RESOURCE_SCOPE", "the key is outside the granted bucket prefix");
+        }
+        return { ...args, target: bucket.bucketId + "/" + key, ...start_after ? { start_after } : {} };
+      },
+      project: (page, _, input) => {
+        const bucket = parseBucketTarget(input.target, false);
+        const inScope = (key) => typeof key === "string" && key.startsWith(bucket.key);
+        if (!Array.isArray(page.items) || page.items.length > Number(input.limit) || !page.items.every((item) => {
+          const { key, bucket_id } = expectObject$4(item, "object");
+          return inScope(key) && (bucket_id === void 0 || bucket_id === bucket.bucketId);
+        }) || page.common_prefixes !== void 0 && (!Array.isArray(page.common_prefixes) || !page.common_prefixes.every(inScope)) || page.next_start_after !== void 0 && !inScope(page.next_start_after)) {
+          throw new ToolError("INVALID_SERVICE_RESPONSE", "unexpected bucket page");
+        }
+        return page;
+      }
+    },
     summary: "List your buckets, or the keys of one bucket",
     positionals: [{ ...TARGET, required: false }],
     options: [
@@ -16252,6 +16452,9 @@ async function execMacro(ctx, input) {
   }
   const budget = stage.budget ?? {};
   const manifest = stage.manifest && typeof stage.manifest === "object" ? stage.manifest : null;
+  if (manifest && ("commands" in manifest || "targets" in manifest) || "delegation" in stage) {
+    throw new ToolError("COMMAND_DENIED", "use aiws macro run for published background macros");
+  }
   const { createBridgeHost } = await import(new URL(`file://${dir}/lib/host.js`).href);
   const origin = gatewayOrigin$2(ctx.connection.endpoint);
   const zoneHost = new URL(origin).hostname;
@@ -16292,10 +16495,12 @@ async function execMacro(ctx, input) {
     "run",
     "--no-prompt",
     "--quiet",
+    "--no-config",
+    "--no-lock",
     "--no-remote",
+    "--no-npm",
     `--allow-read=${dir}`,
     `--allow-write=${dir}/output`,
-    `--allow-net=${zoneHost}`,
     "lib/run.js",
     "--bridge"
   ], { cwd: dir, env: { NO_COLOR: "1", DENO_NO_UPDATE_CHECK: "1", DENO_DIR: `${dir}/.deno` } });
@@ -16357,7 +16562,7 @@ const RUN_EXEC_OPTIONS = [
 const RUN_EXEC_INPUT = workspaceInput({ run_id: { type: "string", minLength: 1 }, attempt: { type: "integer", minimum: 1 }, dir: { type: "string", minLength: 1 } }, ["run_id", "attempt", "dir"]);
 const runExecCommand = {
   verb: "run-exec",
-  summary: "Run program/main.js of a stage directory as every executor runs a wish macro: reads only the directory, writes only output/, reaches only the Zone, its AI calls with your session; prints its outcome",
+  summary: "Debug an ordinary wish macro in a stage directory. Only the bridge can call the Zone. Use aiws macro trial or run for background commands.",
   description: "The macro gets no token and no environment. Use it to debug a macro; `run-program` runs it the same way and hands it in. API: the wish macro guide (src/frame/aiworkspace/aiws/README.md in buckyos).",
   options: RUN_EXEC_OPTIONS,
   inputSchema: RUN_EXEC_INPUT,
@@ -16526,39 +16731,31 @@ const runRollbackCommand = {
     ...input.confirm === true ? { confirm: true } : {}
   })
 };
-const MACRO_ACTIONS = ["list", "get", "devices", "targets", "publish", "open", "stop", "schedule", "run", "cancel", "resume", "retry-write"];
+const MACRO_ACTIONS = ["list", "get", "commands", "grant", "publish", "open", "stop", "schedule", "trial", "run", "cancel", "resume", "retry-write"];
 const RUN_ENDED = ["succeeded", "failed", "cancelled", "interrupted"];
-function pairs(text2, option) {
-  const out = {};
-  for (const part of (text2 ?? "").split(",").map((p) => p.trim()).filter(Boolean)) {
-    const i = part.indexOf("=");
-    if (i < 1 || i === part.length - 1)
-      throw new UsageError("AIWS_USAGE", `${option}: ${part} is not <name>=<value>`);
-    out[part.slice(0, i)] = part.slice(i + 1);
-  }
-  return out;
-}
 const names = (text2) => (text2 ?? "").split(",").map((p) => p.trim()).filter(Boolean);
 const macroCommand = {
   verb: "macro",
-  summary: "Macros that run commands on devices: `list`, `get <wish>`, `devices` (the owner's Agent's), `targets <wish>` (what this macro may use, with its tools), `publish <wish>`, `open <wish>`, `stop <wish>`, `schedule <wish>`, `run <wish>`, and `cancel | resume | retry-write --run <run>`",
-  description: "publish fixes the content, the Agent and the devices of a macro (the owner, signed in as themselves); --open-to lets people run that version, a new version is opened again. `run` without --yes only shows what would run, on which device, with what is missing; with --yes it confirms exactly that and waits for the end (--no-wait: answers the run at once). A run whose outcome a device could not tell (state interrupted) is looked into first: `resume` asks the device again, `cancel` gives it up. retry-write writes the kept results of a run again without running anything.",
+  summary: "Manage workspace command grants, publish a version of a background macro, preview and confirm runs, and inspect or recover operations",
+  description: "commands lists the platform catalog, requested commands and workspace grants. The workspace owner uses grant to replace the complete list at a revision. publish freezes the source, Agent, resource bindings and limits. open allows members to run that version. trial previews the owner draft and run previews the published version. Review the response, then pass its --confirm-token and --yes without parameters to execute that exact preview. schedule requires an explicit owner grant and a command that allows background collection. Use resume to reconcile an interrupted operation or retry-write to apply its saved results.",
   positionals: [
     { name: "action", description: MACRO_ACTIONS.join(" | "), required: true },
     { name: "wish", description: `The wish holding the macro: ${PATH_HELP}`, required: false }
   ],
   options: [
     WORKSPACE_OPTION,
-    { name: "bindings", property: "bindings", description: 'publish: JSON, the devices of each target, the first one is the default: {"dev":[{"runtime_id":"…","root":"/srv/work"}]}', type: "string" },
-    { name: "confirm-buckyos", property: "confirm_buckyos", description: "publish: runtime ids of devices that also run BuckyOS and are bound anyway, comma-separated", type: "string" },
-    { name: "agent", property: "agent", description: "publish, devices: which of the owner's Agents runs it, when there are several", type: "string" },
+    { name: "grants", description: "grant: complete JSON array of command grants. [] revokes every grant", type: "string" },
+    { name: "grants-file", property: "grants_file", description: "grant: file containing the complete grants array", type: "string" },
+    { name: "revision", description: "Workspace revision from commands, required for grant and optional for publish or trial", type: "string" },
+    { name: "draft-digest", property: "draft_digest", description: "publish, trial: reviewed source digest from get", type: "string" },
+    { name: "limits", description: 'publish, trial: JSON limits such as {"max_concurrent":1}', type: "string" },
+    { name: "agent", description: "publish, trial: the owner Agent matching the workspace grants", type: "string" },
     { name: "open-to", property: "open_to", description: "publish, open: everyone who may run it, comma-separated (a user id or @group), whoever is left out no longer may; nobody: only the owner", type: "string" },
     { name: "every", property: "every", description: "schedule: seconds between two runs, or off", type: "string" },
-    { name: "params", property: "params", description: "run, schedule: the macro's parameters as JSON", type: "string" },
+    { name: "params", property: "params", description: "run, trial, schedule: the macro's parameters as JSON", type: "string" },
     { name: "params-file", property: "params_file", description: "Path of a JSON file holding the parameters", type: "string" },
-    { name: "on", property: "on", description: "run, schedule: the device of a target, comma-separated: dev=<runtime id>", type: "string" },
-    { name: "refresh", property: "refresh", description: "devices, targets: ask the devices again now", type: "boolean" },
-    { name: "yes", property: "yes", description: "run: go ahead", type: "boolean" },
+    { name: "confirm-token", property: "confirm_token", description: "run, trial: the exact confirm_token returned by the preview", type: "string", secret: true },
+    { name: "yes", description: "run, trial: start the reviewed preview with --confirm-token", type: "boolean" },
     { name: "no-wait", property: "no_wait", description: "run: do not wait for the end", type: "boolean" },
     { name: "run", property: "run_id", description: "cancel, resume, retry-write: the run (run_…)", type: "string" },
     { name: "overwrite", property: "overwrite", description: "retry-write: replace rows that were changed since the run read them", type: "boolean" }
@@ -16566,15 +16763,17 @@ const macroCommand = {
   inputSchema: workspaceInput({
     action: { type: "string", enum: MACRO_ACTIONS },
     wish: { type: "string" },
-    bindings: { type: "string" },
-    confirm_buckyos: { type: "string" },
+    grants: { type: "string" },
+    grants_file: { type: "string" },
+    revision: { type: "string" },
+    draft_digest: { type: "string" },
+    limits: { type: "string" },
     agent: { type: "string" },
     open_to: { type: "string" },
     every: { type: "string" },
     params: { type: "string" },
     params_file: { type: "string" },
-    on: { type: "string" },
-    refresh: { type: "boolean" },
+    confirm_token: { type: "string", secret: true },
     yes: { type: "boolean" },
     no_wait: { type: "boolean" },
     run_id: { type: "string" },
@@ -16586,20 +16785,25 @@ const macroCommand = {
   asyncMode: "sync",
   requiresSession: true,
   examples: [
-    "buckyos aiws macro devices --workspace ws_abc",
-    `buckyos aiws macro publish /surfaces/dev/develop --bindings '{"dev":[{"runtime_id":"rt_1","root":"/srv/work"}]}' --open-to @developers --workspace ws_abc`,
-    `buckyos aiws macro run /surfaces/dev/develop --params '{"todo":"d073"}' --on dev=rt_1 --workspace ws_abc`,
-    `buckyos aiws macro run /surfaces/dev/develop --params '{"todo":"d073"}' --on dev=rt_1 --yes --workspace ws_abc`,
+    "buckyos aiws macro commands --workspace ws_abc",
+    "buckyos aiws macro grant --workspace ws_abc --revision rev_1 --grants-file grants.json",
+    "buckyos aiws macro publish /surfaces/reports/list --open-to @developers --workspace ws_abc",
+    "buckyos aiws macro run /surfaces/reports/list --workspace ws_abc",
+    "buckyos aiws macro run /surfaces/reports/list --confirm-token cf_1 --yes --workspace ws_abc",
     "buckyos aiws macro schedule /surfaces/issues/sync --every 900 --workspace ws_abc"
   ],
   handler: async (ctx, input) => {
     const workspace_id = requiredInputString(input, "workspace_id");
     const action = requiredInputString(input, "action");
-    const refresh = input.refresh === true ? { refresh: true } : {};
-    if (action === "list")
-      return aiws(ctx, "macro.list", { workspace_id });
-    if (action === "devices")
-      return aiws(ctx, "macro.devices", { workspace_id, ...given(input, { agent: "agent" }), ...refresh });
+    if (action === "list" || action === "commands")
+      return aiws(ctx, "macro." + action, { workspace_id });
+    if (action === "grant") {
+      const revision = requiredInputString(input, "revision");
+      const grants = await jsonInput(input, "grants", "grants_file", "workspace command grants");
+      if (!Array.isArray(grants))
+        throw new UsageError("AIWS_USAGE", "grants must be a JSON array");
+      return aiws(ctx, "macro.grant", { workspace_id, revision, grants });
+    }
     if (action === "cancel" || action === "resume" || action === "retry-write") {
       const run = { workspace_id, run_id: requiredInputString(input, "run_id") };
       if (action === "cancel")
@@ -16612,8 +16816,6 @@ const macroCommand = {
     const base = { workspace_id, wish_id };
     if (action === "get")
       return aiws(ctx, "macro.get", base);
-    if (action === "targets")
-      return aiws(ctx, "macro.targets", { ...base, ...refresh });
     if (action === "stop")
       return aiws(ctx, "macro.stop", base);
     const open_to = inputString(input, "open_to");
@@ -16624,40 +16826,40 @@ const macroCommand = {
         throw new ToolError("AIWS_MACRO_NOT_PUBLISHED", "no version of this macro is published");
       return aiws(ctx, "macro.open", { workspace_id, release_id: newest.release_id, subjects });
     }
-    if (action === "publish") {
-      let bindings;
-      try {
-        bindings = JSON.parse(requiredInputString(input, "bindings"));
-      } catch (error) {
-        throw new UsageError("AIWS_USAGE", `--bindings: ${error instanceof Error ? error.message : String(error)}`);
-      }
-      return aiws(ctx, "macro.publish", { ...base, bindings, ...given(input, { agent: "agent" }), confirm_buckyos: names(inputString(input, "confirm_buckyos")), ...open_to ? { open: true, subjects } : {} });
-    }
-    const asked = {
-      ...base,
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      ...input.params || input.params_file ? { params: await jsonInput(input, "params", "params_file", "parameters") } : {},
-      ...input.on ? { targets: pairs(inputString(input, "on"), "--on") } : {}
+    const review = {
+      ...given(input, { agent: "agent", revision: "revision", draft_digest: "draft_digest" }),
+      ...input.limits ? { limits: jsonArg(requiredInputString(input, "limits"), "--limits") } : {}
     };
-    if (action === "schedule") {
-      const every = requiredInputString(input, "every");
-      if (every === "off")
-        return aiws(ctx, "macro.schedule", base);
-      if (!/^\d+$/.test(every))
-        throw new UsageError("AIWS_USAGE", "--every: seconds, or off");
-      return aiws(ctx, "macro.schedule", { ...asked, every_secs: Number(every) });
+    if (action === "publish") {
+      return aiws(ctx, "macro.publish", { ...base, ...review, ...open_to ? { open: true, subjects } : {} });
     }
-    const ready = await aiws(ctx, "macro.prepare", { ...asked, refresh: true });
-    if (input.yes !== true)
-      return ready;
-    if (typeof ready.confirm_token !== "string") {
-      throw new ToolError("AIWS_MACRO_NOT_READY", "the macro cannot run yet: see problems", void 0, false, { problems: ready.problems });
+    const confirm_token = inputString(input, "confirm_token");
+    if (!confirm_token) {
+      if (input.yes === true || ctx.confirmed)
+        throw new UsageError("AIWS_USAGE", "preview first and pass --confirm-token with --yes");
+      const asked = {
+        ...base,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ...input.params || input.params_file ? { params: await jsonInput(input, "params", "params_file", "parameters") } : {}
+      };
+      if (action === "schedule") {
+        const every = requiredInputString(input, "every");
+        if (every === "off")
+          return aiws(ctx, "macro.schedule", base);
+        if (!/^\d+$/.test(every))
+          throw new UsageError("AIWS_USAGE", "--every: seconds, or off");
+        return aiws(ctx, "macro.schedule", { ...asked, every_secs: Number(every) });
+      }
+      return aiws(ctx, "macro.prepare", { ...asked, ...action === "trial" ? { trial: review } : {} });
+    }
+    if (!["run", "trial"].includes(action) || !(input.yes === true || ctx.confirmed) || input.params !== void 0 || input.params_file !== void 0 || Object.keys(review).length) {
+      throw new UsageError("AIWS_USAGE", "use run or trial with --confirm-token and --yes, without changing the preview");
     }
     const started = await aiws(ctx, "proc.start", {
       workspace_id,
       program: "wish.xllm@1",
       idempotency_key: ctx.idempotencyKey ?? `cli-${ctx.traceId}`,
-      params: { wish_id, stage: "run", execution: { mode: "delegated", confirm_token: ready.confirm_token } }
+      params: { wish_id, stage: "run", execution: { mode: "delegated", confirm_token } }
     });
     if (input.no_wait === true)
       return started;
@@ -17585,7 +17787,7 @@ const selectNameCommand = {
 function createAiwsModule() {
   return {
     name: "aiws",
-    summary: "AI Workspace: find a workspace by name or make it (ws-ensure), find and read a workspace by path (ls, find, grep, stat, cat, resolve, read) and the notes left on its canvases (notes), its permissions (acl, acl-edit), query its tables in SQL (sql), write tables, rich text and common properties (table, text, mv, rename, set-prop), make and delete folders, canvases and Blocks (new, add, rm), resolve conflicting workspace names (select-name), Block-controls (catalogue, import, export), extension controls (build, pull, export, library, import, upgrade), Workspace templates (list, create — a new Workspace or canvases in one you have —, export), execute wish runs as their executor (claim, heartbeat, report) or roll one back, and publish and run macros that run commands on devices (macro)",
+    summary: "AI Workspace: find a workspace by name or make it (ws-ensure), find and read a workspace by path (ls, find, grep, stat, cat, resolve, read) and the notes left on its canvases (notes), its permissions (acl, acl-edit), query its tables in SQL (sql), write tables, rich text and common properties (table, text, mv, rename, set-prop), make and delete folders, canvases and Blocks (new, add, rm), resolve conflicting workspace names (select-name), Block-controls (catalogue, import, export), extension controls (build, pull, export, library, import, upgrade), Workspace templates (list, create — a new Workspace or canvases in one you have —, export), execute wish runs as their executor (claim, heartbeat, report) or roll one back, and manage command grants and background macro releases (macro)",
     commands: [infoCommand, wsEnsureCommand, selectNameCommand, lsCommand, findCommand, grepCommand, notesCommand, statCommand, aclCommand, aclEditCommand, catCommand, resolveCommand, readCommand, dirCommand, sqlCommand, tableCommand, textCommand, newCommand, addCommand, rmCommand, mvCommand, renameCommand, setPropCommand, placeCommand, controlsCommand, importCommand, exportCommand, buildCommand, pullCommand, extExportCommand, libraryCommand, extImportCommand, extUpgradeCommand, templateCommand, runGetCommand, runClaimCommand, runHeartbeatCommand, runFilesCommand, runToolCommand, runExecCommand, runProgramCommand, runReportCommand, runRollbackCommand, runStartCommand, macroCommand]
   };
 }

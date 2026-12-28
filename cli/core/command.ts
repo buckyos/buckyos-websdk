@@ -9,7 +9,29 @@ export type AccessPolicy =
   | { mode: 'fixed'; level: AccessLevel }
   | { mode: 'operation'; operationIdField: string; possibleLevels: AccessLevel[] }
 
+export type AiwsTrigger = 'manual' | 'schedule'
+type Fields = Record<string, unknown>
+
+export interface AiwsAdmission {
+  version: number
+  device?: boolean
+  effect: 'read' | 'write' | 'execute'
+  triggers: AiwsTrigger[]
+  resource_kind: string
+  resource_schema: JsonSchema
+  input_schema?: JsonSchema
+  output_schema?: JsonSchema
+  max_calls: number
+  timeout_ms: number
+  max_result_bytes: number
+  recovery: 'retry' | 'query' | 'verify'
+  bind(binding: Fields): Fields
+  resolve?(binding: Fields, args: Fields, trigger: AiwsTrigger): Fields
+  project?(result: Fields, binding: Fields, input: Fields): Fields
+}
+
 export interface CommandDefinition {
+  aiws?: AiwsAdmission
   verb: string
   summary: string
   description?: string

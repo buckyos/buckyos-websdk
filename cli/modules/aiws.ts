@@ -1497,6 +1497,9 @@ async function execMacro(ctx: CommandContext, input: Record<string, unknown>): P
   try { stage = JSON.parse(await host.readTextFile(`${dir}/lib/stage.json`)) } catch { stage = {} }
   const budget = stage.budget ?? {}
   const manifest = stage.manifest && typeof stage.manifest === 'object' ? stage.manifest as { resources?: { timeout_secs?: number } } : null
+  if (manifest && ('commands' in manifest || 'targets' in manifest) || 'delegation' in stage) {
+    throw new ToolError('COMMAND_DENIED', 'use aiws macro run for published background macros')
+  }
   const { createBridgeHost } = await import(new URL(`file://${dir}/lib/host.js`).href) as { createBridgeHost: (o: Record<string, unknown>) => { handle(op: string, req: unknown): Promise<unknown> } }
   const origin = gatewayOrigin(ctx.connection.endpoint)
   const zoneHost = new URL(origin).hostname
@@ -1527,7 +1530,7 @@ async function execMacro(ctx: CommandContext, input: Record<string, unknown>): P
   await host.mkdir(`${dir}/output`, { recursive: true })
   // under Deno the tool's own runtime runs the macro; the Node distribution uses the Deno on PATH
   const child = host.spawn(host.kind === 'deno' ? host.runtimeExecutable : 'deno', [
-    'run', '--no-prompt', '--quiet', '--no-remote', `--allow-read=${dir}`, `--allow-write=${dir}/output`, `--allow-net=${zoneHost}`, 'lib/run.js', '--bridge',
+    'run', '--no-prompt', '--quiet', '--no-config', '--no-lock', '--no-remote', '--no-npm', `--allow-read=${dir}`, `--allow-write=${dir}/output`, 'lib/run.js', '--bridge',
   ], { cwd: dir, env: { NO_COLOR: '1', DENO_NO_UPDATE_CHECK: '1', DENO_DIR: `${dir}/.deno` } })
   const cap = Number(budget.program_timeout_secs) || 120
   const limit = Math.min(cap, Number(manifest?.resources?.timeout_secs) || cap)
@@ -1575,7 +1578,7 @@ const RUN_EXEC_INPUT = workspaceInput({ run_id: { type: 'string', minLength: 1 }
 
 const runExecCommand: CommandDefinition = {
   verb: 'run-exec',
-  summary: 'Run program/main.js of a stage directory as every executor runs a wish macro: reads only the directory, writes only output/, reaches only the Zone, its AI calls with your session; prints its outcome',
+  summary: 'Debug an ordinary wish macro in a stage directory. Only the bridge can call the Zone. Use aiws macro trial or run for background commands.',
   description: 'The macro gets no token and no environment. Use it to debug a macro; `run-program` runs it the same way and hands it in. API: the wish macro guide (src/frame/aiworkspace/aiws/README.md in buckyos).',
   options: RUN_EXEC_OPTIONS,
   inputSchema: RUN_EXEC_INPUT,
@@ -1718,48 +1721,43 @@ const runRollbackCommand: CommandDefinition = {
   }),
 }
 
-const MACRO_ACTIONS = ['list', 'get', 'devices', 'targets', 'publish', 'open', 'stop', 'schedule', 'run', 'cancel', 'resume', 'retry-write']
+const MACRO_ACTIONS = ['list', 'get', 'commands', 'grant', 'publish', 'open', 'stop', 'schedule', 'trial', 'run', 'cancel', 'resume', 'retry-write']
 const RUN_ENDED = ['succeeded', 'failed', 'cancelled', 'interrupted']
-
-function pairs(text: string | undefined, option: string): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const part of (text ?? '').split(',').map((p) => p.trim()).filter(Boolean)) {
-    const i = part.indexOf('=')
-    if (i < 1 || i === part.length - 1) throw new UsageError('AIWS_USAGE', `${option}: ${part} is not <name>=<value>`)
-    out[part.slice(0, i)] = part.slice(i + 1)
-  }
-  return out
-}
 
 const names = (text: string | undefined) => (text ?? '').split(',').map((p) => p.trim()).filter(Boolean)
 
 const macroCommand: CommandDefinition = {
   verb: 'macro',
-  summary: 'Macros that run commands on devices: `list`, `get <wish>`, `devices` (the owner\'s Agent\'s), `targets <wish>` (what this macro may use, with its tools), `publish <wish>`, `open <wish>`, `stop <wish>`, `schedule <wish>`, `run <wish>`, and `cancel | resume | retry-write --run <run>`',
-  description: 'publish fixes the content, the Agent and the devices of a macro (the owner, signed in as themselves); --open-to lets people run that version, a new version is opened again. `run` without --yes only shows what would run, on which device, with what is missing; with --yes it confirms exactly that and waits for the end (--no-wait: answers the run at once). A run whose outcome a device could not tell (state interrupted) is looked into first: `resume` asks the device again, `cancel` gives it up. retry-write writes the kept results of a run again without running anything.',
+  summary: 'Manage workspace command grants, publish a version of a background macro, preview and confirm runs, and inspect or recover operations',
+  description: 'commands lists the platform catalog, requested commands and workspace grants. The workspace owner uses grant to replace the complete list at a revision. publish freezes the source, Agent, resource bindings and limits. open allows members to run that version. trial previews the owner draft and run previews the published version. Review the response, then pass its --confirm-token and --yes without parameters to execute that exact preview. schedule requires an explicit owner grant and a command that allows background collection. Use resume to reconcile an interrupted operation or retry-write to apply its saved results.',
   positionals: [
     { name: 'action', description: MACRO_ACTIONS.join(' | '), required: true },
     { name: 'wish', description: `The wish holding the macro: ${PATH_HELP}`, required: false },
   ],
   options: [
     WORKSPACE_OPTION,
-    { name: 'bindings', property: 'bindings', description: 'publish: JSON, the devices of each target, the first one is the default: {"dev":[{"runtime_id":"…","root":"/srv/work"}]}', type: 'string' },
-    { name: 'confirm-buckyos', property: 'confirm_buckyos', description: 'publish: runtime ids of devices that also run BuckyOS and are bound anyway, comma-separated', type: 'string' },
-    { name: 'agent', property: 'agent', description: 'publish, devices: which of the owner\'s Agents runs it, when there are several', type: 'string' },
+    { name: 'grants', description: 'grant: complete JSON array of command grants. [] revokes every grant', type: 'string' },
+    { name: 'grants-file', property: 'grants_file', description: 'grant: file containing the complete grants array', type: 'string' },
+    { name: 'revision', description: 'Workspace revision from commands, required for grant and optional for publish or trial', type: 'string' },
+    { name: 'draft-digest', property: 'draft_digest', description: 'publish, trial: reviewed source digest from get', type: 'string' },
+    { name: 'limits', description: 'publish, trial: JSON limits such as {"max_concurrent":1}', type: 'string' },
+    { name: 'agent', description: 'publish, trial: the owner Agent matching the workspace grants', type: 'string' },
     { name: 'open-to', property: 'open_to', description: 'publish, open: everyone who may run it, comma-separated (a user id or @group), whoever is left out no longer may; nobody: only the owner', type: 'string' },
     { name: 'every', property: 'every', description: 'schedule: seconds between two runs, or off', type: 'string' },
-    { name: 'params', property: 'params', description: 'run, schedule: the macro\'s parameters as JSON', type: 'string' },
+    { name: 'params', property: 'params', description: 'run, trial, schedule: the macro\'s parameters as JSON', type: 'string' },
     { name: 'params-file', property: 'params_file', description: 'Path of a JSON file holding the parameters', type: 'string' },
-    { name: 'on', property: 'on', description: 'run, schedule: the device of a target, comma-separated: dev=<runtime id>', type: 'string' },
-    { name: 'refresh', property: 'refresh', description: 'devices, targets: ask the devices again now', type: 'boolean' },
-    { name: 'yes', property: 'yes', description: 'run: go ahead', type: 'boolean' },
+    { name: 'confirm-token', property: 'confirm_token', description: 'run, trial: the exact confirm_token returned by the preview', type: 'string', secret: true },
+    { name: 'yes', description: 'run, trial: start the reviewed preview with --confirm-token', type: 'boolean' },
     { name: 'no-wait', property: 'no_wait', description: 'run: do not wait for the end', type: 'boolean' },
     { name: 'run', property: 'run_id', description: 'cancel, resume, retry-write: the run (run_…)', type: 'string' },
     { name: 'overwrite', property: 'overwrite', description: 'retry-write: replace rows that were changed since the run read them', type: 'boolean' },
   ],
   inputSchema: workspaceInput({
-    action: { type: 'string', enum: MACRO_ACTIONS }, wish: { type: 'string' }, bindings: { type: 'string' }, confirm_buckyos: { type: 'string' }, agent: { type: 'string' }, open_to: { type: 'string' }, every: { type: 'string' },
-    params: { type: 'string' }, params_file: { type: 'string' }, on: { type: 'string' }, refresh: { type: 'boolean' }, yes: { type: 'boolean' }, no_wait: { type: 'boolean' }, run_id: { type: 'string' }, overwrite: { type: 'boolean' },
+    action: { type: 'string', enum: MACRO_ACTIONS }, wish: { type: 'string' },
+    grants: { type: 'string' }, grants_file: { type: 'string' }, revision: { type: 'string' },
+    draft_digest: { type: 'string' }, limits: { type: 'string' }, agent: { type: 'string' }, open_to: { type: 'string' }, every: { type: 'string' },
+    params: { type: 'string' }, params_file: { type: 'string' }, confirm_token: { type: 'string', secret: true },
+    yes: { type: 'boolean' }, no_wait: { type: 'boolean' }, run_id: { type: 'string' }, overwrite: { type: 'boolean' },
   }, ['action']),
   outputSchema: OBJECT_OUTPUT,
   resultSchemaVersion: 1,
@@ -1767,18 +1765,23 @@ const macroCommand: CommandDefinition = {
   asyncMode: 'sync',
   requiresSession: true,
   examples: [
-    'buckyos aiws macro devices --workspace ws_abc',
-    'buckyos aiws macro publish /surfaces/dev/develop --bindings \'{"dev":[{"runtime_id":"rt_1","root":"/srv/work"}]}\' --open-to @developers --workspace ws_abc',
-    'buckyos aiws macro run /surfaces/dev/develop --params \'{"todo":"d073"}\' --on dev=rt_1 --workspace ws_abc',
-    'buckyos aiws macro run /surfaces/dev/develop --params \'{"todo":"d073"}\' --on dev=rt_1 --yes --workspace ws_abc',
+    'buckyos aiws macro commands --workspace ws_abc',
+    'buckyos aiws macro grant --workspace ws_abc --revision rev_1 --grants-file grants.json',
+    'buckyos aiws macro publish /surfaces/reports/list --open-to @developers --workspace ws_abc',
+    'buckyos aiws macro run /surfaces/reports/list --workspace ws_abc',
+    'buckyos aiws macro run /surfaces/reports/list --confirm-token cf_1 --yes --workspace ws_abc',
     'buckyos aiws macro schedule /surfaces/issues/sync --every 900 --workspace ws_abc',
   ],
   handler: async (ctx, input) => {
     const workspace_id = requiredInputString(input, 'workspace_id')
     const action = requiredInputString(input, 'action')
-    const refresh = input.refresh === true ? { refresh: true } : {}
-    if (action === 'list') return aiws(ctx, 'macro.list', { workspace_id })
-    if (action === 'devices') return aiws(ctx, 'macro.devices', { workspace_id, ...given(input, { agent: 'agent' }), ...refresh })
+    if (action === 'list' || action === 'commands') return aiws(ctx, 'macro.' + action, { workspace_id })
+    if (action === 'grant') {
+      const revision = requiredInputString(input, 'revision')
+      const grants = await jsonInput(input, 'grants', 'grants_file', 'workspace command grants')
+      if (!Array.isArray(grants)) throw new UsageError('AIWS_USAGE', 'grants must be a JSON array')
+      return aiws(ctx, 'macro.grant', { workspace_id, revision, grants })
+    }
     if (action === 'cancel' || action === 'resume' || action === 'retry-write') {
       const run = { workspace_id, run_id: requiredInputString(input, 'run_id') }
       if (action === 'cancel') return aiws(ctx, 'proc.cancel', run)
@@ -1788,7 +1791,6 @@ const macroCommand: CommandDefinition = {
     const wish_id = await entityIdOf(ctx, workspace_id, requiredInputString(input, 'wish'))
     const base = { workspace_id, wish_id }
     if (action === 'get') return aiws(ctx, 'macro.get', base)
-    if (action === 'targets') return aiws(ctx, 'macro.targets', { ...base, ...refresh })
     if (action === 'stop') return aiws(ctx, 'macro.stop', base)
     const open_to = inputString(input, 'open_to')
     const subjects = open_to === 'nobody' ? [] : names(open_to)
@@ -1797,30 +1799,35 @@ const macroCommand: CommandDefinition = {
       if (!newest?.release_id) throw new ToolError('AIWS_MACRO_NOT_PUBLISHED', 'no version of this macro is published')
       return aiws(ctx, 'macro.open', { workspace_id, release_id: newest.release_id, subjects })
     }
+    const review = {
+      ...given(input, { agent: 'agent', revision: 'revision', draft_digest: 'draft_digest' }),
+      ...(input.limits ? { limits: jsonArg(requiredInputString(input, 'limits'), '--limits') } : {}),
+    }
     if (action === 'publish') {
-      let bindings: unknown
-      try { bindings = JSON.parse(requiredInputString(input, 'bindings')) } catch (error) { throw new UsageError('AIWS_USAGE', `--bindings: ${error instanceof Error ? error.message : String(error)}`) }
-      return aiws(ctx, 'macro.publish', { ...base, bindings, ...given(input, { agent: 'agent' }), confirm_buckyos: names(inputString(input, 'confirm_buckyos')), ...(open_to ? { open: true, subjects } : {}) })
+      return aiws(ctx, 'macro.publish', { ...base, ...review, ...(open_to ? { open: true, subjects } : {}) })
     }
-    const asked = {
-      ...base, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      ...(input.params || input.params_file ? { params: await jsonInput(input, 'params', 'params_file', 'parameters') } : {}),
-      ...(input.on ? { targets: pairs(inputString(input, 'on'), '--on') } : {}),
+    const confirm_token = inputString(input, 'confirm_token')
+    if (!confirm_token) {
+      if (input.yes === true || ctx.confirmed) throw new UsageError('AIWS_USAGE', 'preview first and pass --confirm-token with --yes')
+      const asked = {
+        ...base, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ...(input.params || input.params_file ? { params: await jsonInput(input, 'params', 'params_file', 'parameters') } : {}),
+      }
+      if (action === 'schedule') {
+        const every = requiredInputString(input, 'every')
+        if (every === 'off') return aiws(ctx, 'macro.schedule', base)
+        if (!/^\d+$/.test(every)) throw new UsageError('AIWS_USAGE', '--every: seconds, or off')
+        return aiws(ctx, 'macro.schedule', { ...asked, every_secs: Number(every) })
+      }
+      return aiws(ctx, 'macro.prepare', { ...asked, ...(action === 'trial' ? { trial: review } : {}) })
     }
-    if (action === 'schedule') {
-      const every = requiredInputString(input, 'every')
-      if (every === 'off') return aiws(ctx, 'macro.schedule', base)
-      if (!/^\d+$/.test(every)) throw new UsageError('AIWS_USAGE', '--every: seconds, or off')
-      return aiws(ctx, 'macro.schedule', { ...asked, every_secs: Number(every) })
-    }
-    const ready = await aiws(ctx, 'macro.prepare', { ...asked, refresh: true })
-    if (input.yes !== true) return ready
-    if (typeof ready.confirm_token !== 'string') {
-      throw new ToolError('AIWS_MACRO_NOT_READY', 'the macro cannot run yet: see problems', undefined, false, { problems: ready.problems })
+    if (!['run', 'trial'].includes(action) || !(input.yes === true || ctx.confirmed) ||
+      input.params !== undefined || input.params_file !== undefined || Object.keys(review).length) {
+      throw new UsageError('AIWS_USAGE', 'use run or trial with --confirm-token and --yes, without changing the preview')
     }
     const started = await aiws(ctx, 'proc.start', {
       workspace_id, program: 'wish.xllm@1', idempotency_key: ctx.idempotencyKey ?? `cli-${ctx.traceId}`,
-      params: { wish_id, stage: 'run', execution: { mode: 'delegated', confirm_token: ready.confirm_token } },
+      params: { wish_id, stage: 'run', execution: { mode: 'delegated', confirm_token } },
     })
     if (input.no_wait === true) return started
     for (;;) {
@@ -2710,7 +2717,7 @@ const selectNameCommand: CommandDefinition = {
 export function createAiwsModule(): CommandModule {
   return {
     name: 'aiws',
-    summary: 'AI Workspace: find a workspace by name or make it (ws-ensure), find and read a workspace by path (ls, find, grep, stat, cat, resolve, read) and the notes left on its canvases (notes), its permissions (acl, acl-edit), query its tables in SQL (sql), write tables, rich text and common properties (table, text, mv, rename, set-prop), make and delete folders, canvases and Blocks (new, add, rm), resolve conflicting workspace names (select-name), Block-controls (catalogue, import, export), extension controls (build, pull, export, library, import, upgrade), Workspace templates (list, create — a new Workspace or canvases in one you have —, export), execute wish runs as their executor (claim, heartbeat, report) or roll one back, and publish and run macros that run commands on devices (macro)',
+    summary: 'AI Workspace: find a workspace by name or make it (ws-ensure), find and read a workspace by path (ls, find, grep, stat, cat, resolve, read) and the notes left on its canvases (notes), its permissions (acl, acl-edit), query its tables in SQL (sql), write tables, rich text and common properties (table, text, mv, rename, set-prop), make and delete folders, canvases and Blocks (new, add, rm), resolve conflicting workspace names (select-name), Block-controls (catalogue, import, export), extension controls (build, pull, export, library, import, upgrade), Workspace templates (list, create — a new Workspace or canvases in one you have —, export), execute wish runs as their executor (claim, heartbeat, report) or roll one back, and manage command grants and background macro releases (macro)',
     commands: [infoCommand, wsEnsureCommand, selectNameCommand, lsCommand, findCommand, grepCommand, notesCommand, statCommand, aclCommand, aclEditCommand, catCommand, resolveCommand, readCommand, dirCommand, sqlCommand, tableCommand, textCommand, newCommand, addCommand, rmCommand, mvCommand, renameCommand, setPropCommand, placeCommand, controlsCommand, importCommand, exportCommand, buildCommand, pullCommand, extExportCommand, libraryCommand, extImportCommand, extUpgradeCommand, templateCommand, runGetCommand, runClaimCommand, runHeartbeatCommand, runFilesCommand, runToolCommand, runExecCommand, runProgramCommand, runReportCommand, runRollbackCommand, runStartCommand, macroCommand],
   }
 }

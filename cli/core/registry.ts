@@ -1,6 +1,7 @@
 import type { CommandDefinition, CommandModule, JsonSchema, RegisteredCommand } from './command.ts'
 import { optionProperty } from './command.ts'
 import { UsageError } from './errors.ts'
+import { admitted, type AiwsCommand, aiwsContract } from './aiws_policy.ts'
 
 const KEBAB_CASE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 
@@ -117,6 +118,21 @@ export class CommandRegistry {
     )
   }
 
+  aiwsCatalog() {
+    return this.commands().filter(admitted).map(aiwsContract)
+  }
+
+  aiwsCommand(id: string, version: number): AiwsCommand {
+    const command = this.#commands.get(id)
+    if (!command || !admitted(command)) {
+      throw new UsageError('COMMAND_DENIED', 'command is unavailable to AIWS')
+    }
+    if (version !== command.aiws.version) {
+      throw new UsageError('COMMAND_VERSION', 'AIWS contract version mismatch')
+    }
+    return command
+  }
+
   describe(module: string, verb: string): Record<string, unknown> {
     const command = this.get(module, verb)
     return {
@@ -126,6 +142,7 @@ export class CommandRegistry {
       summary: command.summary,
       description: command.description ?? command.summary,
       syntax: this.syntax(command),
+      ...(admitted(command) ? { aiws: aiwsContract(command) } : {}),
       global_options: GLOBAL_OPTIONS,
       repl_command_options: GLOBAL_OPTIONS.filter((option) =>
         REPL_COMMAND_OPTION_NAMES.has(option.name)

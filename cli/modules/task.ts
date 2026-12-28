@@ -1,3 +1,4 @@
+import { objectSchema, zoneRead } from '../core/aiws_policy.ts'
 import type { CommandDefinition, CommandModule, JsonSchema } from '../core/command.ts'
 import { EXIT_INTERNAL, ToolError, UsageError } from '../core/errors.ts'
 import {
@@ -88,9 +89,48 @@ function listCommand(): CommandDefinition {
   }
 }
 
+const taskRef: JsonSchema = { type: 'string', minLength: 1, maxLength: 256 }
+const counter = objectSchema({ completed: { type: 'number' }, total: { type: 'number' } })
+
 function getCommand(): CommandDefinition {
   return {
     verb: 'get',
+    aiws: {
+      ...zoneRead('task', objectSchema({
+        task_id: taskRef,
+        children: { type: 'array', items: taskRef, maxItems: 100, default: [] },
+      }, ['task_id']), ({ task_id, children }) => {
+        const approved = children as string[]
+        if ([task_id as string, ...approved].some(id => id.trim() !== id) || approved.includes(task_id as string)) {
+          throw new UsageError('RESOURCE_SCOPE', 'invalid task binding')
+        }
+        return { task_id, children: [...new Set(approved)].sort() }
+      }),
+      input_schema: objectSchema({ child: taskRef }),
+      output_schema: objectSchema({
+        task: objectSchema({
+          task_id: taskRef, parent_id: taskRef, phase: { type: 'string' }, outcome: { type: 'string' },
+          progress: objectSchema({ percent: { type: 'number' }, items: counter, bytes: counter }),
+          updated_at: { type: 'integer' },
+        }, ['task_id', 'phase']),
+      }, ['task']),
+      resolve: ({ task_id, children }, { child }) => {
+        if (child !== undefined && !(children as string[]).includes(child as string)) {
+          throw new UsageError('RESOURCE_SCOPE', 'this child task was not granted')
+        }
+        return { task_id: child ?? task_id }
+      },
+      project: (result, binding, input) => {
+        const task = expectObject(result.task, 'task')
+        if (task.task_id !== input.task_id || (input.task_id !== binding.task_id && task.parent_id !== binding.task_id)) {
+          throw new ToolError('RESOURCE_SCOPE', 'service returned an unrelated task')
+        }
+        const projected = { ...task }
+        if (task.task_id === binding.task_id) delete projected.parent_id
+        if (typeof task.progress === 'number') projected.progress = { percent: task.progress }
+        return { task: projected }
+      },
+    },
     summary: 'Get one Task snapshot and its direct children',
     positionals: [{ name: 'task_id', description: 'Opaque Task ID', required: true }],
     options: [
@@ -125,8 +165,13 @@ function getCommand(): CommandDefinition {
     examples: ['buckyos task get t-0123456789abcdef0123456789abcdef'],
     handler: async (ctx, input) => {
       const taskId = requiredInputString(input, 'task_id')
+      const snapshot = callService(ctx, TASK_MANAGER, 'get_task', { task_id: taskId })
+      if (ctx.aiws) {
+        const envelope = expectObject(await snapshot, 'TaskManager get_task response')
+        return { task: expectObject(envelope.task ?? envelope, 'TaskManager task') }
+      }
       const [taskResponse, childrenResponse] = await Promise.all([
-        callService(ctx, TASK_MANAGER, 'get_task', { task_id: taskId }),
+        snapshot,
         callService(
           ctx,
           TASK_MANAGER,

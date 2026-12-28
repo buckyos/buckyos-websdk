@@ -1,3 +1,4 @@
+import { zoneRead } from '../core/aiws_policy.ts'
 import type { CommandModule, JsonSchema } from '../core/command.ts'
 import type { CommandContext } from '../core/context.ts'
 import { callService, expectObject } from '../core/service.ts'
@@ -47,6 +48,10 @@ export function createSystemModule(): CommandModule {
       },
       {
         verb: 'info',
+        aiws: {
+          ...zoneRead('zone', EMPTY_INPUT, () => ({})),
+          output_schema: { ...BUCKYOS_INFO, required: ['version'], additionalProperties: false },
+        },
         summary: 'Get the installed BuckyOS version, build version, and release channel',
         description:
           'build_version is build<YYMMDD>.<branch>.<commit12>[.dirty]; any authenticated identity may read it.',
