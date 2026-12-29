@@ -784,13 +784,22 @@ export interface ProviderInstanceInventoryView { filtered_capabilities: Filtered
   updated_at_ms?: number }
 export type ProviderInstanceHealthState = 'disabled' | 'not_loaded' | 'unknown' | 'healthy' | 'degraded' | 'unavailable'
 export interface ProviderInstanceHealthView { state: ProviderInstanceHealthState; checked_at_ms?: number }
+/** What the SN last answered about the AICC it assigned to this Zone (`provider.profile`). */
+export type ProviderUpstreamState = 'ready' | 'pending' | 'switching' | 'blocked' | 'ineligible'
+export interface ProviderUpstreamView { state: ProviderUpstreamState;
+  /** The AICC that serves this Zone; only when `ready`. */
+  base_url?: string; recharge_url?: string; manage_url?: string;
+  /** The SN's own words for a state that is not `ready`. */
+  message?: string }
 export interface ProviderInstanceView {
   discovered_model_ids?: string[]; rules_catalog?: JsonValue;
   resolved_model_rules?: Record<string, JsonValue>;
   provider_rules_id?: string; instance_rules?: JsonValue; provider_instance_name: string; provider_type: string; provider_profile_id: string;
   protocol_adapter_id: string;
   /** A custom instance's protocol clients, in order; read-only: delete and re-add the instance to change them. */
-  protocol_adapters?: ProviderProtocolAdapter[]; base_url: string; enabled: boolean; marked_faulty?: boolean; auth: ProviderInstanceAuthView;
+  protocol_adapters?: ProviderProtocolAdapter[]; base_url: string; enabled: boolean; marked_faulty?: boolean;
+  /** Only on a BuckyOS AICC instance whose address is an SN (`sn-aicc-provider`), also while it has no models. */
+  upstream?: ProviderUpstreamView; auth: ProviderInstanceAuthView;
   inventory: ProviderInstanceInventoryView; health: ProviderInstanceHealthView }
 export interface ProviderListResponse { providers: ProviderInstanceView[]; settings_revision: number; inventory_revision: string }
 export interface ProviderHealthRequest { exact_model: string }
