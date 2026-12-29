@@ -132,6 +132,19 @@ A macro requesting resource `transcode` can read its progress with
 child by adding `child: 't-child'`. Results expose phase, outcome and progress. CLI management,
 session credentials, raw RPC and process execution are unavailable to background macros.
 
+### Reading GitHub issues
+
+`github.issues@1` takes a repository in `repo` and an optional nonnegative safe integer `offset`
+that defaults to zero. Omit `since` to list open issues. Set `since` to a UTC timestamp such as
+`2026-01-01T00:00:00Z` to include changes to closed issues. Keep this filter unchanged during a scan.
+
+Each call reads one GitHub page of up to 100 rows in ascending update order. The result contains the
+repository `id`, `items` and `truncated`. While `truncated` is true, add `items.length` to `offset` and
+repeat the call. Count every row, including pull requests, before filtering. Pull requests have
+`pull: true` and an empty body. Issue bodies include up to 6,000 characters. The device may return
+part of a page to keep the UTF-8 receipt within 256 KiB. A full final page requires one more call,
+which returns an empty list and `truncated: false`.
+
 ### AIWS project worktrees
 
 The system Tool runs `coding.project@1` through the published device grant. The macro supplies a

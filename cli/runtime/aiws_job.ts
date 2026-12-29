@@ -30,6 +30,7 @@ type Issue = { number: number; body: string; html_url: string; author: string }
 type FileEntry = { name: string; size: number; sha256: string }
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
+const receiptLimit = 256 * 1024
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 const os = Deno.build.os === 'darwin' ? 'macos' : Deno.build.os
 const clip = (s: string) =>
@@ -330,17 +331,27 @@ async function readGitHub(job: Job, repo: string, device: string) {
     const seen = await info(repo)
     if (!seen.hasIssuesEnabled) throw Error('仓库关闭了 Issues。')
     const since = args.since ? 'all&since=' + String(args.since) : 'open'
+    const offset = Number(args.offset ?? 0)
+    const pageSize = 100
+    const page = Math.floor(offset / pageSize) + 1
     const output = await query(
       'api',
-      '--paginate',
-      'repos/' + repo + '/issues?state=' + since + '&sort=updated&direction=asc&per_page=100',
+      `repos/${repo}/issues?state=${since}&sort=updated&direction=asc&per_page=${pageSize}&page=${page}`,
       '--jq',
-      '.[] | {number, title, state, updated_at, html_url, author: .user.login, pull: (.pull_request != null), body: ((.body // "")[0:6000])}',
+      '.[] | {number, title, state, updated_at, html_url, author: (.user.login // ""), pull: (.pull_request != null), body: (if .pull_request then "" else (.body // "")[0:6000] end)}',
     )
-    const items = lines<Issue>(output)
-    let total = 0
-    const stop = items.findIndex((item) => (total += JSON.stringify(item).length) > 50000)
-    return { id: seen.id, items: stop < 0 ? items : items.slice(0, stop), truncated: stop >= 0 }
+    const rows = lines<Issue>(output)
+    const items: Issue[] = []
+    let remaining = receiptLimit - 4096
+    for (const row of rows.slice(offset % pageSize)) {
+      remaining -= encoder.encode(JSON.stringify(row)).byteLength + 1
+      if (remaining < 0) {
+        if (!items.length) throw Error('单条 Issue 超过作业回执大小限制。')
+        return { id: seen.id, items, truncated: true }
+      }
+      items.push(row)
+    }
+    return { id: seen.id, items, truncated: rows.length === pageSize }
   }
   if (id === 'github.pulls') {
     const seen = await info(repo)
@@ -1347,7 +1358,7 @@ async function execute(job: Job) {
       const result = await work()
       validateResult(id, result)
       const data = JSON.stringify({ key, result })
-      if (encoder.encode(data).byteLength > 256 * 1024) throw Error('作业回执超过大小限制。')
+      if (encoder.encode(data).byteLength > receiptLimit) throw Error('作业回执超过大小限制。')
       const next = join(tmp, 'receipt')
       await Deno.writeTextFile(next, data, { createNew: true, mode: 0o600 })
       await Deno.rename(next, receipt)

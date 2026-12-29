@@ -1,6 +1,6 @@
-import { validateJob, validateResult } from '../runtime/aiws_device.ts'
+import { type Binding, validateJob, validateResult } from '../runtime/aiws_device.ts'
 import { matchesJobProfile } from '../runtime/aiws_job.ts'
-import { assertEquals, assertRejects } from './test_helpers.ts'
+import { assert, assertEquals, assertRejects } from './test_helpers.ts'
 
 const repo = 'acme/app'
 const sha = 'a'.repeat(40)
@@ -218,79 +218,165 @@ Deno.test('Only a managed node coding profile may run coding as the shared user'
   assertEquals(matchesJobProfile(isolated, undefined, '1'), true)
 })
 
-Deno.test('Managed coding jobs prefer PATH, then local tools, and report missing tools', async () => {
-  if (Deno.build.os === 'windows') return
-  const home = await Deno.makeTempDir()
-  const bin = home + '/bin'
-  const local = home + '/.local/bin'
+async function deviceRunner(home: string) {
   const options = {
     cwd: home,
     clearEnv: true,
     env: {
       HOME: home,
-      PATH: bin,
+      PATH: home + '/bin',
       DENO_NO_UPDATE_CHECK: '1',
-      AIWS_JOB_KIND: 'coding',
-      AIWS_ISOLATED: '0',
       AIWS_WORKSPACES: job.workspace_id,
       AIWS_REPOS: repo,
     },
   }
-  try {
-    const user = await new Deno.Command(Deno.execPath(), {
+  const user = await new Deno.Command(Deno.execPath(), {
+    ...options,
+    args: [
+      'eval',
+      '--no-config',
+      'import {userInfo} from "node:os"; console.log(userInfo().username)',
+    ],
+  }).output()
+  assertEquals(user.code, 0)
+  const account = new TextDecoder().decode(user.stdout).trim()
+  await Deno.mkdir(options.env.PATH)
+  const execute = async (id: string, args: unknown, device: Binding = binding) => {
+    const child = new Deno.Command(Deno.execPath(), {
       ...options,
+      env: {
+        ...options.env,
+        AIWS_ISOLATED: device.isolated ? '1' : '0',
+        ...(id.startsWith('coding.') && !device.isolated ? { AIWS_JOB_KIND: 'coding' } : {}),
+      },
       args: [
-        'eval',
+        'run',
         '--no-config',
-        'import {userInfo} from "node:os"; console.log(userInfo().username)',
+        '--no-remote',
+        '--no-npm',
+        '--allow-read',
+        '--allow-write',
+        '--allow-env',
+        '--allow-run',
+        '--allow-sys',
+        new URL('../runtime/aiws_job.ts', import.meta.url).href,
       ],
-    }).output()
-    assertEquals(user.code, 0)
-    const account = new TextDecoder().decode(user.stdout).trim()
-    if (account === 'root') return
-    await Deno.mkdir(bin)
-    await Deno.mkdir(local, { recursive: true })
-    const run = async (tool: string, isolated = false) => {
-      const { AIWS_JOB_KIND, ...baseEnv } = options.env
-      const child = new Deno.Command(Deno.execPath(), {
-        ...options,
-        env: isolated ? { ...baseEnv, AIWS_ISOLATED: '1' } : { ...baseEnv, AIWS_JOB_KIND },
-        args: [
-          'run',
-          '--no-config',
-          '--no-remote',
-          '--no-npm',
-          '--allow-read',
-          '--allow-write',
-          '--allow-env',
-          '--allow-run',
-          '--allow-sys',
-          new URL('../runtime/aiws_job.ts', import.meta.url).href,
-        ],
-        stdin: 'piped',
-        stdout: 'piped',
-      }).spawn()
-      const input = {
-        ...job,
-        id: 'coding.analyze',
-        operation_id: crypto.randomUUID(),
-        binding: {
-          ...binding,
-          executor_id: undefined,
-          isolated,
-          account,
-          node_did: 'did:web:ood.example.com',
-          profile_id: 'aiws-ws-' + 'a'.repeat(32),
-        },
-        args: { tool, prompt: 'Review\n' },
-      }
-      const writer = child.stdin.getWriter()
-      await writer.write(new TextEncoder().encode(JSON.stringify(input)))
-      await writer.close()
-      const output = await child.output()
-      assertEquals(output.code, 0)
-      return JSON.parse(new TextDecoder().decode(output.stdout))
+      stdin: 'piped',
+      stdout: 'piped',
+    }).spawn()
+    const input = {
+      ...job,
+      id,
+      operation_id: crypto.randomUUID(),
+      binding: { ...device, account },
+      args,
     }
+    const writer = child.stdin.getWriter()
+    await writer.write(new TextEncoder().encode(JSON.stringify(input)))
+    await writer.close()
+    const output = await child.output()
+    assertEquals(output.code, 0)
+    return JSON.parse(new TextDecoder().decode(output.stdout))
+  }
+  return { account, execute }
+}
+
+Deno.test('Issue offsets accept zero and reject unsafe, fractional and negative values', async () => {
+  const request = { ...job, id: 'github.issues', trigger: 'schedule' }
+  for (const args of [{ repo }, { repo, offset: 0 }, { repo, offset: Number.MAX_SAFE_INTEGER }]) {
+    assertEquals(validateJob({ ...request, args }).args, args)
+  }
+  for (const offset of [-1, 0.5, '1', null, Number.MAX_SAFE_INTEGER + 1]) {
+    await assertRejects(() => validateJob({ ...request, args: { repo, offset } }))
+  }
+})
+
+Deno.test('Issue scans resume by row within byte-limited and full GitHub pages', async () => {
+  if (Deno.build.os === 'windows') return
+  const home = await Deno.makeTempDir()
+  try {
+    const { account, execute } = await deviceRunner(home)
+    if (account === 'root') return
+    const gh = `#!/bin/sh
+case "$1" in
+  repo) echo '{"id":"R_app","hasIssuesEnabled":true}' ;;
+  api)
+    [ "$3" = --jq ] || exit 1
+    echo "$2" >> calls
+    case "$2" in
+      *'&page=1') /bin/cat first ;;
+      *'&page=2') /bin/cat second ;;
+      *) exit 2 ;;
+    esac ;;
+  *) exit 3 ;;
+esac`
+    await Deno.writeTextFile(home + '/bin/gh', gh, { mode: 0o700 })
+    const since = '2026-01-01T00:00:00Z'
+    const scan = async (count: number, body: string, incremental: boolean) => {
+      const rows = Array.from({ length: count }, (_, i) => ({
+        number: i + 1,
+        title: '日志',
+        state: 'open',
+        updated_at: since,
+        body: i === 1 ? '' : body,
+        author: 'dev',
+        html_url: 'https://github.com/' + repo + '/issues/' + (i + 1),
+        pull: i === 1,
+      }))
+      const lines = rows.map((row) => JSON.stringify(row))
+      await Deno.writeTextFile(home + '/first', lines.slice(0, 100).join('\n'))
+      await Deno.writeTextFile(home + '/second', lines.slice(100).join('\n'))
+      await Deno.writeTextFile(home + '/calls', '')
+      const expected: string[] = []
+      const state = incremental ? 'all&since=' + since : 'open'
+      let offset = 0
+      for (;;) {
+        const page = Math.floor(offset / 100) + 1
+        expected.push(
+          `repos/${repo}/issues?state=${state}&sort=updated&direction=asc&per_page=100&page=${page}`,
+        )
+        const reply = await execute('github.issues', {
+          repo,
+          ...(incremental ? { since } : {}),
+          ...(incremental || offset ? { offset } : {}),
+        })
+        assert(reply.ok, reply.error?.message)
+        const { id, items, truncated } = reply.result
+        assertEquals(id, 'R_app')
+        assert(new TextEncoder().encode(JSON.stringify(reply)).byteLength <= 256 * 1024)
+        assertEquals(items, rows.slice(offset, offset + items.length))
+        offset += items.length
+        if (!truncated) break
+        assert(items.length > 0 && offset <= count)
+      }
+      assertEquals(offset, count)
+      assertEquals(await Deno.readTextFile(home + '/calls'), expected.join('\n') + '\n')
+      return expected.length
+    }
+    assertEquals(await scan(100, 'short', false), 2)
+    assert(await scan(103, '文'.repeat(6000), true) > 2)
+  } finally {
+    await Deno.remove(home, { recursive: true })
+  }
+})
+
+Deno.test('Managed coding jobs prefer PATH, then local tools, and report missing tools', async () => {
+  if (Deno.build.os === 'windows') return
+  const home = await Deno.makeTempDir()
+  const bin = home + '/bin'
+  const local = home + '/.local/bin'
+  try {
+    const { account, execute } = await deviceRunner(home)
+    if (account === 'root') return
+    await Deno.mkdir(local, { recursive: true })
+    const run = (tool: string, isolated = false) =>
+      execute('coding.analyze', { tool, prompt: 'Review\n' }, {
+        ...binding,
+        executor_id: undefined,
+        isolated,
+        node_did: 'did:web:ood.example.com',
+        profile_id: 'aiws-ws-' + 'a'.repeat(32),
+      })
     for (const tool of ['codex', 'claude']) {
       const missing = await run(tool)
       assertEquals(missing.error.code, 'JOB_FAILED')

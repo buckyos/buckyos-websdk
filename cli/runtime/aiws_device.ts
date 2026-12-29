@@ -186,7 +186,7 @@ const definitions: Record<string, Definition> = {
     true,
   ],
   'github.issues': [
-    obj({ repo, since: short }, ['since']),
+    obj({ repo, since: short, offset: { ...num, minimum: 0 } }, ['since', 'offset']),
     obj({ id: short, items: list(issue), truncated: bool }),
     'read',
     100,
