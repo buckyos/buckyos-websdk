@@ -472,10 +472,10 @@ describe('buildDidDocs (T2.7) vs buckycli fixture', () => {
     expect(uniqueNameToDid('author_module').toString()).toBe('did:bns:module.author')
   })
 
-  test('all six kernel service docs match (ignoring generation timestamps)', () => {
+  test('all five kernel service docs match (ignoring generation timestamps)', () => {
     const outDir = tmpDir('provision-docs-')
     const written = buildDidDocs(outDir)
-    expect(written).toHaveLength(6)
+    expect(written).toHaveLength(5)
 
     const fixtureFiles = fs.readdirSync(path.join(FIXTURE_DIR, 'did_docs')).filter(f => f.endsWith('.doc.json'))
     expect(written.map(f => path.basename(f)).sort()).toEqual(fixtureFiles.sort())

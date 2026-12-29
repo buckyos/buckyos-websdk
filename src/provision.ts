@@ -1029,7 +1029,6 @@ interface KernelServiceTemplate {
 const KERNEL_SERVICE_TEMPLATES: KernelServiceTemplate[] = [
   { uniqueId: 'verify-hub', showName: 'Verify Hub', description: 'Verify Hub', selectorType: 'random' },
   { uniqueId: 'scheduler', showName: 'Scheduler', description: 'Scheduler', selectorType: 'single' },
-  { uniqueId: 'smb-service', showName: 'Samba Service', description: 'Samba Service', selectorType: 'random' },
   { uniqueId: 'msg-center', showName: 'Message Center', description: 'Message Center', selectorType: 'single' },
   { uniqueId: 'opendan', showName: 'OpenDAN Runtime', description: 'OpenDAN Runtime', selectorType: 'single' },
   { uniqueId: 'workflow', showName: 'Workflow Service', description: 'Workflow Service', selectorType: 'single' },
