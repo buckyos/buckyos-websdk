@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { userInfo } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
+import { projectRoot, runProject } from './aiws_project.ts'
+import { isolate, type Scope } from './aiws_sandbox.ts'
 import { validateJob, validateResult } from './aiws_device.ts'
 
 type Job = ReturnType<typeof validateJob>
@@ -89,7 +91,7 @@ async function read(stream: ReadableStream<Uint8Array>) {
   return (value + text.decode()).trim()
 }
 
-const env = () => ({
+const env = (): Record<string, string> => ({
   ...Object.fromEntries(
     [
       'PATH',
@@ -134,17 +136,40 @@ async function run(
   cwd: string,
   input = '',
   seconds = 300,
+  scope?: Scope,
 ) {
   if (interrupted && args[0] !== 'hooks/release.sh') throw Error('作业已取消。')
-  const child = new Deno.Command(program, {
-    args,
+  const childEnv = env()
+  if (
+    (program === 'codex' || program === 'claude') && os !== 'windows' &&
+    Deno.env.get('AIWS_JOB_KIND') === 'coding' && childEnv.HOME &&
+    isAbsolute(childEnv.HOME) && !childEnv.HOME.includes(':')
+  ) {
+    const local = join(childEnv.HOME, '.local', 'bin')
+    childEnv.PATH = childEnv.PATH ? childEnv.PATH + ':' + local : local
+  }
+  const invocation = scope
+    ? isolate(program, args, cwd, scope, childEnv)
+    : { program, args, env: childEnv }
+  const command = new Deno.Command(invocation.program, {
+    args: invocation.args,
     cwd,
     clearEnv: true,
-    env: env(),
+    env: invocation.env,
     stdout: 'piped',
     stderr: 'piped',
     stdin: 'piped',
-  }).spawn()
+  })
+  let child: Deno.ChildProcess
+  try {
+    child = command.spawn()
+  } catch (error) {
+    if (error instanceof Deno.errors.NotFound || error instanceof Deno.errors.PermissionDenied) {
+      if (scope) throw Error('设备无法隔离项目，请检查 Linux 用户命名空间和 util-linux。')
+      throw Error(`无法启动 ${program}，请检查执行设备上的安装位置和执行权限。`)
+    }
+    throw error
+  }
   active = child
   const timeout = setTimeout(() => {
     killChild(child)
@@ -164,6 +189,9 @@ async function run(
       read(child.stderr),
       send(),
     ])
+    if (scope && !status.success && /^(unshare|mount|setpriv|chroot):/m.test(err)) {
+      throw Error('设备无法隔离项目，请检查用户和挂载命名空间、chroot 和 util-linux。')
+    }
     return { ok: status.success, out, err, code: status.code }
   } catch (error) {
     killChild(child)
@@ -408,19 +436,43 @@ async function remote(job: Job, root: string, tmp: string, device: string) {
     const readme = (await git(dir, 'show', commit + ':README.md')).out.slice(0, 3000)
     return { sha: commit, tree, readme }
   }
+  const pinned = async () => {
+    const pin = (commit: string) => 'refs/aiws/pins/' + sha(base) + '/' + commit
+    if (!args.sha) {
+      const commit = await latest()
+      await checked(dir, 'update-ref', pin(commit), commit)
+      return commit
+    }
+    const commit = String(args.sha)
+    if ((await git(dir, 'rev-parse', '--verify', '--quiet', pin(commit))).out !== commit) {
+      throw Error('没有此仓库和目标分支的已确认版本，请先同步版本。')
+    }
+    return commit
+  }
   if (id === 'github.prepare') {
-    const commit = await latest()
+    const commit = await pinned()
     const current = await existing()
+    const owner = 'refs/aiws/tasks/' + sha(branch) + '/' + sha(String(args.key))
+    const held = args.key && (await git(dir, 'rev-parse', '--verify', '--quiet', owner)).out
     if (
       branch === base || await online('ls-remote', '--heads', url, ref) ||
-      current && current !== commit
+      current && (current !== commit || args.key && held !== commit)
     ) throw Error('开发分支已占用，请使用独立分支。')
-    if (!current) await checked(dir, 'update-ref', ref, commit, '0'.repeat(commit.length))
+    if (!current && !args.probe) {
+      if (args.key) await checked(dir, 'update-ref', owner, commit)
+      await checked(dir, 'update-ref', ref, commit, '0'.repeat(commit.length))
+    }
     return { sha: commit }
   }
   if (id === 'github.bundle') {
-    const commit = await latest()
-    const refs = [baseRef]
+    if ((await git(dir, 'show-ref', '--verify', '--quiet', 'refs/heads/' + base)).ok) {
+      throw Error('任务分支不能用作产品入口或版本基线。')
+    }
+    const commit = await pinned()
+    await checked(dir, 'update-ref', baseRef, commit)
+    const sourceRef = 'refs/aiws/source/' + sha(repo.toLowerCase()) + '/' + base
+    await checked(dir, 'update-ref', sourceRef, commit)
+    const refs = [baseRef, sourceRef]
     for (const item of args.branches as Branch[]) {
       const source = 'refs/heads/' + item.branch
       if (await checked(dir, 'rev-parse', '--verify', source) !== item.head) {
@@ -745,7 +797,7 @@ async function unpack(ref: Artifact, dir: string) {
   }
 }
 
-async function ask(a: Job['args'], cwd: string, tmp: string, edit: boolean) {
+async function ask(a: Job['args'], cwd: string, tmp: string, edit: boolean, scope?: Scope) {
   const prompt = String(a.prompt)
   if (a.tool === 'codex') {
     const file = join(tmp, 'answer.txt')
@@ -763,6 +815,7 @@ async function ask(a: Job['args'], cwd: string, tmp: string, edit: boolean) {
       cwd,
       prompt,
       3600,
+      scope,
     )
     if (!seen.ok) return { ok: false, text: '开发工具未完成操作。' }
     if (await regular(file) > 256000) throw Error('执行器回答过长。')
@@ -786,6 +839,7 @@ async function ask(a: Job['args'], cwd: string, tmp: string, edit: boolean) {
     cwd,
     prompt,
     3600,
+    scope,
   )
   if (!seen.ok) return { ok: false, text: '开发工具未完成操作。' }
   const answer = JSON.parse(seen.out)
@@ -811,8 +865,196 @@ function clipAnswer(text: string) {
   return text
 }
 
-async function develop(a: Job['args'], root: string, tmp: string, device: string) {
+type TaskRepo = Omit<Repository, 'branches'>
+type TaskTree = { name: string; dir: string; cache: string; target: string; branch: string }
+
+async function checkedDirectory(path: string) {
+  if (!(await Deno.lstat(path)).isDirectory) throw Error('任务目录不能是文件或符号链接。')
+}
+
+async function taskHook(name: string) {
+  const home = Deno.env.get(os === 'windows' ? 'USERPROFILE' : 'HOME')
+  if (!home || !isAbsolute(home)) throw Error('找不到工作树脚本目录。')
+  let path = home
+  for (const part of ['.buckyos-aiws', 'hooks', 'worktrees', name + '.sh']) {
+    path = join(path, part)
+    if (!await exists(path)) throw Error('开发设备没有安装工作树脚本 ' + name + '。')
+    const info = await Deno.lstat(path)
+    if (
+      info.isSymlink || info.mode !== null && (info.mode & 0o022) ||
+      info.uid !== null && info.uid !== 0 && info.uid !== userInfo().uid
+    ) {
+      throw Error('工作树脚本及目录必须由执行账号或管理员持有，且不能被其他用户修改。')
+    }
+  }
+  await regular(path)
+  return path
+}
+
+async function checkTree(tree: TaskTree, resume: boolean, update: boolean) {
+  const { dir, cache, branch, target } = tree
+  await checkedDirectory(dir)
+  await regular(join(dir, '.git'))
+  const common = await checked(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+  const top = await checked(dir, 'rev-parse', '--show-toplevel')
+  if (
+    await Deno.realPath(common) !== await Deno.realPath(cache) ||
+    await Deno.realPath(top) !== await Deno.realPath(dir)
+  ) throw Error('工作树与受管仓库不匹配。')
+  const current = (await git(dir, 'symbolic-ref', '--quiet', 'HEAD')).out
+  if (current !== (branch ? 'refs/heads/' + branch : '')) throw Error('工作树分支与计划不符。')
+  const head = await checked(dir, 'rev-parse', 'HEAD')
+  if (await checked(dir, 'status', '--porcelain') && (!resume || head !== target)) {
+    throw Error('工作树中存在未确认的改动。')
+  }
+  if (head !== target && update && !resume) {
+    if (branch) await checked(dir, 'merge', '--ff-only', '--quiet', target)
+    else await checked(dir, 'checkout', '--quiet', '--detach', target)
+  }
+  if (await checked(dir, 'rev-parse', 'HEAD') !== target) throw Error('工作树的提交与计划不符。')
+}
+
+const repoCache = (root: string, repo: string) =>
+  join(root, 'git', sha(repo.toLowerCase()) + '.git')
+const preparedKey = (job: Job, repo: string, file: Artifact) =>
+  sha(JSON.stringify([
+    job.run_id,
+    job.identity,
+    job.binding.profile_id,
+    repo,
+    job.args.branch,
+    job.args.head,
+    file.id,
+    job.args.resume,
+  ]))
+
+async function prepareWorktree(job: Job, root: string, tmp: string, device: string) {
+  const a = job.args
+  const task = String(a.task)
+  const repos = a.repos as TaskRepo[]
+  const primary = repos.find((r) => r.name === a.primary)!
+  const edit = a.mode === 'develop'
   if (a.resume && a.resume !== device) throw Error('上次使用的设备有没提交的改动，请在原设备继续。')
+  const tasks = join(root, 'tasks')
+  for (const path of [tasks, join(root, 'git')]) {
+    await mkdir(path)
+    await checkedDirectory(path)
+  }
+  const project = join(tasks, task)
+  const state = join(tasks, '.' + task + '.json')
+  const key = sha(
+    JSON.stringify([
+      a.mode,
+      a.worktree,
+      a.hook,
+      a.primary,
+      a.branch,
+      repos.map((r) => [r.name, r.repo, r.base]).sort(),
+    ]),
+  )
+  const save = async (ready: boolean, prepared?: string) => {
+    const next = join(tmp, 'task.json')
+    await Deno.writeTextFile(next, JSON.stringify({ key, ready, prepared }), {
+      createNew: true,
+      mode: 0o600,
+    })
+    await Deno.rename(next, state)
+  }
+  let ready = false
+  const heldState = await exists(state)
+  if (heldState) {
+    await regular(state)
+    const held = JSON.parse(await Deno.readTextFile(state))
+    if (held.key !== key) {
+      throw Error('任务目录已被占用，或仓库、分支、工作树脚本已变化。请核对任务英文名。')
+    }
+    ready = held.ready === true
+  } else {
+    if (await exists(project)) throw Error('同名任务目录已存在，不能覆盖。')
+    if (a.resume) throw Error('找不到含未提交改动的工作树，请在原设备继续。')
+  }
+  const hook = !ready && a.hook ? await taskHook(String(a.hook)) : undefined
+  if (!heldState) await save(false)
+  if (!ready) await mkdir(project)
+  await checkedDirectory(project)
+  const trees: TaskTree[] = []
+  for (const r of repos) {
+    const cache = repoCache(root, r.repo)
+    if (!await exists(cache)) await checked(root, 'init', '--bare', '--quiet', cache)
+    await checkedDirectory(cache)
+    const branch = edit && r === primary ? String(a.branch) : ''
+    const ref = branch ? 'refs/heads/' + branch : 'refs/aiws/base/' + r.base
+    const target = branch ? String(a.head) : r.sha
+    const file = await load(r.artifact)
+    await checked(cache, 'fetch', '--quiet', '--no-tags', file, ref)
+    if (await checked(cache, 'rev-parse', 'FETCH_HEAD') !== target) {
+      throw Error('收到的提交包与计划不符。')
+    }
+    const dir = join(project, r.name)
+    const tree = { name: r.name, dir, cache, branch, target }
+    trees.push(tree)
+    if (await exists(dir)) {
+      await checkTree(tree, !!branch && !!a.resume, true)
+    } else if (ready || a.resume) {
+      throw Error('工作树缺失，请检查任务目录。')
+    } else if (!hook) {
+      await checked(
+        cache,
+        'worktree',
+        'add',
+        '--quiet',
+        ...(branch ? ['-b', branch] : ['--detach']),
+        dir,
+        target,
+      )
+    }
+  }
+  if (hook) {
+    const input = trees.map((t) => [t.name, t.cache, t.target, t.branch || '-'].join('\t') + '\n')
+      .join('')
+    const result = await run('sh', [hook, task], tasks, input).catch((e) => {
+      if (e instanceof Deno.errors.BrokenPipe || e instanceof TypeError) {
+        throw Error('工作树脚本执行失败，请确认脚本读取了仓库清单。')
+      }
+      throw e
+    })
+    if (!result.ok) throw Error('工作树脚本执行失败，退出码 ' + result.code + '。')
+    await checkedDirectory(project)
+  }
+  for (const tree of trees) await checkTree(tree, !!tree.branch && !!a.resume, false)
+  const directory = join(project, primary.name)
+  if (edit) {
+    await save(true, preparedKey(job, primary.repo, primary.artifact))
+    return { device, directory, worktree: 'wt.' + task + '.' + primary.name }
+  }
+  await save(true)
+  const result = await ask(a, directory, tmp, false)
+  if (!result.ok) throw Error('只读分析失败。')
+  return { device, directory, text: clipAnswer(result.text) }
+}
+
+async function preparedDirectory(job: Job, root: string, task: string, name: string) {
+  const a = job.args
+  const tasks = join(root, 'tasks')
+  await checkedDirectory(tasks)
+  await checkedDirectory(join(tasks, task))
+  const state = join(tasks, '.' + task + '.json')
+  await regular(state)
+  const held = JSON.parse(await Deno.readTextFile(state))
+  const repo = String(a.repo)
+  if (!held.ready || held.prepared !== preparedKey(job, repo, a.artifact as Artifact)) {
+    throw Error('请先在本次运行中准备开发工作树。')
+  }
+  const dir = join(tasks, task, name)
+  await checkTree(
+    { name, dir, cache: repoCache(root, repo), branch: String(a.branch), target: String(a.head) },
+    !!a.resume,
+    false,
+  )
+  return dir
+}
+
+async function legacyCheckout(a: Job['args'], root: string, tmp: string) {
   const branch = String(a.branch)
   const head = String(a.head)
   const dir = join(root, 'work', sha(JSON.stringify([a.repo, a.worktree])))
@@ -842,6 +1084,20 @@ async function develop(a: Job['args'], root: string, tmp: string, device: string
     await checked(dir, 'merge', '--ff-only', '--quiet', head)
   }
   if (await checked(dir, 'rev-parse', 'HEAD') !== head) throw Error('工作树中有未收回的提交。')
+  return dir
+}
+
+async function develop(job: Job, root: string, tmp: string, device: string) {
+  const a = job.args
+  if (a.resume && a.resume !== device) throw Error('上次使用的设备有没提交的改动，请在原设备继续。')
+  const branch = String(a.branch)
+  const head = String(a.head)
+  const task = /^wt\.([a-z][a-z0-9-]{0,47})\.([A-Za-z0-9][A-Za-z0-9_-]{0,39})$/.exec(
+    String(a.worktree),
+  )
+  const dir = task
+    ? await preparedDirectory(job, root, task[1], task[2])
+    : await legacyCheckout(a, root, tmp)
   const seen = await ask(a, dir, tmp, true)
   const text = seen.ok
     ? clipAnswer(seen.text)
@@ -881,13 +1137,13 @@ async function develop(a: Job['args'], root: string, tmp: string, device: string
   }
 }
 
-async function verifyScript(dir: string, name: 'verify' | 'integration') {
+async function verifyScript(dir: string, name: 'verify' | 'integration', scope?: Scope) {
   const script = '.aiws/' + name + '.sh'
   const path = join(dir, script)
   if (!await exists(path)) return
   if (!(await Deno.lstat(join(dir, '.aiws'))).isDirectory) throw Error('验证目录无效。')
   await regular(path)
-  return await run('sh', [script], dir, '', 3600)
+  return await run('sh', [script], dir, '', 3600, scope)
 }
 
 async function verify(a: Job['args'], tmp: string, device: string) {
@@ -932,9 +1188,12 @@ async function verify(a: Job['args'], tmp: string, device: string) {
     }
     notes.push('- 组合后 ' + await checked(dir, 'rev-parse', 'HEAD'))
   }
+  const scope = repos.some((r) => !r.branches.length)
+    ? { writes: repos.filter((r) => r.branches.length).map((r) => join(joint, r.name)) }
+    : undefined
   let ran = 0, failed = false
   async function check(r: Repository, name: 'verify' | 'integration') {
-    const seen = await verifyScript(join(joint, r.name), name)
+    const seen = await verifyScript(join(joint, r.name), name, scope)
     if (!seen) return
     ran++
     if (!seen.ok) failed = true
@@ -1001,16 +1260,46 @@ async function environment(runJob: () => Promise<unknown>) {
   }
 }
 
+export function matchesJobProfile(
+  job: Job,
+  kind: string | undefined,
+  isolation: string | undefined,
+) {
+  const coding = job.id.startsWith('coding.')
+  if (kind !== undefined) {
+    return kind === 'coding' && coding && !job.binding.isolated && isolation === '0'
+  }
+  return job.binding.isolated === coding && coding === (isolation === '1')
+}
+
+export const projectIO = {
+  sha,
+  checked,
+  git,
+  checkedDirectory,
+  exists,
+  mkdir,
+  regular,
+  load,
+  publish,
+  clip,
+  clipAnswer,
+  ask,
+  repoCache,
+  verifyScript,
+  run,
+  safeName,
+}
+
 async function execute(job: Job) {
   const { binding, args, id } = job
   const device = binding.name || binding.runtime_id
   const github = id.startsWith('github.')
-  const isolated = Deno.env.get('AIWS_ISOLATED') === '1'
   const user = userInfo()
   if (
     user.username !== binding.account || !github && user.uid === 0 ||
-    binding.isolated !== isolated || github === isolated
-  ) throw Error('作业账号或隔离环境不匹配。')
+    !matchesJobProfile(job, Deno.env.get('AIWS_JOB_KIND'), Deno.env.get('AIWS_ISOLATED'))
+  ) throw Error('作业账号或执行配置不匹配。')
   if ((binding.os && binding.os !== os) || (args.os && args.os !== os)) {
     throw Error('作业平台不匹配。')
   }
@@ -1020,12 +1309,20 @@ async function execute(job: Job) {
     !grants('AIWS_WORKSPACES').includes(job.workspace_id) ||
     binding.repos.some((repo) => !repos.includes(repo))
   ) throw Error('设备没有授权此工作区或仓库。')
+  if (
+    id === 'coding.project' &&
+    [args.expected, args.resume].some((target) => target && target !== binding.runtime_id)
+  ) {
+    throw Error('请在批准的设备上继续，换设备前须在原设备完成交接。')
+  }
   const root = join(Deno.cwd(), 'workspaces', sha(job.workspace_id))
-  await mkdir(root)
+  if (id === 'coding.project') await projectRoot(job, root, projectIO)
+  else await mkdir(root)
   await mkdir('artifacts')
+  await checkedDirectory('artifacts')
   const lock = await Deno.open('.job.lock', { create: true, read: true, write: true })
   try {
-    if (!lock.tryLockSync(true)) throw Error('设备正在执行另一项作业。')
+    if (!lock.tryLockSync(id !== 'coding.project')) throw Error('设备正在执行另一项作业。')
     const receipt = join(root, 'receipt-' + sha(job.operation_id) + '.json')
     const key = sha(JSON.stringify([job.id, job.version, job.identity, job.run_id, binding, args]))
     if (await exists(receipt)) {
@@ -1039,8 +1336,10 @@ async function execute(job: Job) {
       await Deno.writeTextFile(receipt, JSON.stringify({ key }), { createNew: true, mode: 0o600 })
       const work = async () => {
         if (github) return await remote(job, root, tmp, device)
+        if (id === 'coding.project') return await runProject(job, root, tmp, device, projectIO)
         if (id === 'coding.analyze') return await analyze(args, tmp, device)
-        if (id === 'coding.develop') return await develop(args, root, tmp, device)
+        if (id === 'coding.worktree') return await prepareWorktree(job, root, tmp, device)
+        if (id === 'coding.develop') return await develop(job, root, tmp, device)
         if (id === 'coding.verify') return await environment(() => verify(args, tmp, device))
         if (id === 'coding.test') return await environment(() => test(args, tmp, device))
         throw Error('未授权的作业。')

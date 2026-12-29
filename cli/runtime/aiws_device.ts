@@ -38,6 +38,8 @@ const obj = (props: Props, optional: string[] = []) =>
   objectSchema(props, Object.keys(props).filter((k) => !optional.includes(k)))
 const os = choice('windows', 'linux', 'macos')
 const tool = choice('claude', 'codex')
+const taskName = { ...short, maxLength: 48 }
+const repoAlias = { ...short, maxLength: 40 }
 const binding = obj({
   runtime_id: short,
   profile_id: short,
@@ -96,7 +98,78 @@ const issue = obj({
 })
 const phase: JsonSchema = { enum: [true, false, null] }
 type Definition = [JsonSchema, JsonSchema, 'read' | 'write' | 'execute', number, boolean?]
+const projectRepo = {
+  name: repoAlias,
+  repo,
+  base,
+  sha,
+  role: choice('write', 'read', 'skip'),
+  branch,
+  head,
+  artifact,
+}
+const projectInput = obj({
+  mode: choice('preview', 'sync', 'analyze', 'plan', 'develop', 'inspect', 'handoff', 'reclaim'),
+  version: taskName,
+  primary: repoAlias,
+  repos: list(obj(projectRepo, ['role', 'branch', 'head', 'artifact']), 40),
+  entry: sha,
+  start: short,
+  task: taskName,
+  worktree: short,
+  description: str,
+  expected: short,
+  os,
+  tool,
+  prompt: str,
+  resume: short,
+}, [
+  'entry',
+  'start',
+  'task',
+  'worktree',
+  'description',
+  'expected',
+  'os',
+  'tool',
+  'prompt',
+  'resume',
+])
+const projectResult = obj({
+  device: short,
+  runtime: short,
+  directory: str,
+  cwd: short,
+  text: str,
+  report: str,
+  approval: sha,
+  missing: list(short, 40),
+  bytes: { type: 'integer', minimum: 0 },
+  repos: list(
+    obj({
+      ...projectRepo,
+      directory: str,
+      cache: str,
+      dirty: { type: 'integer', minimum: 0 },
+      verified: bool,
+      report: str,
+    }, [
+      'sha',
+      'role',
+      'branch',
+      'head',
+      'artifact',
+      'directory',
+      'cache',
+      'dirty',
+      'verified',
+      'report',
+    ]),
+    40,
+  ),
+}, ['cwd', 'text', 'report', 'approval', 'missing', 'bytes'])
 const definitions: Record<string, Definition> = {
+  'coding.project': [projectInput, projectResult, 'execute', 40],
   'github.status': [
     obj({ repo, base }),
     obj({
@@ -134,13 +207,23 @@ const definitions: Record<string, Definition> = {
     true,
   ],
   'github.snapshot': [obj({ repo, base }), obj({ sha, tree: list(str), readme: str }), 'read', 50],
-  'github.prepare': [obj({ repo, base, branch }), obj({ sha }), 'write', 40],
-  'github.bundle': [obj({ repo, base, branches }), obj({ sha, artifact }), 'read', 40],
+  'github.prepare': [
+    obj({ repo, base, branch, sha, key: short, probe: bool }, ['sha', 'key', 'probe']),
+    obj({ sha }),
+    'write',
+    80,
+  ],
+  'github.bundle': [
+    obj({ repo, base, branches, sha }, ['sha']),
+    obj({ sha, artifact }),
+    'read',
+    40,
+  ],
   'github.accept': [
-    obj({ repo, branch, old: sha, head, artifact }),
+    obj({ repo, branch, old: sha, head, artifact, project: bool }, ['project']),
     obj({ head, stat: str }),
     'write',
-    1,
+    40,
   ],
   'github.push': [obj(target), obj({ head }), 'write', 40],
   'github.issue': [
@@ -170,6 +253,24 @@ const definitions: Record<string, Definition> = {
   'coding.analyze': [
     obj({ tool, prompt: str, artifact }, ['artifact']),
     obj({ text: str, device: short }),
+    'execute',
+    1,
+  ],
+  'coding.worktree': [
+    obj({
+      mode: choice('plan', 'develop'),
+      task: taskName,
+      hook: taskName,
+      primary: repoAlias,
+      repos: list(obj({ name: repoAlias, repo, base, sha, artifact }), 40),
+      tool,
+      prompt: str,
+      worktree: short,
+      branch,
+      head,
+      resume: short,
+    }, ['hook', 'tool', 'prompt', 'worktree', 'branch', 'head', 'resume']),
+    obj({ device: short, directory: str, text: str, worktree: short }, ['text', 'worktree']),
     'execute',
     1,
   ],
@@ -219,9 +320,10 @@ function refused(): never {
 function bind(id: string, raw: Fields): Binding {
   validateSchema(raw, binding, 'binding')
   const b = raw as Binding
-  const isolated = id.startsWith('coding.')
+  const managedNode = !!b.node_did && /^aiws-ws-[0-9a-f]{32}$/.test(b.profile_id)
+  if (id.startsWith('coding.') ? !b.isolated && !managedNode : b.isolated) refused()
   if (
-    b.isolated !== isolated || Boolean(b.node_did) === Boolean(b.executor_id) ||
+    Boolean(b.node_did) === Boolean(b.executor_id) ||
     /^(root|administrator|system)$/i.test(b.account) || !b.repos.length ||
     b.repos.some((r) =>
       !/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_][a-z0-9._-]{0,99}$/i.test(r) || r.includes('..') ||
@@ -229,6 +331,66 @@ function bind(id: string, raw: Fields): Binding {
     )
   ) refused()
   return { ...b, repos: [...new Set(b.repos.map((x) => x.toLowerCase()))].sort() }
+}
+
+function checkWorktree(a: Fields, repos: { name: string; repo: string }[], primary: Fields) {
+  const reserved = /^(con|prn|aux|nul|com\d|lpt\d)$/i
+  for (const key of ['task', 'hook']) {
+    if (!(key in a)) continue
+    const name = String(a[key])
+    if (!/^[a-z][a-z0-9-]{0,47}$/.test(name) || name.endsWith('-') || reserved.test(name)) {
+      refused()
+    }
+  }
+  for (const { name } of repos) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(name) || reserved.test(name)) refused()
+  }
+  if (new Set(repos.map((r) => r.repo.toLowerCase())).size !== repos.length) refused()
+  if (a.mode === 'plan') {
+    if (
+      !a.tool || !String(a.prompt ?? '').trim() ||
+      ['worktree', 'branch', 'head', 'resume'].some((key) => key in a)
+    ) refused()
+  } else if (
+    !a.worktree || !a.branch || !a.head || a.branch === primary.base ||
+    'tool' in a || 'prompt' in a
+  ) refused()
+}
+
+function checkProject(a: Fields, repos: Fields[], primary: Fields) {
+  const safe = (value: unknown) =>
+    typeof value === 'string' &&
+    /^[a-z][a-z0-9-]{0,47}$/.test(value) && !value.endsWith('-') &&
+    !/^(con|prn|aux|nul|com\d|lpt\d)$/.test(value)
+  const mode = String(a.mode)
+  const task = ['plan', 'develop', 'inspect', 'handoff', 'reclaim'].includes(mode)
+  const agent = ['develop', 'analyze'].includes(mode)
+  if (
+    !safe(a.version) || task !== ('task' in a) || task !== ('worktree' in a) ||
+    (!task && 'description' in a) || (task && !safe(a.task)) ||
+    ('expected' in a && (mode !== 'develop' || 'resume' in a)) ||
+    agent !== ('tool' in a) ||
+    (agent ? !String(a.prompt ?? '').trim() : 'prompt' in a) ||
+    (mode === 'develop') !== ('os' in a) ||
+    (mode === 'preview' && repos.length !== 1) ||
+    ((mode !== 'preview' || 'entry' in a) && a.entry !== primary.sha) ||
+    (a.start !== undefined && a.start !== '.' &&
+      !repos.some((r) => r.name === a.start && r.role !== 'skip')) ||
+    new Set(repos.map((r) => String(r.repo).toLowerCase())).size !== repos.length
+  ) refused()
+  if (task && !repos.some((r) => r.role === 'write')) refused()
+  for (const r of repos) {
+    if (
+      !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/.test(String(r.name)) ||
+      /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(String(r.name))
+    ) refused()
+    if (mode !== 'preview' && !r.role) refused()
+    if ((!task || r.role !== 'write') && (r.branch || r.head)) refused()
+    if (task && mode !== 'plan' && r.role === 'write' && (!r.branch || !r.head)) refused()
+    const bundle = mode === 'preview' || (mode === 'plan' && r === primary) ||
+      (['develop', 'sync'].includes(mode) && (r.role !== 'skip' || r === primary))
+    if (bundle !== !!r.artifact) refused()
+  }
 }
 
 function resolve(id: string, b: Binding, a: Fields): Fields {
@@ -255,11 +417,15 @@ function resolve(id: string, b: Binding, a: Fields): Fields {
       if (ref.id !== ref.sha256 || !/^[0-9a-f]{64}$/.test(String(ref.id))) refused()
     }
     if (Array.isArray(data.branches)) {
-      if (!data.branches.length) refused()
+      if (!data.branches.length && id !== 'github.bundle' && id !== 'coding.verify') refused()
       for (const entry of data.branches) check(entry)
     }
   }
   check(a)
+  if (
+    id === 'github.prepare' &&
+    (('sha' in a) !== ('key' in a) || ('probe' in a && !a.key))
+  ) refused()
   if (a.since !== undefined && !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(String(a.since))) refused()
   if (Array.isArray(a.links)) {
     for (const link of a.links) {
@@ -272,11 +438,15 @@ function resolve(id: string, b: Binding, a: Fields): Fields {
     refused()
   }
   if (Array.isArray(a.repos)) {
+    const primary = a.repos.find((r) => r.name === a.primary)
     if (
-      !a.repos.some((r) => r.name === a.primary) ||
+      !primary ||
       new Set(a.repos.map((r) => r.name.toLowerCase())).size !== a.repos.length
     ) refused()
     for (const r of a.repos) check(r)
+    if (id === 'coding.worktree') checkWorktree(a, a.repos, primary)
+    if (id === 'coding.verify' && !a.repos.some((r) => r.branches.length)) refused()
+    if (id === 'coding.project') checkProject(a, a.repos, primary)
   }
   return a
 }
@@ -309,8 +479,11 @@ export function validateJob(value: unknown): Job {
 export function validateResult(id: string, value: unknown) {
   if (!Object.hasOwn(definitions, id)) refused()
   validateSchema(value, definitions[id][1], 'result')
-  const ref = (value as Fields).artifact as Fields | undefined
-  if (ref && (ref.id !== ref.sha256 || !/^[a-f0-9]{64}$/.test(String(ref.id)))) refused()
+  const result = value as Fields
+  for (const entry of [result, ...(Array.isArray(result.repos) ? result.repos : [])]) {
+    const ref = entry.artifact as Fields | undefined
+    if (ref && (ref.id !== ref.sha256 || !/^[a-f0-9]{64}$/.test(String(ref.id)))) refused()
+  }
 }
 
 export function aiwsDeviceModules(): CommandModule[] {
@@ -349,10 +522,12 @@ export function aiwsDeviceModules(): CommandModule[] {
         const job = validateJob({ ...ctx.aiws, id, version: 1, args })
         const source: Record<string, string> = {
           'coding.analyze': 'github.pull',
+          'coding.project': 'github.bundle',
+          'coding.worktree': 'github.bundle',
           'coding.develop': 'github.bundle',
           'coding.verify': 'github.bundle',
           'coding.test': 'github.candidate',
-          'github.accept': 'coding.develop',
+          'github.accept': args.project ? 'coding.project' : 'coding.develop',
         }
         const inputs = Array.isArray(args.repos) ? args.repos : [args]
         const imports = source[id]

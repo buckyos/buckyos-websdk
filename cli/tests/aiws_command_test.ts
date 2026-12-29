@@ -428,6 +428,60 @@ Deno.test('device jobs carry structured approved data and cannot execute as Zone
   assertEquals(calls, [])
 })
 
+Deno.test('coding.worktree imports one github.bundle per repository on a managed node', async () => {
+  const registry = createAiwsRegistry()
+  const id = 'coding.worktree'
+  const contract = registry.aiwsCatalog().find((c) => c.id === id)
+  assert(contract)
+  assertEquals([contract.version, contract.effect, contract.triggers, contract.max_calls], [
+    1,
+    'execute',
+    ['manual'],
+    1,
+  ])
+  const repos = ['app', 'lib'].map((name, i) => {
+    const digest = String(i).repeat(64)
+    return {
+      name,
+      repo: 'acme/' + name,
+      base: 'main',
+      sha: digest.slice(0, 40),
+      artifact: { id: digest, sha256: digest },
+    }
+  })
+  const request = {
+    op: 'plan',
+    id,
+    version: 1,
+    trigger: 'manual',
+    identity,
+    workspace_id: call.workspace_id,
+    run_id: call.run_id,
+    operation_id: call.operation_id,
+    binding: {
+      runtime_id: 'dev',
+      profile_id: 'aiws-ws-' + 'a'.repeat(32),
+      node_did: 'did:web:ood',
+      account: 'developer',
+      isolated: false,
+      repos: repos.map((r) => r.repo),
+    },
+    args: { mode: 'plan', task: 'fix-app', primary: 'app', repos, tool: 'codex', prompt: 'Plan' },
+  }
+  const { job, imports } = await dispatchAiws(registry, request) as {
+    job: Fields
+    imports: unknown[]
+  }
+  assertEquals(job.args, request.args)
+  assertEquals(imports, repos.map(({ artifact }) => ({ ...artifact, producer: 'github.bundle' })))
+  const result = { device: 'dev', directory: 'tasks/fix-app', text: 'A plan' }
+  assertEquals(await checked(request, result), result)
+  await assertRejects(
+    () => checked(request, { ...result, script: 'untrusted' }),
+    'SCHEMA_VALIDATION_FAILED',
+  )
+})
+
 Deno.test('preview validates a public schema without invoking its handler or obtaining a session', async () => {
   const registry = createAiwsRegistry()
   const preview = { op: 'preview', id: 'bucket.ls', version: 1, args: { limit: 2 }, max_calls: 1 }
@@ -447,4 +501,74 @@ Deno.test('preview validates a public schema without invoking its handler or obt
     'SCHEMA_VALIDATION_FAILED',
   )
   assertEquals(effects, 0)
+})
+
+Deno.test('Project planning passes only declared bundles and accepts each project receipt', async () => {
+  const registry = createAiwsRegistry()
+  const id = 'coding.project'
+  const contract = registry.aiwsCatalog().find((entry) => entry.id === id)
+  assert(contract)
+  assertEquals([contract.version, contract.effect, contract.triggers, contract.max_calls], [
+    1,
+    'execute',
+    ['manual'],
+    40,
+  ])
+  const repo = 'acme/app'
+  const sha = 'a'.repeat(40)
+  const input = { id: 'a'.repeat(64), sha256: 'a'.repeat(64) }
+  const artifact = { id: 'b'.repeat(64), sha256: 'b'.repeat(64) }
+  const branch = 'feature/demo'
+  const main = { name: 'app', repo, base: 'main', sha, role: 'write', branch }
+  const other = { name: 'lib', repo: 'acme/lib', base: 'dev', sha, role: 'read' }
+  const args = {
+    mode: 'plan',
+    version: 'v1',
+    primary: 'app',
+    task: 'demo',
+    worktree: 'todo-1',
+    entry: sha,
+    repos: [{ ...main, head: sha, artifact: input }, other],
+  }
+  const request = {
+    op: 'plan',
+    id,
+    version: 1,
+    trigger: 'manual',
+    identity,
+    workspace_id: call.workspace_id,
+    run_id: call.run_id,
+    operation_id: call.operation_id,
+    binding: {
+      runtime_id: 'dev',
+      profile_id: 'dev',
+      executor_id: 'dev',
+      account: 'developer',
+      isolated: true,
+      repos: [repo, other.repo],
+    },
+    args,
+  }
+  const planned = await dispatchAiws(registry, request) as Fields
+  assertEquals(planned.imports, [{ ...input, producer: 'github.bundle' }])
+  const layout = {
+    device: 'dev',
+    runtime: 'dev',
+    directory: '/root-of-project/demo',
+    cwd: '.',
+    repos: [main, other],
+  }
+  assertEquals(await checked(request, layout), layout)
+  for (const project of [true, false]) {
+    const accepted = await dispatchAiws(registry, {
+      ...request,
+      id: 'github.accept',
+      binding: { ...request.binding, isolated: false, executor_id: 'ood' },
+      args: { repo, branch, old: sha, head: 'b'.repeat(40), artifact, project },
+    }) as Fields
+    assertEquals(accepted.imports, [{
+      ...artifact,
+      producer: project ? 'coding.project' : 'coding.develop',
+    }])
+  }
 })

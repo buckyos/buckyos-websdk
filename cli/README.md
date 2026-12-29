@@ -132,6 +132,55 @@ A macro requesting resource `transcode` can read its progress with
 child by adding `child: 't-child'`. Results expose phase, outcome and progress. CLI management,
 session credentials, raw RPC and process execution are unavailable to background macros.
 
+### AIWS project worktrees
+
+The system Tool runs `coding.project@1` through the published device grant. The macro supplies a
+version ID, the product repository alias and the confirmed repository records. Each repository has a
+GitHub path, a single directory name, a target branch and a full commit ID. The GitHub executor pins
+the source commits and transfers digest-checked bundles. It retains its GitHub credentials.
+
+1. Call `preview` with only the product repository bundle. An executable `.aiws/prepare` requires a
+   second preview with the approved product commit in `entry`. Without a script the runner uses the
+   built-in single-repository layout. Review the returned repositories, missing grants and working
+   directory before `sync`.
+2. Use `analyze` with the recorded layout to read the last complete version. It holds a shared lock.
+   Sync prepares every detached tree before switching the group under an exclusive version lock.
+3. Call `plan` with the stable task ID in `worktree`, its English name in `task`, the frozen
+   `description` and the proposed repository roles. Confirm the branches before `develop`. Supply the
+   approved runtime in `expected` on first use and the previous runtime in `resume` for a retry.
+   Each write repository produces its own commit bundle when changed. Pass these to
+   `github.accept` with `project: true`.
+4. Run `inspect` on the original device. Uncommitted files, ignored build output and uncollected
+   commits block `handoff` and `reclaim`. After a clean handoff the old directory is frozen. Recreate
+   the same layout on the new device with the original product commit and bundles containing the
+   accepted task branches. Archive and inspect a task before explicitly reclaiming its worktrees.
+
+The runner checks out the approved product commit in a temporary source directory. The executable
+reads a JSON object on stdin containing `phase`, `version`, `versionRoot`, `root`, `primary` and
+`repos`. Task calls add `task`, `worktree` and `description`, with the task name as the sole positional
+argument. During `plan`, print a JSON object such as
+
+```json
+{"cwd":".","repos":[{"name":"app","repo":"example/app","base":"main","role":"write"}]}
+```
+
+Choose `.` or a participating repository name for `cwd`. Task plans also specify a `branch` on each
+`write` entry. Use `read` for a detached dependency and `skip` to omit a tree. A product shell
+repository can omit itself. The runner mounts the prepared group for `apply` and checks the exit
+status and actual Git layout. The script runs in a private root with the approved checkout at
+`/source`, system tools and no network. Only task write repositories are writable.
+
+Use a non-root Linux execution account with Git, the chosen coding tool, and util-linux supporting
+`unshare --map-current-user --keep-caps`, `mount`, `setpriv` and `chroot`. The host must allow
+unprivileged user, mount, PID and network namespaces. The runner stops if it cannot enforce the
+write boundary. Each device keeps its workspace records in `$HOME/.buckyos-aiws-storage`.
+Restore the original mount and workspace marker when identity checks fail. The workspace directory
+contains `git/`, `state/`, `versions/<version>/base/` and `versions/<version>/tasks/<task>/`.
+Changing the execution Agent requires a fresh grant.
+
+Run `deno test -A tests/aiws_project_test.ts` from `cli/` on a compatible host for the local Git
+and mount isolation tests. They use a scripted coding tool and local Git bundles.
+
 ## Verification
 
 ```bash

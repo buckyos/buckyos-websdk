@@ -22,6 +22,8 @@ const policy = new Map<string, string>([
     'github.review',
     'github.candidate',
     'coding.analyze',
+    'coding.project',
+    'coding.worktree',
     'coding.develop',
     'coding.verify',
     'coding.test',
