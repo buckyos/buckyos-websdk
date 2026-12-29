@@ -222,7 +222,6 @@ function bind(id: string, raw: Fields): Binding {
   const isolated = id.startsWith('coding.')
   if (
     b.isolated !== isolated || Boolean(b.node_did) === Boolean(b.executor_id) ||
-    isolated && b.node_did ||
     /^(root|administrator|system)$/i.test(b.account) || !b.repos.length ||
     b.repos.some((r) =>
       !/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_][a-z0-9._-]{0,99}$/i.test(r) || r.includes('..') ||

@@ -57,7 +57,7 @@ Deno.test('Device jobs repeat the resource, account, schedule and parameter chec
   ) await assertRejects(() => validateJob({ ...job, ...patch }))
 })
 
-Deno.test('Coding jobs require isolated executors, pinned branches and digest references', async () => {
+Deno.test('Coding jobs require one isolated device, pinned branches and digest references', async () => {
   const repoData = {
     repo,
     name: 'app',
@@ -73,14 +73,22 @@ Deno.test('Coding jobs require isolated executors, pinned branches and digest re
     binding: isolated,
     args: { primary: 'app', repos: [repoData] },
   }
-  assertEquals(validateJob(target).args, target.args)
-  await assertRejects(() => validateJob({ ...target, binding }))
-  await assertRejects(() =>
-    validateJob({
-      ...target,
-      binding: { ...isolated, executor_id: undefined, node_did: 'did:web:test' },
-    })
-  )
+  const { executor_id, ...profile } = isolated
+  const node = { ...profile, node_did: 'did:web:ood.example.com' }
+  for (const device of [isolated, node]) {
+    const request = { ...target, binding: device }
+    const validated = validateJob(request)
+    assertEquals(validated.binding, { ...device, repos: [repo] })
+    assertEquals(validated.args, target.args)
+    await assertRejects(() => validateJob({ ...request, trigger: 'schedule' }), 'COMMAND_DENIED')
+    await assertRejects(
+      () => validateJob({ ...target, binding: { ...device, isolated: false } }),
+      'COMMAND_DENIED',
+    )
+  }
+  for (const invalid of [profile, { ...node, executor_id }, { ...node, account: 'root' }]) {
+    await assertRejects(() => validateJob({ ...target, binding: invalid }), 'COMMAND_DENIED')
+  }
   for (
     const extra of [
       { repo: 'acme/mirror' },
