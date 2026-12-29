@@ -430,11 +430,14 @@ describe('canonical AICC contract', () => {
       provider_profile_id: 'openai', protocol_adapter_id: 'openai-responses', base_url: 'https://example.test', enabled: true,
       auth: { mode: 'api_key', configured: true }, inventory: { state: 'loaded', model_count: 1, filtered_capabilities: [] },
       health: { state: 'healthy' } }
+    const assigned: ProviderInstanceView = { ...provider, provider_instance_name: 'sn-aicc-provider', provider_profile_id: 'zone-aicc',
+      base_url: 'https://sn.example.test/kapi/aicc', auth: { mode: 'dynamic_login', configured: true },
+      upstream: { state: 'ready', base_url: 'https://aicc-2.example.test/kapi/aicc', recharge_url: 'https://sn.example.test/recharge' } }
     const catalogEntry: ProviderCatalogEntry = { provider_profile_id: 'glm', display_name: 'GLM', base_url: 'https://example.test',
       protocol_adapter_id: 'glm-chat', extra_protocol_adapters: ['openai-embeddings', 'glm-video'], state_namespace: 'glm' }
     const trace: AiccRouteTraceEvent = { trace_id: 'trace-1', tenant_id: 'tenant-1', task_id: 'task-1',
       request_model: 'llm.chat', api_type: 'llm', route_trace_json: { attempts: [] }, created_at_ms: 1 }
-    for (const value of [resource, money, query, overlay, route, inference, error, provider, catalogEntry, trace]) {
+    for (const value of [resource, money, query, overlay, route, inference, error, provider, assigned, catalogEntry, trace]) {
       expect(JSON.parse(JSON.stringify(value))).toEqual(value)
     }
   })
