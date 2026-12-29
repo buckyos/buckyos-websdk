@@ -2018,6 +2018,17 @@ export interface ProviderInstanceHealthView {
     state: ProviderInstanceHealthState;
     checked_at_ms?: number;
 }
+/** What the SN last answered about the AICC it assigned to this Zone (`provider.profile`). */
+export type ProviderUpstreamState = 'ready' | 'pending' | 'switching' | 'blocked' | 'ineligible';
+export interface ProviderUpstreamView {
+    state: ProviderUpstreamState;
+    /** The AICC that serves this Zone; only when `ready`. */
+    base_url?: string;
+    recharge_url?: string;
+    manage_url?: string;
+    /** The SN's own words for a state that is not `ready`. */
+    message?: string;
+}
 export interface ProviderInstanceView {
     discovered_model_ids?: string[];
     rules_catalog?: JsonValue;
@@ -2033,6 +2044,8 @@ export interface ProviderInstanceView {
     base_url: string;
     enabled: boolean;
     marked_faulty?: boolean;
+    /** Only on a BuckyOS AICC instance whose address is an SN (`sn-aicc-provider`), also while it has no models. */
+    upstream?: ProviderUpstreamView;
     auth: ProviderInstanceAuthView;
     inventory: ProviderInstanceInventoryView;
     health: ProviderInstanceHealthView;
