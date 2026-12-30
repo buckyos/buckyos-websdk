@@ -130,7 +130,71 @@ For media progress, bind `task.get` to `{"task_id":"t-parent","children":["t-chi
 A macro requesting resource `transcode` can read its progress with
 `await aiws.buckyos.command('task.get', { resource: 'transcode' })` and request the approved direct
 child by adding `child: 't-child'`. Results expose phase, outcome and progress. CLI management,
-session credentials, raw RPC and process execution are unavailable to background macros.
+session credentials, raw RPC and direct access to the host process are unavailable to background
+macros. These native commands use the delegated Agent session without any device operations. A bucket
+reference carries no authority. Reading it requires current permission on the underlying object.
+
+### External programs and file copies
+
+Grant `external.run` separately for each approved invocation template. A grant for a prepared
+development account could look like this.
+
+```json
+{
+  "id": "external.run",
+  "version": 1,
+  "resource": "dev",
+  "agent": "jarvis.example.com",
+  "max_calls": 1,
+  "schedule": false,
+  "binding": {
+    "runtime_id": "dev",
+    "executor_id": "builder-1",
+    "profile_id": "exec-builder",
+    "account": "builder",
+    "uid": 1002,
+    "root": "/home/builder",
+    "cwd": "work",
+    "program": "git",
+    "argv": ["clone", "--", "https://example.com/team/app.git", {"param":"directory","type":"id"}],
+    "env": {},
+    "timeout_ms": 600000,
+    "max_output_bytes": 65536
+  }
+}
+```
+
+Use `node_did` in place of `executor_id` on a Zone node. Set `account` to the OS account name and
+`uid` to the device-reported UID. Omit `uid` only on a device that reports none. The root must match
+an existing profile root. The relative working directory must already exist. Running a program grants
+access to that account's local files and credentials. Use an isolated account for candidate code and
+keep secrets off the command line and out of the grant. The profile needs Exec, Query and Cancel.
+Existing AIWS job profiles cannot provide these rights. Rebind, review and publish before running.
+
+The macro calls
+`await aiws.buckyos.command('external.run', {resource:'dev', directory:'checkout-1'})`.
+Each declared parameter fills exactly one argument. Use `id` for a short identifier,
+`{"param":"mode","type":"enum","values":["check","report"]}` for fixed choices or
+`{"param":"request","type":"json"}` for an object serialized as data to a trusted tool.
+The tool must validate its input and must never evaluate the argument as code. All other arguments
+are literal. An invocation starts one program with the selected environment overrides. Git handles
+the download on the device. An existing checkout can be tested by granting the test script directly.
+
+The receipt reports `state`, `exit_code`, `signal`, `duration_ms`, `stdout`, `stderr`, per-stream
+truncation flags, `store_id` and `op_id`. A nonzero exit is still an `exited` process. The macro decides
+whether that outcome is acceptable. Use `resume` to check an interrupted operation under its original
+IDs. Use `retry-write` for a result conflict.
+
+To transfer a file, grant `file.copy@1` on another resource. Bind the destination device with the
+same device identity fields and root, then add a `source` object with the corresponding source fields,
+`from` and `to` paths relative to those roots and `max_bytes` up to 256 MiB. A final `{sha256}`
+component can name the approved digest. Both parent directories must exist. The source needs Stat,
+Read and Query. The destination needs Stat, Write, Rename and Query. Call
+`await aiws.buckyos.command('file.copy', {resource:'signingInput', sha256, size})` with a lowercase
+SHA-256 digest and optional expected length. The source and received file are checked before
+completion. Continue only after a `completed` receipt. Running a second command never transfers
+files. A legacy plan that requires implicit imports now returns `COMMAND_REBIND_REQUIRED`. Existing
+in-flight receipts can still be checked.
 
 ### Reading GitHub issues
 
@@ -147,26 +211,13 @@ which returns an empty list and `truncated: false`.
 
 ### AIWS project worktrees
 
-The system Tool runs `coding.project@1` through the published device grant. The macro supplies a
-version ID, the product repository alias and the confirmed repository records. Each repository has a
-GitHub path, a single directory name, a target branch and a full commit ID. The GitHub executor pins
-the source commits and transfers digest-checked bundles. It retains its GitHub credentials.
-
-1. Call `preview` with only the product repository bundle. An executable `.aiws/prepare` requires a
-   second preview with the approved product commit in `entry`. Without a script the runner uses the
-   built-in single-repository layout. Review the returned repositories, missing grants and working
-   directory before `sync`.
-2. Use `analyze` with the recorded layout to read the last complete version. It holds a shared lock.
-   Sync prepares every detached tree before switching the group under an exclusive version lock.
-3. Call `plan` with the stable task ID in `worktree`, its English name in `task`, the frozen
-   `description` and the proposed repository roles. Confirm the branches before `develop`. Supply the
-   approved runtime in `expected` on first use and the previous runtime in `resume` for a retry.
-   Each write repository produces its own commit bundle when changed. Pass these to
-   `github.accept` with `project: true`.
-4. Run `inspect` on the original device. Uncommitted files, ignored build output and uncollected
-   commits block `handoff` and `reclaim`. After a clean handoff the old directory is frozen. Recreate
-   the same layout on the new device with the original product commit and bundles containing the
-   accepted task branches. Archive and inspect a task before explicitly reclaiming its worktrees.
+The Vibe Coding project tool in `cli/runtime/vibe.ts` is an optional program installed on a
+prepared device. Grant its invocation through `external.run`. Pin the role and absolute configuration
+path before the single JSON parameter. The device configuration identifies the account, workspace,
+allowed actions and local checkout paths with their approved branches. The tool handles Git,
+repository layout, isolation and locks. Preview the primary checkout, approve the prepare script
+at its exact commit, then sync and develop on the same device. Keep incomplete worktrees while
+reconciling interrupted calls. Authorize publishing, GitHub operations and file copies separately.
 
 The runner checks out the approved product commit in a temporary source directory. The executable
 reads a JSON object on stdin containing `phase`, `version`, `versionRoot`, `root`, `primary` and
@@ -186,7 +237,7 @@ status and actual Git layout. The script runs in a private root with the approve
 Use a non-root Linux execution account with Git, the chosen coding tool, and util-linux supporting
 `unshare --map-current-user --keep-caps`, `mount`, `setpriv` and `chroot`. The host must allow
 unprivileged user, mount, PID and network namespaces. The runner stops if it cannot enforce the
-write boundary. Each device keeps its workspace records in `$HOME/.buckyos-aiws-storage`.
+write boundary. The tool keeps its workspace records under the approved working directory.
 Restore the original mount and workspace marker when identity checks fail. The workspace directory
 contains `git/`, `state/`, `versions/<version>/base/` and `versions/<version>/tasks/<task>/`.
 Changing the execution Agent requires a fresh grant.

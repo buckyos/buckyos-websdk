@@ -1,10 +1,16 @@
 import { buckyos } from 'buckyos/node'
-import { type AiwsCommand, aiwsContract, checkAiwsRpc, objectSchema } from './aiws_policy.ts'
+import {
+  type AiwsCommand,
+  aiwsContract,
+  aiwsPolicy,
+  checkAiwsRpc,
+  objectSchema,
+} from './aiws_policy.ts'
 import { authenticatedSession } from './auth.ts'
 import { validateSchema } from './argv.ts'
 import type { AiwsTrigger, JsonSchema } from './command.ts'
 import type { CommandContext } from './context.ts'
-import { normalizeError, ToolError, UsageError } from './errors.ts'
+import { normalizeError, sanitizeMessage, ToolError, UsageError } from './errors.ts'
 import type { CommandRegistry } from './registry.ts'
 import {
   resolveServiceUrl,
@@ -222,13 +228,15 @@ export async function dispatchAiws(
   const contract = aiwsContract(command)
   if (req.op === 'preview') {
     if ((req.max_calls as number) > contract.max_calls) restricted()
-    input(req.args, contract.input_schema, 'args')
+    const args = input(req.args, contract.input_schema, 'args')
+    command.aiws.preview?.(args)
     return { simulated: true }
   }
   const binding = command.aiws.bind(input(req.binding, contract.resource_schema, 'binding'))
   validateSchema(binding, contract.resource_schema, 'binding')
   if (req.op === 'bind') return binding
-  if ((req.op === 'execute' && contract.device) || (req.op === 'plan' && !contract.device)) {
+  const { kind } = aiwsPolicy(command)
+  if ((req.op === 'execute' && kind !== 'krpc') || (req.op === 'plan' && kind !== 'job')) {
     restricted()
   }
   if (!contract.triggers.includes(req.trigger as AiwsTrigger)) {
@@ -237,7 +245,9 @@ export async function dispatchAiws(
   const args = input(req.args, contract.input_schema, 'args')
   const resolved = command.aiws.resolve?.(binding, args, req.trigger as AiwsTrigger) ?? args
   validateSchema(resolved, command.inputSchema, 'input')
-  if (req.op === 'validate') return { contract }
+  if (req.op === 'validate') {
+    return kind === 'external' ? { contract, process: resolved } : { contract }
+  }
   let data = req.result
   if (req.op !== 'check') {
     const ctx = context(command, req, binding, testClient)
@@ -253,13 +263,23 @@ export async function dispatchAiws(
 }
 
 export function aiwsError(error: unknown) {
-  const code = normalizeError(error).code
+  const { code, message } = normalizeError(error)
+  if (error instanceof Error && error.name === 'RPCError') {
+    const wire = (error as { code?: unknown }).code
+    return {
+      ok: false,
+      error: {
+        code: typeof wire === 'string' && /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(wire) ? wire : code,
+        message: sanitizeMessage(error.message.replace(/^RPC call error: /, '')).slice(0, 1000),
+      },
+    }
+  }
   return {
     ok: false,
     error: {
       code,
-      message: error instanceof UsageError && code !== 'SCHEMA_VALIDATION_FAILED'
-        ? error.message
+      message: error instanceof ToolError && code !== 'SCHEMA_VALIDATION_FAILED'
+        ? message
         : `AIWS command failed (${code})`,
     },
   }

@@ -22,6 +22,7 @@ export async function callService<T = unknown>(
   try {
     return await ctx.clients.call<T>(service, method, params, rpcOptions(ctx))
   } catch (error) {
+    if (ctx.aiws && error instanceof Error && error.name === 'RPCError') throw error
     const message = error instanceof Error ? error.message : String(error)
     const stable = message.match(/\b((?:TASK|AUDIT|DIAGNOSTIC|LOG)_[A-Z0-9_]+):/)
     if (stable) throw new ToolError(stable[1], message)

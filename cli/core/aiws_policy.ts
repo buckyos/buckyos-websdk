@@ -3,10 +3,20 @@ import { ToolError } from './errors.ts'
 
 export type AiwsCommand = RegisteredCommand & { aiws: AiwsAdmission }
 
-const policy = new Map<string, string>([
-  ['system.info@1', 'control-panel/system.buckyos_info.get'],
-  ['bucket.ls@1', 'nfs-server/bucket.list_objects'],
-  ['task.get@1', 'task-manager/get_task'],
+type Policy =
+  | { kind: 'krpc'; resource: string; rpc: string }
+  | { kind: 'job' | 'external' | 'transfer'; resource: string }
+
+const policy = new Map<string, Policy>([
+  ['system.info@1', {
+    kind: 'krpc',
+    resource: 'zone',
+    rpc: 'control-panel/system.buckyos_info.get',
+  }],
+  ['bucket.ls@1', { kind: 'krpc', resource: 'bucket', rpc: 'nfs-server/bucket.list_objects' }],
+  ['task.get@1', { kind: 'krpc', resource: 'task', rpc: 'task-manager/get_task' }],
+  ['external.run@1', { kind: 'external', resource: 'external' }],
+  ['file.copy@1', { kind: 'transfer', resource: 'transfer' }],
   ...[
     'github.status',
     'github.issues',
@@ -27,7 +37,7 @@ const policy = new Map<string, string>([
     'coding.develop',
     'coding.verify',
     'coding.test',
-  ].map((id): [string, string] => [`${id}@1`, 'device']),
+  ].map((id): [string, Policy] => [`${id}@1`, { kind: 'job', resource: id.split('.')[0] }]),
 ])
 
 export function admitted(command: RegisteredCommand): command is AiwsCommand {
@@ -37,16 +47,29 @@ export function admitted(command: RegisteredCommand): command is AiwsCommand {
     !command.requiresSession || command.execution === 'local' || command.asyncMode === 'stream'
   ) return false
   const rule = policy.get(`${command.module}.${command.verb}@${a.version}`)
-  return !!rule && (rule === 'device') === !!a.device && Number.isSafeInteger(a.version) &&
+  if (!rule || (rule.kind !== 'krpc') !== !!a.device || a.resource_kind !== rule.resource) {
+    return false
+  }
+  if (rule.kind !== 'job') {
+    const expected = rule.kind === 'krpc' ? 'read' : rule.kind === 'external' ? 'execute' : 'write'
+    if (a.effect !== expected) return false
+  }
+  return Number.isSafeInteger(a.version) &&
     [a.max_calls, a.timeout_ms, a.max_result_bytes].every((n) =>
       Number.isSafeInteger(n) && n > 0
     ) &&
     (a.effect === 'read' || !a.triggers.includes('schedule'))
 }
 
-export function checkAiwsRpc(command: AiwsCommand, service: string, method: string): void {
+export function aiwsPolicy(command: AiwsCommand): Policy {
   const rule = policy.get(`${command.module}.${command.verb}@${command.aiws.version}`)
-  if (!rule || rule === 'device' || rule !== `${service}/${method}`) {
+  if (!rule) throw new ToolError('COMMAND_DENIED', 'unknown command policy')
+  return rule
+}
+
+export function checkAiwsRpc(command: AiwsCommand, service: string, method: string): void {
+  const rule = aiwsPolicy(command)
+  if (rule.kind !== 'krpc' || rule.rpc !== `${service}/${method}`) {
     throw new ToolError('COMMAND_DENIED', 'service operation is unavailable to this command')
   }
 }

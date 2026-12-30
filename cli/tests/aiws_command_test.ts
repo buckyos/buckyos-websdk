@@ -428,7 +428,7 @@ Deno.test('device jobs carry structured approved data and cannot execute as Zone
   assertEquals(calls, [])
 })
 
-Deno.test('coding.worktree imports one github.bundle per repository on a managed node', async () => {
+Deno.test('coding.worktree refuses implicit imports and still verifies in-flight legacy receipts', async () => {
   const registry = createAiwsRegistry()
   const id = 'coding.worktree'
   const contract = registry.aiwsCatalog().find((c) => c.id === id)
@@ -468,12 +468,7 @@ Deno.test('coding.worktree imports one github.bundle per repository on a managed
     },
     args: { mode: 'plan', task: 'fix-app', primary: 'app', repos, tool: 'codex', prompt: 'Plan' },
   }
-  const { job, imports } = await dispatchAiws(registry, request) as {
-    job: Fields
-    imports: unknown[]
-  }
-  assertEquals(job.args, request.args)
-  assertEquals(imports, repos.map(({ artifact }) => ({ ...artifact, producer: 'github.bundle' })))
+  await assertRejects(() => dispatchAiws(registry, request), 'COMMAND_REBIND_REQUIRED')
   const result = { device: 'dev', directory: 'tasks/fix-app', text: 'A plan' }
   assertEquals(await checked(request, result), result)
   await assertRejects(
@@ -503,7 +498,7 @@ Deno.test('preview validates a public schema without invoking its handler or obt
   assertEquals(effects, 0)
 })
 
-Deno.test('Project planning passes only declared bundles and accepts each project receipt', async () => {
+Deno.test('Legacy project receipts still validate but new bundle handoffs require explicit authorization', async () => {
   const registry = createAiwsRegistry()
   const id = 'coding.project'
   const contract = registry.aiwsCatalog().find((entry) => entry.id === id)
@@ -549,8 +544,7 @@ Deno.test('Project planning passes only declared bundles and accepts each projec
     },
     args,
   }
-  const planned = await dispatchAiws(registry, request) as Fields
-  assertEquals(planned.imports, [{ ...input, producer: 'github.bundle' }])
+  await assertRejects(() => dispatchAiws(registry, request), 'COMMAND_REBIND_REQUIRED')
   const layout = {
     device: 'dev',
     runtime: 'dev',
@@ -560,15 +554,320 @@ Deno.test('Project planning passes only declared bundles and accepts each projec
   }
   assertEquals(await checked(request, layout), layout)
   for (const project of [true, false]) {
-    const accepted = await dispatchAiws(registry, {
-      ...request,
-      id: 'github.accept',
-      binding: { ...request.binding, isolated: false, executor_id: 'ood' },
-      args: { repo, branch, old: sha, head: 'b'.repeat(40), artifact, project },
-    }) as Fields
-    assertEquals(accepted.imports, [{
-      ...artifact,
-      producer: project ? 'coding.project' : 'coding.develop',
-    }])
+    await assertRejects(() =>
+      dispatchAiws(registry, {
+        ...request,
+        id: 'github.accept',
+        binding: { ...request.binding, isolated: false, executor_id: 'ood' },
+        args: { repo, branch, old: sha, head: 'b'.repeat(40), artifact, project },
+      }), 'COMMAND_REBIND_REQUIRED')
+  }
+})
+
+const dev = {
+  runtime_id: 'dev',
+  profile_id: 'builder',
+  executor_id: 'dev-01',
+  account: 'builder',
+  uid: 1002,
+  root: '/home/builder',
+}
+const external = {
+  op: 'validate',
+  id: 'external.run',
+  version: 1,
+  trigger: 'manual',
+  binding: {
+    ...dev,
+    program: 'git',
+    cwd: 'work',
+    env: { LANG: 'C' },
+    argv: ['clone', '--', 'https://example.com/project.git', { param: 'directory', type: 'id' }],
+    timeout_ms: 60000,
+    max_output_bytes: 4096,
+  },
+  args: { directory: 'checkout-1' },
+}
+
+Deno.test('external.run resolves one process from the grant without invoking a handler', async () => {
+  const registry = createAiwsRegistry()
+  const { clients, calls } = mock({})
+  const catalog = registry.aiwsCatalog()
+  const contract = catalog.find((item) => item.id === 'external.run')
+  assert(contract && contract.device && contract.resource_kind === 'external')
+  assertEquals(contract.triggers, ['manual'])
+  assertEquals(catalog.filter((c) => !c.device).map((c) => c.id), [
+    'bucket.ls',
+    'system.info',
+    'task.get',
+  ])
+  assertEquals(await dispatchAiws(registry, external, clients), {
+    contract,
+    process: {
+      program: 'git',
+      argv: ['clone', '--', 'https://example.com/project.git', 'checkout-1'],
+      cwd: 'work',
+      env: { LANG: 'C' },
+      timeout_ms: 60000,
+      max_output_bytes: 4096,
+    },
+  })
+  for (const op of ['execute', 'plan']) {
+    const { workspace_id, run_id, operation_id, identity } = call
+    await assertRejects(() =>
+      dispatchAiws(registry, {
+        ...(op === 'execute' ? call : { workspace_id, run_id, operation_id, identity }),
+        ...external,
+        op,
+      }, clients), 'COMMAND_DENIED')
+  }
+  await assertRejects(() => dispatchAiws(registry, { ...external, version: 2 }), 'COMMAND_VERSION')
+  await assertRejects(
+    () => dispatchAiws(registry, { ...external, trigger: 'schedule' }),
+    'TRIGGER_DENIED',
+  )
+  const arg = { param: 'value', type: 'json' }
+  const choose = { param: 'routine', type: 'enum', values: ['preview', 'apply'] }
+  const script = {
+    ...external,
+    args: { value: { query: '$(echo hello) " \n ; ls' }, routine: 'preview' },
+    binding: {
+      ...external.binding,
+      program: 'deno',
+      argv: ['run', '--cached-only', '/tools/project.ts', choose, arg],
+    },
+  }
+  const { process: proc } = await dispatchAiws(registry, script, clients) as { process: Fields }
+  assertEquals(proc.argv, [
+    'run',
+    '--cached-only',
+    '/tools/project.ts',
+    'preview',
+    JSON.stringify(script.args.value),
+  ])
+  for (const patch of [{ routine: 'admin' }, { value: 'text' }, { value: [] }, { value: null }]) {
+    await assertRejects(
+      () => dispatchAiws(registry, { ...script, args: { ...script.args, ...patch } }),
+      'COMMAND_DENIED',
+    )
+  }
+  assertEquals(calls, [])
+  const run = registry.get('external', 'run')
+  run.aiws = { ...run.aiws!, resource_kind: 'transfer' }
+  assert(!registry.aiwsCatalog().some((item) => item.id === external.id))
+  await assertRejects(() => dispatchAiws(registry, external), 'COMMAND_DENIED')
+})
+
+Deno.test('external.run refuses profile upgrades, identity changes, shell templates and parameter injection', async () => {
+  const registry = createAiwsRegistry()
+  const bind = (patch: Fields) =>
+    dispatchAiws(registry, {
+      op: 'bind',
+      id: external.id,
+      version: 1,
+      binding: { ...external.binding, ...patch },
+    })
+  for (
+    const patch of [
+      { profile_id: 'aiws-ws-' + 'f'.repeat(32) },
+      { node_did: 'did:web:ood' },
+      { account: ' ' },
+      { cwd: '../tmp' },
+      { cwd: 'a/../../bin' },
+      { cwd: 'C:\\secret' },
+      { root: 'work' },
+      { root: '/tmp/../bin' },
+      { program: '/bin/sh' },
+      { program: 'C:\\Windows\\System32\\cmd.exe' },
+      { program: 'script.cmd' },
+      { program: 'node', argv: ['-e', { param: 'script', type: 'id' }] },
+      { argv: [{ param: 'program', type: 'id' }] },
+      { argv: [{ param: 'branch', type: 'enum', values: ['--help'] }] },
+      { argv: [{ param: 'branch', type: 'enum' }] },
+      { argv: ['a\0b'] },
+      { env: { TOKEN: 'example' } },
+      { env: { BUCKYOS_ROOT: '/tmp' } },
+      { env: { CONFIG: 1 } },
+      { env: { 'PATH=': 'tools' } },
+      { env: { 'NAME': 'a\0b' } },
+    ]
+  ) await assertRejects(() => bind(patch), 'COMMAND_DENIED')
+  for (
+    const patch of [
+      { timeout_ms: 0 },
+      { max_output_bytes: 131073 },
+      { uid: -1 },
+      { shell: true },
+      { argv: [{ param: 'branch', type: 'text' }] },
+      { argv: [{ param: 'branch', type: 'id', option: '-c' }] },
+    ]
+  ) await assertRejects(() => bind(patch), 'SCHEMA_VALIDATION_FAILED')
+  for (
+    const directory of [
+      '--help',
+      '..',
+      'dir/sub',
+      'dir; rm',
+      '$(id)',
+      'a b',
+      'a\n',
+      '..\\root',
+      0,
+      null,
+    ]
+  ) {
+    await assertRejects(
+      () => dispatchAiws(registry, { ...external, args: { directory } }),
+      'COMMAND_DENIED',
+    )
+  }
+  for (
+    const key of [
+      'program',
+      'argv',
+      'env',
+      'cwd',
+      'endpoint',
+      'identity',
+      'profile_id',
+      'token',
+      'runtime_id',
+      '__proto__',
+    ]
+  ) {
+    const args = { ...external.args, [key]: 'bad' }
+    await assertRejects(() => dispatchAiws(registry, { ...external, args }), 'COMMAND_DENIED')
+    await assertRejects(
+      () =>
+        dispatchAiws(registry, { op: 'preview', id: external.id, version: 1, args, max_calls: 1 }),
+      'COMMAND_DENIED',
+    )
+  }
+})
+
+Deno.test('external command receipts retain nonzero exits, bounded streams and distinct terminal states', async () => {
+  const result = {
+    state: 'exited',
+    stdout: 'out',
+    stderr: 'err',
+    exit_code: 7,
+    signal: null,
+    truncated: true,
+    stdout_truncated: false,
+    stderr_truncated: true,
+    duration_ms: 217,
+    store_id: 'store',
+    op_id: 'op',
+  }
+  assertEquals(await checked(external, result), result)
+  for (const state of ['not_dispatched', 'refused', 'start_failed', 'timed_out', 'cancelled']) {
+    const receipt = {
+      ...result,
+      state,
+      exit_code: null,
+      store_id: state === 'not_dispatched' ? '' : 'store',
+      error: { code: 'ERROR', detail: 'device failure' },
+    }
+    assertEquals(await checked(external, receipt), receipt)
+  }
+  const signalled = { ...result, exit_code: null, signal: 9 }
+  assertEquals(await checked(external, signalled), signalled)
+  for (
+    const patch of [{ state: 'refused' }, { exit_code: null }, { truncated: false }, {
+      stderr: '字'.repeat(1366),
+    }, { store_id: '' }]
+  ) {
+    await assertRejects(() => checked(external, { ...result, ...patch }), 'COMMAND_DENIED')
+  }
+  await assertRejects(
+    () => checked(external, { ...result, token: 'hidden' }),
+    'SCHEMA_VALIDATION_FAILED',
+  )
+})
+
+Deno.test('file.copy verifies both roots and checks declared and measured sizes and digest', async () => {
+  const registry = createAiwsRegistry()
+  const sha256 = 'a'.repeat(64)
+  const copy = {
+    ...external,
+    id: 'file.copy',
+    args: { sha256, size: 10 },
+    binding: {
+      ...dev,
+      source: { ...dev, executor_id: 'build-01', root: '/build' },
+      from: 'out/{sha256}',
+      to: 'in/package',
+      max_bytes: 10,
+    },
+  }
+  const { contract } = await dispatchAiws(registry, copy) as { contract: Fields }
+  assertEquals(contract.resource_kind, 'transfer')
+  const result = {
+    state: 'completed',
+    sha256,
+    size: 10,
+    bytes_copied: 5,
+    store_id: 'store',
+    op_id: 'op',
+  }
+  assertEquals(await checked(copy, result), result)
+  const autoSize = { ...copy, args: { sha256 } }
+  assertEquals(await checked(autoSize, result), result)
+  for (const patch of [{ size: 11 }, { sha256: 'b'.repeat(64) }, { bytes_copied: 11 }]) {
+    await assertRejects(() => checked(autoSize, { ...result, ...patch }), 'COMMAND_DENIED')
+  }
+  for (
+    const patch of [
+      { source: { ...dev, root: '../a' } },
+      { profile_id: 'aiws-ws-legacy' },
+      { to: 'C:/system/file' },
+      { from: 'file/../../secret' },
+      { to: 'dst/../sub' },
+      { from: 'out/{path}' },
+      { to: 'out/{sha256}/final' },
+    ]
+  ) {
+    await assertRejects(
+      () => dispatchAiws(registry, { ...copy, binding: { ...copy.binding, ...patch } }),
+      'COMMAND_DENIED',
+    )
+  }
+  for (const args of [{ sha256, size: 11 }, { sha256: 'z'.repeat(64) }]) {
+    await assertRejects(() => dispatchAiws(registry, { ...copy, args }), 'COMMAND_DENIED')
+  }
+  await assertRejects(
+    () => dispatchAiws(registry, { ...copy, args: { sha256, to: 'bad' } }),
+    'SCHEMA_VALIDATION_FAILED',
+  )
+})
+
+Deno.test('wire service failures retain the original code and redacted message', async () => {
+  const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen: () => {} }, async (req) => {
+    const body = await req.json()
+    return Response.json({
+      sys: [body.sys[0]],
+      error: 'TASK_REFUSED: permission_denied: release bucket, token ' + call.token,
+      code: 'access_denied',
+      data: { session_token: call.token },
+    })
+  })
+  try {
+    const endpoint = 'http://127.0.0.1:' + server.addr.port
+    const failure = await dispatchAiws(createAiwsRegistry(), {
+      ...call,
+      endpoint,
+      id: 'bucket.ls',
+      binding: { target },
+      args: {},
+    }).catch(aiwsError)
+    assertEquals(failure, {
+      ok: false,
+      error: {
+        code: 'access_denied',
+        message: 'TASK_REFUSED: permission_denied: release bucket, token [REDACTED_TOKEN]',
+      },
+    })
+  } finally {
+    await server.shutdown()
   }
 })

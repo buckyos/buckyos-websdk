@@ -357,7 +357,7 @@ function checkWorktree(a: Fields, repos: { name: string; repo: string }[], prima
   ) refused()
 }
 
-function checkProject(a: Fields, repos: Fields[], primary: Fields) {
+function checkProject(a: Fields, repos: Fields[], primary: Fields, local: boolean) {
   const safe = (value: unknown) =>
     typeof value === 'string' &&
     /^[a-z][a-z0-9-]{0,47}$/.test(value) && !value.endsWith('-') &&
@@ -389,11 +389,16 @@ function checkProject(a: Fields, repos: Fields[], primary: Fields) {
     if (task && mode !== 'plan' && r.role === 'write' && (!r.branch || !r.head)) refused()
     const bundle = mode === 'preview' || (mode === 'plan' && r === primary) ||
       (['develop', 'sync'].includes(mode) && (r.role !== 'skip' || r === primary))
-    if (bundle !== !!r.artifact) refused()
+    if (local) {
+      if (
+        r.artifact ||
+        (!r.sha && (mode !== 'preview' && mode !== 'sync' || r === primary && a.entry))
+      ) refused()
+    } else if (bundle !== !!r.artifact) refused()
   }
 }
 
-function resolve(id: string, b: Binding, a: Fields): Fields {
+function resolve(id: string, b: Binding, a: Fields, local = false): Fields {
   const check = (data: Fields) => {
     if ('repo' in data && !b.repos.includes(String(data.repo).toLowerCase())) refused()
     for (const k of ['head', 'old', 'base_sha', 'sha']) {
@@ -446,9 +451,55 @@ function resolve(id: string, b: Binding, a: Fields): Fields {
     for (const r of a.repos) check(r)
     if (id === 'coding.worktree') checkWorktree(a, a.repos, primary)
     if (id === 'coding.verify' && !a.repos.some((r) => r.branches.length)) refused()
-    if (id === 'coding.project') checkProject(a, a.repos, primary)
+    if (id === 'coding.project') checkProject(a, a.repos, primary, local)
   }
   return a
+}
+
+export function validateVibeInput(id: string, b: Binding, args: Fields) {
+  const project = {
+    ...projectInput,
+    properties: {
+      ...projectInput.properties,
+      repos: list(
+        obj({ name: repoAlias, repo, base, sha, role: projectRepo.role, branch, head }, [
+          'sha',
+          'role',
+          'branch',
+          'head',
+        ]),
+        40,
+      ),
+    },
+  }
+  const worktree = definitions['coding.worktree'][0]
+  const schemas: Record<string, JsonSchema> = {
+    project,
+    prepare: obj({ repo, base, branch }),
+    worktree: {
+      ...worktree,
+      properties: { ...worktree.properties, repos: list(obj({ name: repoAlias, repo, base }), 40) },
+    },
+    develop: obj({ tool, prompt: str, os, repo, branch, head, worktree: short, resume: short }, [
+      'resume',
+    ]),
+    analyze: obj({ tool, prompt: str }),
+    verify: obj({
+      primary: short,
+      repos: list(obj({ name: short, repo, base, sha, branches }, ['sha']), 40),
+    }),
+    review: obj({ tool, prompt: str, repo, base, number, head }),
+    push: obj(target),
+    propose: definitions['github.propose'][0],
+    test: definitions['coding.test'][0],
+  }
+  if (!Object.hasOwn(schemas, id)) refused()
+  validateSchema(args, schemas[id], 'args')
+  resolve('coding.' + id, bind('coding.project', b), args, true)
+  if (
+    id === 'develop' &&
+    !/^wt\.[a-z][a-z0-9-]{0,47}\.[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(String(args.worktree))
+  ) refused()
 }
 
 export function validateJob(value: unknown): Job {
@@ -520,23 +571,14 @@ export function aiwsDeviceModules(): CommandModule[] {
       },
       handler(ctx, args) {
         const job = validateJob({ ...ctx.aiws, id, version: 1, args })
-        const source: Record<string, string> = {
-          'coding.analyze': 'github.pull',
-          'coding.project': 'github.bundle',
-          'coding.worktree': 'github.bundle',
-          'coding.develop': 'github.bundle',
-          'coding.verify': 'github.bundle',
-          'coding.test': 'github.candidate',
-          'github.accept': args.project ? 'coding.project' : 'coding.develop',
-        }
         const inputs = Array.isArray(args.repos) ? args.repos : [args]
-        const imports = source[id]
-          ? inputs.filter((entry) => entry.artifact).map((entry) => ({
-            ...entry.artifact,
-            producer: source[id],
-          }))
-          : []
-        return Promise.resolve({ job, imports })
+        if (inputs.some((entry) => typeof entry.artifact === 'object')) {
+          throw new UsageError(
+            'COMMAND_REBIND_REQUIRED',
+            'File imports are disabled. Bind an explicit file.copy or a local project tool and publish again.',
+          )
+        }
+        return Promise.resolve({ job, imports: [] })
       },
     })),
   }))

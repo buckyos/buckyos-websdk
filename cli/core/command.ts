@@ -26,6 +26,7 @@ export interface AiwsAdmission {
   max_result_bytes: number
   recovery: 'retry' | 'query' | 'verify'
   bind(binding: Fields): Fields
+  preview?(args: Fields): void
   resolve?(binding: Fields, args: Fields, trigger: AiwsTrigger): Fields
   project?(result: Fields, binding: Fields, input: Fields): Fields
 }

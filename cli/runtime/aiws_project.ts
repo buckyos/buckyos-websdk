@@ -116,7 +116,14 @@ export async function projectRoot(job: Job, root: string, io: IO) {
   }
 }
 
-export async function runProject(job: Job, root: string, tmp: string, device: string, io: IO) {
+export async function runProject(
+  job: Job,
+  root: string,
+  tmp: string,
+  device: string,
+  io: IO,
+  local = false,
+) {
   const { args: a } = job
   const locks: Deno.FsFile[] = []
   async function acquire(label: string, exclusive = true) {
@@ -154,7 +161,7 @@ export async function runProject(job: Job, root: string, tmp: string, device: st
         })
         await objects.lock(true)
       }
-      return await project(job, root, tmp, device, io, releaseObjects)
+      return await project(job, root, tmp, device, io, releaseObjects, local)
     } finally {
       releaseObjects()
     }
@@ -170,6 +177,7 @@ async function project(
   device: string,
   io: IO,
   releaseObjects: () => void,
+  local: boolean,
 ) {
   const {
     checked,
@@ -320,7 +328,7 @@ async function project(
   const journal = join(store, 'sync-' + version + '.json')
   const key = sha(JSON.stringify([version, primary, a.entry, layoutKey(repos, cwd)]))
   const mainCache = path(main)
-  if (mode === 'preview' || mode === 'plan') await importRepo(main)
+  if (!local && (mode === 'preview' || mode === 'plan')) await importRepo(main)
   const confirmSource = async () => {
     await checkedDirectory(mainCache)
     if (
@@ -651,7 +659,7 @@ async function project(
         if (state.dirty || state.head !== (r.head || r.sha)) throw Error('回收期间工作树已变化。')
         await checked(cache, 'worktree', 'remove', dir)
       }
-      if (r.role === 'write') {
+      if (!local && r.role === 'write') {
         const branch = await git(cache, 'show-ref', '--verify', '--quiet', ref(r))
         if (branch.ok) await checked(cache, 'update-ref', '-d', ref(r), r.head!)
       }
@@ -662,7 +670,10 @@ async function project(
     await Deno.remove(project)
     current.removed = true
     await persist()
-    return { ...reply, bytes, report: '已逐仓回收工作树，保留共享 Git 对象库。' }
+    const report = local
+      ? '已逐仓回收工作树，保留开发分支和共享 Git 对象库。'
+      : '已逐仓回收工作树，保留共享 Git 对象库。'
+    return { ...reply, bytes, report }
   }
   if (!current.ready) {
     const script = await ensureLayout()
@@ -764,9 +775,14 @@ async function project(
       output.push(row)
       continue
     }
-    const file = join(tmp, r.name + '.bundle')
-    await checked(dir, 'bundle', 'create', '--quiet', file, ref(r), '^' + r.head)
-    const artifact = await publish(file)
+    let artifact: Artifact | undefined
+    if (local) {
+      await checked(cache, 'update-ref', pin(actual.head), actual.head)
+    } else {
+      const file = join(tmp, r.name + '.bundle')
+      await checked(dir, 'bundle', 'create', '--quiet', file, ref(r), '^' + r.head)
+      artifact = await publish(file)
+    }
     if (current.checks[r.name]?.head !== actual.head) {
       const test = await verifyScript(dir, 'verify', scope)
       current.checks[r.name] = {
@@ -775,7 +791,7 @@ async function project(
       }
       await persist()
     }
-    output.push({ ...row, ...current.checks[r.name], artifact })
+    output.push({ ...row, ...current.checks[r.name], ...(artifact ? { artifact } : {}) })
   }
   const final = await states()
   if (final.some((r, i) => r.head !== output[i].head)) {

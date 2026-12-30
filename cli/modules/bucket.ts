@@ -49,6 +49,7 @@ async function call<T = Record<string, unknown>>(ctx: CommandContext, method: st
     return await callService<T>(ctx, SERVICE, method, params)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+    if (ctx.aiws && error instanceof Error && error.name === 'RPCError') throw error
     const code = BUCKET_ERROR_CODES.find((c) => message.includes(`${c}: `))
     if (code) throw new ToolError(`BUCKET_${code.toUpperCase()}`, message)
     throw error

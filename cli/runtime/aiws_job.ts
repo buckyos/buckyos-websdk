@@ -527,7 +527,13 @@ async function remote(job: Job, root: string, tmp: string, device: string) {
   throw Error('未开放的 GitHub 操作。')
 }
 
-async function writeGitHub(id: string, a: Job['args'], repo: string, root: string) {
+export async function writeGitHub(
+  id: string,
+  a: Job['args'],
+  repo: string,
+  root: string,
+  remoteOnly = false,
+) {
   const account = await query('api', 'user', '--jq', '.login')
   const number = String(a.number)
   const branch = String(a.branch)
@@ -605,8 +611,8 @@ async function writeGitHub(id: string, a: Job['args'], repo: string, root: strin
   if (id === 'github.propose') {
     const dir = join(root, 'repos', sha(repo.toLowerCase()) + '.git')
     if (
-      branch === a.base || !await exists(dir) ||
-      await checked(dir, 'rev-parse', '--verify', 'refs/heads/' + branch) !== a.head ||
+      branch === a.base || !remoteOnly && (!await exists(dir) ||
+          await checked(dir, 'rev-parse', '--verify', 'refs/heads/' + branch) !== a.head) ||
       await branchSha(repo, branch) !== a.head ||
       await branchSha(repo, String(a.base)) !== a.base_sha
     ) throw Error('分支已变化，请重新运行 DV 并验收。')
@@ -927,7 +933,7 @@ async function checkTree(tree: TaskTree, resume: boolean, update: boolean) {
 
 const repoCache = (root: string, repo: string) =>
   join(root, 'git', sha(repo.toLowerCase()) + '.git')
-const preparedKey = (job: Job, repo: string, file: Artifact) =>
+const preparedKey = (job: Job, repo: string, file?: Artifact) =>
   sha(JSON.stringify([
     job.run_id,
     job.identity,
@@ -935,11 +941,11 @@ const preparedKey = (job: Job, repo: string, file: Artifact) =>
     repo,
     job.args.branch,
     job.args.head,
-    file.id,
+    file?.id,
     job.args.resume,
   ]))
 
-async function prepareWorktree(job: Job, root: string, tmp: string, device: string) {
+async function prepareWorktree(job: Job, root: string, tmp: string, device: string, local = false) {
   const a = job.args
   const task = String(a.task)
   const repos = a.repos as TaskRepo[]
@@ -996,10 +1002,16 @@ async function prepareWorktree(job: Job, root: string, tmp: string, device: stri
     const branch = edit && r === primary ? String(a.branch) : ''
     const ref = branch ? 'refs/heads/' + branch : 'refs/aiws/base/' + r.base
     const target = branch ? String(a.head) : r.sha
-    const file = await load(r.artifact)
-    await checked(cache, 'fetch', '--quiet', '--no-tags', file, ref)
-    if (await checked(cache, 'rev-parse', 'FETCH_HEAD') !== target) {
-      throw Error('收到的提交包与计划不符。')
+    if (local) {
+      if ((await git(cache, 'rev-parse', '--verify', target + '^{commit}')).out !== target) {
+        throw Error('开发机缺少指定的提交，请先在原设备核实。')
+      }
+    } else {
+      const file = await load(r.artifact)
+      await checked(cache, 'fetch', '--quiet', '--no-tags', file, ref)
+      if (await checked(cache, 'rev-parse', 'FETCH_HEAD') !== target) {
+        throw Error('收到的提交包与计划不符。')
+      }
     }
     const dir = join(project, r.name)
     const tree = { name: r.name, dir, cache, branch, target }
@@ -1039,7 +1051,7 @@ async function prepareWorktree(job: Job, root: string, tmp: string, device: stri
     return { device, directory, worktree: 'wt.' + task + '.' + primary.name }
   }
   await save(true)
-  const result = await ask(a, directory, tmp, false)
+  const result = await ask(a, directory, tmp, false, local ? { writes: [tmp] } : undefined)
   if (!result.ok) throw Error('只读分析失败。')
   return { device, directory, text: clipAnswer(result.text) }
 }
@@ -1098,7 +1110,7 @@ async function legacyCheckout(a: Job['args'], root: string, tmp: string) {
   return dir
 }
 
-async function develop(job: Job, root: string, tmp: string, device: string) {
+async function develop(job: Job, root: string, tmp: string, device: string, local = false) {
   const a = job.args
   if (a.resume && a.resume !== device) throw Error('上次使用的设备有没提交的改动，请在原设备继续。')
   const branch = String(a.branch)
@@ -1109,7 +1121,8 @@ async function develop(job: Job, root: string, tmp: string, device: string) {
   const dir = task
     ? await preparedDirectory(job, root, task[1], task[2])
     : await legacyCheckout(a, root, tmp)
-  const seen = await ask(a, dir, tmp, true)
+  const scope = local ? { writes: [tmp, dir] } : undefined
+  const seen = await ask(a, dir, tmp, true, scope)
   const text = seen.ok
     ? clipAnswer(seen.text)
     : JSON.stringify({ status: 'failed', summary: seen.text })
@@ -1136,14 +1149,20 @@ async function develop(job: Job, root: string, tmp: string, device: string) {
     String(answer.summary || 'AIWS development').slice(0, 2000),
   )
   const commit = await checked(dir, 'rev-parse', 'HEAD')
-  const packed = join(tmp, 'changes.bundle')
-  await checked(dir, 'bundle', 'create', '--quiet', packed, 'refs/heads/' + branch, '^' + head)
-  const check = await verifyScript(dir, 'verify')
+  let artifact: Artifact | undefined
+  if (local) {
+    await checked(dir, 'update-ref', 'refs/aiws/pins/' + commit, commit)
+  } else {
+    const packed = join(tmp, 'changes.bundle')
+    await checked(dir, 'bundle', 'create', '--quiet', packed, 'refs/heads/' + branch, '^' + head)
+    artifact = await publish(packed)
+  }
+  const check = await verifyScript(dir, 'verify', scope)
   return {
     text,
     device,
     head: commit,
-    artifact: await publish(packed),
+    ...(artifact ? { artifact } : {}),
     ...(check ? { verified: check.ok, report: clip(check.out + '\n' + check.err) } : {}),
   }
 }
@@ -1157,7 +1176,7 @@ async function verifyScript(dir: string, name: 'verify' | 'integration', scope?:
   return await run('sh', [script], dir, '', 3600, scope)
 }
 
-async function verify(a: Job['args'], tmp: string, device: string) {
+async function verify(a: Job['args'], tmp: string, device: string, localRoot?: string) {
   const repos = a.repos as Repository[]
   const notes: string[] = []
   const primary = repos.find((r) => r.name === a.primary)
@@ -1166,7 +1185,7 @@ async function verify(a: Job['args'], tmp: string, device: string) {
   await mkdir(joint)
   for (const r of repos) {
     if (!safeName(r.name)) throw Error('无效的仓库名称。')
-    const file = await load(r.artifact)
+    const file = localRoot ? repoCache(localRoot, r.repo) : await load(r.artifact)
     const dir = join(joint, r.name)
     await Deno.mkdir(dir)
     await checked(dir, 'init', '--quiet')
@@ -1176,8 +1195,11 @@ async function verify(a: Job['args'], tmp: string, device: string) {
       '--quiet',
       '--no-tags',
       file,
-      'refs/aiws/base/' + r.base,
-      ...r.branches.map((b) => 'refs/heads/' + b.branch + ':refs/aiws/in/' + b.branch),
+      localRoot ? 'refs/aiws/pins/' + r.sha : 'refs/aiws/base/' + r.base,
+      ...r.branches.map((b) =>
+        (localRoot ? 'refs/aiws/pins/' + b.head : 'refs/heads/' + b.branch) + ':refs/aiws/in/' +
+        b.branch
+      ),
     )
     if (await checked(dir, 'rev-parse', 'FETCH_HEAD') !== r.sha) throw Error('目标分支提交不符。')
     await checked(dir, 'checkout', '--quiet', '--detach', r.sha)
@@ -1199,7 +1221,7 @@ async function verify(a: Job['args'], tmp: string, device: string) {
     }
     notes.push('- 组合后 ' + await checked(dir, 'rev-parse', 'HEAD'))
   }
-  const scope = repos.some((r) => !r.branches.length)
+  const scope = localRoot || repos.some((r) => !r.branches.length)
     ? { writes: repos.filter((r) => r.branches.length).map((r) => join(joint, r.name)) }
     : undefined
   let ran = 0, failed = false
@@ -1282,6 +1304,8 @@ export function matchesJobProfile(
   }
   return job.binding.isolated === coding && coding === (isolation === '1')
 }
+
+export { analyze, develop, environment, prepareWorktree, test, verify }
 
 export const projectIO = {
   sha,
