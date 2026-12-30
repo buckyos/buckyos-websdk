@@ -211,6 +211,7 @@ export function matchSelectors(selectors: ContentSelector[], items: ContentTrait
 /**
  * The handlers that can take the content, best first. For `share`, `descriptor` is what `shareTraits` says about each
  * item: a handler has to take all of them, and several only with `multiSource`. Users set no default for `share`.
+ * For `open` an App is one choice, shown by its name: of its handlers only the best is listed.
  */
 export function resolveContentHandlers(registry: ContentRegistry, defaults: ContentDefaults, descriptor: ContentDescriptor | ContentTraits | ContentTraits[],
   intent: ContentIntent = 'open', _host: unknown = {}, availableApps: Iterable<string> = []): HandlerPlan[] {
@@ -234,7 +235,14 @@ export function resolveContentHandlers(registry: ContentRegistry, defaults: Cont
     b.matched.specificity - a.matched.specificity || (b.binding.priority ?? 0) - (a.binding.priority ?? 0) ||
     Number(b.h.provider === 'system') - Number(a.h.provider === 'system') ||
     (a.h.registered_at ?? 0) - (b.h.registered_at ?? 0) || a.key.localeCompare(b.key))
-  return matches.map(m => ({ handlerKey: m.key, handlerRef: `${m.h.app_instance_id?.split('@')[0] ?? 'system'}#${m.h.handler_id}`,
+  const listed = new Set<string>()
+  const choices = intent !== 'open' ? matches : matches.filter(({ h }) => {
+    if (h.provider !== 'app') return true
+    const first = !listed.has(h.app_instance_id!)
+    listed.add(h.app_instance_id!)
+    return first
+  })
+  return choices.map(m => ({ handlerKey: m.key, handlerRef: `${m.h.app_instance_id?.split('@')[0] ?? 'system'}#${m.h.handler_id}`,
     appInstanceId: m.h.app_instance_id, appDocObjectId: m.h.app_doc_object_id, handlerVersion: m.h.handler_version,
     intent, binding: m.binding, matched: m.matched,
     reason: m.key === preferredKey ? 'user-default' : m.h.provider === 'system' ? 'system-default' : 'ranked' }))

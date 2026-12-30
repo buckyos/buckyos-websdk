@@ -148,6 +148,7 @@ export declare function matchSelectors(selectors: ContentSelector[], items: Cont
 /**
  * The handlers that can take the content, best first. For `share`, `descriptor` is what `shareTraits` says about each
  * item: a handler has to take all of them, and several only with `multiSource`. Users set no default for `share`.
+ * For `open` an App is one choice, shown by its name: of its handlers only the best is listed.
  */
 export declare function resolveContentHandlers(registry: ContentRegistry, defaults: ContentDefaults, descriptor: ContentDescriptor | ContentTraits | ContentTraits[], intent?: ContentIntent, _host?: unknown, availableApps?: Iterable<string>): HandlerPlan[];
 export declare function parentSource(source: TransferableContentRef): TransferableContentRef | undefined;

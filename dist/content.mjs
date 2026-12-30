@@ -577,7 +577,15 @@ function resolveContentHandlers(registry, defaults, descriptor, intent = "open",
   });
   const preferredKey = (_a = preferred.find((p) => matches.some((m) => m.key === p.key))) == null ? void 0 : _a.key;
   matches.sort((a, b) => Number(b.key === preferredKey) - Number(a.key === preferredKey) || Number(b.matched.specificity > 1 || b.h.provider === "system") - Number(a.matched.specificity > 1 || a.h.provider === "system") || b.matched.specificity - a.matched.specificity || (b.binding.priority ?? 0) - (a.binding.priority ?? 0) || Number(b.h.provider === "system") - Number(a.h.provider === "system") || (a.h.registered_at ?? 0) - (b.h.registered_at ?? 0) || a.key.localeCompare(b.key));
-  return matches.map((m) => {
+  const listed = /* @__PURE__ */ new Set();
+  const choices = intent !== "open" ? matches : matches.filter(({ h }) => {
+    if (h.provider !== "app")
+      return true;
+    const first = !listed.has(h.app_instance_id);
+    listed.add(h.app_instance_id);
+    return first;
+  });
+  return choices.map((m) => {
     var _a2;
     return {
       handlerKey: m.key,
