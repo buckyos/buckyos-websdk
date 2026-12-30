@@ -264,6 +264,96 @@ function contentRefsFromHtml(html) {
   finish();
   return items.length ? items : void 0;
 }
+const HTML_BLOCKS = /* @__PURE__ */ new Set([
+  "address",
+  "article",
+  "aside",
+  "blockquote",
+  "body",
+  "dd",
+  "details",
+  "div",
+  "dl",
+  "dt",
+  "fieldset",
+  "figcaption",
+  "figure",
+  "footer",
+  "form",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "header",
+  "hr",
+  "html",
+  "li",
+  "main",
+  "nav",
+  "ol",
+  "p",
+  "pre",
+  "section",
+  "summary",
+  "table",
+  "tbody",
+  "tfoot",
+  "thead",
+  "tr",
+  "ul"
+]);
+function textBesideContentRefs(html) {
+  if (!html || !html.includes(CONTENT_REF_ATTR))
+    return "";
+  let out = "";
+  let inRef = false;
+  let pre = 0;
+  let cells = 0;
+  const newLine = () => {
+    out = out.replace(/ +$/, "");
+    if (out && !out.endsWith("\n"))
+      out += "\n";
+  };
+  for (const token of tokenizeHtml(html)) {
+    if (typeof token === "string") {
+      if (inRef)
+        continue;
+      const text = decodeHtmlEntities(token);
+      if (pre) {
+        out += text;
+        continue;
+      }
+      const words = text.replace(/[ \t\r\n\f]+/g, " ");
+      out += /^ /.test(words) && /(^|[\s])$/.test(out) ? words.slice(1) : words;
+      continue;
+    }
+    if (token.name === "a") {
+      inRef = !token.close && CONTENT_REF_ATTR in token.attrs;
+      continue;
+    }
+    if (inRef)
+      continue;
+    if (token.name === "br") {
+      out = out.replace(/ +$/, "") + "\n";
+      continue;
+    }
+    if (token.name === "td" || token.name === "th") {
+      if (!token.close && cells++)
+        out = out.replace(/ +$/, "") + "	";
+      continue;
+    }
+    if (!HTML_BLOCKS.has(token.name))
+      continue;
+    newLine();
+    if (token.name === "tr")
+      cells = 0;
+    if (token.name === "pre")
+      pre = Math.max(0, pre + (token.close ? -1 : 1));
+  }
+  return out.replace(/\n{3,}/g, "\n\n").trim();
+}
 function contentRefsRepresentations(items) {
   return {
     [CONTENT_REFS_FORMAT]: contentRefsValue(items),
@@ -603,9 +693,9 @@ function transferReader(snapshot) {
     contentRefs: once(() => {
       const mime = readContentRefs(get(CONTENT_REFS_FORMAT));
       if (mime)
-        return { items: mime, via: "mime" };
+        return { items: mime, via: "mime", text: textBesideContentRefs(get("text/html")) };
       const html = contentRefsFromHtml(get("text/html"));
-      return html ? { items: html, via: "html" } : void 0;
+      return html ? { items: html, via: "html", text: textBesideContentRefs(get("text/html")) } : void 0;
     }),
     typedTable: once(() => readTypedTable(get("text/html"))),
     addresses: once(() => readBuckyosAddresses(get("text/uri-list"), { uriList: true }) ?? readBuckyosAddresses(get("text/plain"))),
@@ -641,6 +731,7 @@ export {
   readTypedTable,
   readTypedTableFields,
   snapshotDataTransfer,
+  textBesideContentRefs,
   transferHandleFromHtml,
   transferHandleValue,
   transferReader,
