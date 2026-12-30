@@ -226,7 +226,9 @@ export async function buildFiles(nfsp: NfspClient, files: AiwsSourceFile[], uplo
 
 // ---- component.json pre-check (the service's composer is authoritative; this catches the usual mistakes early)
 
-const COMPONENT_KEYS = ['manifest_version', 'ident', 'kind', 'title', 'description', 'host_api', 'accepts', 'allow_no_source', 'default_size', 'config_schema', 'bindings', 'entry', 'assets', 'catalog', 'agent', 'deps', 'events', 'actions', 'on_bind', 'on_init_control']
+const OUTPUT_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
+const OUTPUT_TYPES = ['text', 'number', 'boolean', 'record', 'json']
+const COMPONENT_KEYS = ['manifest_version', 'ident', 'kind', 'title', 'description', 'host_api', 'accepts', 'allow_no_source', 'default_size', 'config_schema', 'bindings', 'entry', 'assets', 'catalog', 'agent', 'deps', 'events', 'actions', 'on_bind', 'on_init_control', 'outputs']
 const SCHEMA_KEYWORDS = ['type', 'enum', 'default', 'required', 'title', 'description', 'minimum', 'maximum', 'minLength', 'maxLength', 'properties', 'items']
 const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/
 const DID = /^did:[a-z0-9]+:[^/#\s]+$/
@@ -248,6 +250,22 @@ export type AiwsCellEvents = (ident: string) => string[] | undefined
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
+}
+
+/** Problems of an HTML control's `outputs` (manifest 5): `{ <name>: { type, title?, description?, from? } }`, what a
+ * front-end macro may read from this control by name; the service applies the same rules. */
+export function outputProblems(outputs: unknown): string[] {
+  if (!isRecord(outputs) || Object.keys(outputs).length > 16) return ['outputs must be an object of at most 16 names']
+  const text = (v: unknown, max: number) => v === undefined || (typeof v === 'string' && [...v].length <= max)
+  return Object.entries(outputs).flatMap(([name, output]) => {
+    const at = `outputs.${name}`
+    if (!OUTPUT_NAME.test(name) || !isRecord(output)) return [`${at}: a name and { type, title?, description?, from? }`]
+    const extra = Object.keys(output).find((k) => !['type', 'title', 'description', 'from'].includes(k))
+    if (extra) return [`${at}: unknown key ${extra}`]
+    if (!OUTPUT_TYPES.includes(output.type as string)) return [`${at}: type is one of ${OUTPUT_TYPES.join(', ')}`]
+    const from = output.from === undefined || (typeof output.from === 'string' && /^config\..{1,128}$/.test(output.from))
+    return text(output.title, 128) && text(output.description, 1000) && from ? [] : [`${at}: title and description are texts, from is config.<key>`]
+  })
 }
 
 /** A file name of a source folder: a relative path whose parts are non-empty and do not start with `.` (Q23). */
@@ -640,6 +658,11 @@ export function checkComponent(text: string, fileNames: string[], readText?: (na
     }
   }
   // (manifest 5) what the composite binds when placed: its steps, against its bindings and actions
+  if (c.outputs !== undefined) {
+    if (version > 0 && version < 5) error(`outputs ${V5_HINT}`)
+    else if (c.kind !== 'html') error("outputs: an HTML control answers them (aiws.on('output'))")
+    else outputProblems(c.outputs).forEach(error)
+  }
   if (c.on_bind !== undefined || c.on_init_control !== undefined) {
     if (version > 0 && version < 5) error(`on_bind / on_init_control ${V5_HINT}`)
     else if (c.kind === 'html') {
