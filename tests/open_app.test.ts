@@ -15,6 +15,29 @@ describe('resolveOpenApp', () => {
 })
 
 describe('window declarations', () => {
+  it('preserves supported modes in either order, independently of browser preferences', () => {
+    for (const modes of [['desktop'], ['tab'], ['desktop', 'tab'], ['tab', 'desktop']]) {
+      const declaration = readAppWindowDeclaration({ browser_open_modes: modes })
+      expect(declaration.browser_open_modes).toEqual(modes)
+      expect(declaration).not.toHaveProperty('desktop_browser_open')
+      expect(declaration).not.toHaveProperty('mobile_browser_open')
+    }
+    const choices = { desktop_browser_open: 'tab', mobile_browser_open: 'desktop' }
+    expect(readAppWindowDeclaration(choices)).toMatchObject(choices)
+    expect(readAppWindowDeclaration({ browser_open_modes: ['desktop', 'tab'], ...choices })).toMatchObject(choices)
+  })
+  it('ignores a malformed list and drops only preferences incompatible with valid modes', () => {
+    for (const modes of [null, 'tab', [], ['tab', 'tab'], ['desktop', 'windowed'], [false]]) {
+      const declaration = readAppWindowDeclaration({ browser_open_modes: modes, desktop_browser_open: 'tab' })
+      expect(declaration).not.toHaveProperty('browser_open_modes')
+      expect(declaration.desktop_browser_open).toBe('tab')
+    }
+    const tab = readAppWindowDeclaration({ browser_open_modes: ['tab'], desktop_browser_open: 'desktop', mobile_browser_open: 'tab' })
+    expect(tab).toMatchObject({ browser_open_modes: ['tab'], mobile_browser_open: 'tab' })
+    expect(tab).not.toHaveProperty('desktop_browser_open')
+    expect(readAppWindowDeclaration({ browser_open_modes: ['desktop'], mobile_browser_open: 'tab' })).not.toHaveProperty('mobile_browser_open')
+    expect(readAppWindowDeclaration({ desktop_browser_open: 'windowed' })).not.toHaveProperty('desktop_browser_open')
+  })
   it('preserves only explicit mobile browser choices, independently of the header', () => {
     for (const choice of ['desktop', 'tab']) {
       expect(readAppWindowDeclaration({ mobile_browser_open: choice }).mobile_browser_open).toBe(choice)

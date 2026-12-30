@@ -116,7 +116,14 @@ Deno.test('pikg path workflow is offline, self-verifying, and safely cleanable',
     assertEquals(await app.run(['pikg', 'build']), 2)
     envelope = io.takeEnvelope()
     assertEquals(envelope.error.code, 'SCHEMA_VALIDATION_FAILED')
-    appMeta.window = { instance: 'multi', width: 960 }
+    appMeta.window = { browser_open_modes: ['tab'], desktop_browser_open: 'desktop' }
+    await Deno.writeTextFile(appMetaPath, `${JSON.stringify(appMeta, null, 2)}\n`)
+    assertEquals(await app.run(['pikg', 'build']), 2)
+    assertEquals(io.takeEnvelope().error.code, 'SCHEMA_VALIDATION_FAILED')
+    appMeta.window = {
+      instance: 'multi', width: 960, browser_open_modes: ['tab', 'desktop'],
+      desktop_browser_open: 'tab', mobile_browser_open: 'desktop',
+    }
     appMeta.presentation = {
       title: { en: 'Demo', 'zh-CN': '示例' },
       summary: {},
@@ -150,7 +157,7 @@ Deno.test('pikg path workflow is offline, self-verifying, and safely cleanable',
     assertEquals(appDoc.name, 'demo')
     assertEquals(appDoc.categories, ['web'])
     assertEquals(appDoc.presentation, appMeta.presentation)
-    assertEquals(appDoc.window, { instance: 'multi', width: 960 })
+    assertEquals(appDoc.window, appMeta.window)
     assertEquals(appDoc.pkg_list.web.pkg_id, 'all.web.demo.root.bns.did#0.1.0')
 
     const packExit = await app.run(['pikg', 'pack'])
@@ -459,6 +466,10 @@ Deno.test('AppDoc window declaration follows the Rust fields and is part of the 
       {},
       { width: 960 },
       { mobile_browser_open: 'tab' },
+      { desktop_browser_open: 'tab' },
+      { browser_open_modes: ['tab'] },
+      { browser_open_modes: ['desktop'], mobile_browser_open: 'desktop' },
+      { browser_open_modes: ['desktop', 'tab'], desktop_browser_open: 'tab', mobile_browser_open: 'desktop' },
       {
         instance: 'multi', default_mode: 'maximized', width: 960, height: 640, min_width: 420, min_height: 280,
         resizable: false, allow_minimize: true, allow_maximize: false, mobile_header: 'standard', mobile_browser_open: 'desktop',
@@ -472,6 +483,12 @@ Deno.test('AppDoc window declaration follows the Rust fields and is part of the 
     const window of [
       null, 'multi', [], { instance: 'many' }, { default_mode: 'fullscreen' }, { mobile_header: 'none' }, { mobile_header: 'compact' }, { width: '960' }, { width: 0 },
       { mobile_browser_open: 'windowed' }, { mobile_browser_open: false },
+      { desktop_browser_open: 'windowed' }, { desktop_browser_open: false },
+      { browser_open_modes: null }, { browser_open_modes: 'desktop' }, { browser_open_modes: [] },
+      { browser_open_modes: ['desktop', 'desktop'] }, { browser_open_modes: ['tab', 'windowed'] },
+      { browser_open_modes: ['tab', false] }, { browser_open_modes: ['tab', 'desktop', 'tab'] },
+      { browser_open_modes: ['tab'], desktop_browser_open: 'desktop' },
+      { browser_open_modes: ['desktop'], mobile_browser_open: 'tab' },
       { height: 16385 }, { width: 1.5 }, { resizable: 'no' }, { width: 400, min_width: 500 }, { height: 200, min_height: 300 }, { opacity: 1 },
     ]
   ) {

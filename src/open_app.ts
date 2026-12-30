@@ -16,6 +16,17 @@ export interface OpenAppRequest {
   mode?: 'reuse' | 'new'
 }
 
+export type BrowserOpenMode = 'desktop' | 'tab'
+
+export function isBrowserOpenMode(value: unknown): value is BrowserOpenMode {
+  return value === 'desktop' || value === 'tab'
+}
+
+export function isBrowserOpenModes(value: unknown): value is BrowserOpenMode[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= 2
+    && new Set(value).size === value.length && [...value].every(isBrowserOpenMode)
+}
+
 /** `window` of an AppDoc and of an entry in the system App list. */
 export interface AppWindowDeclaration {
   instance: 'single' | 'multi'
@@ -29,7 +40,10 @@ export interface AppWindowDeclaration {
   allow_maximize: boolean
   /** The phone header: `immersive` (the default) floats over the App's page, which runs to the top of the screen; `standard` sits on its own ground above it. */
   mobile_header: 'immersive' | 'standard'
-  mobile_browser_open?: 'desktop' | 'tab'
+  /** Supported ways to open the site in a browser. Order does not imply a preference. */
+  browser_open_modes?: BrowserOpenMode[]
+  desktop_browser_open?: BrowserOpenMode
+  mobile_browser_open?: BrowserOpenMode
 }
 
 /** Reads a declaration leniently: a missing or invalid field takes its default. */
@@ -43,7 +57,13 @@ export function readAppWindowDeclaration(value: unknown): AppWindowDeclaration {
     allow_maximize: v.allow_maximize !== false,
     mobile_header: v.mobile_header === 'standard' ? 'standard' : 'immersive',
   }
-  if (v.mobile_browser_open === 'desktop' || v.mobile_browser_open === 'tab') declaration.mobile_browser_open = v.mobile_browser_open
+  if (isBrowserOpenModes(v.browser_open_modes)) declaration.browser_open_modes = [...v.browser_open_modes]
+  for (const key of ['desktop_browser_open', 'mobile_browser_open'] as const) {
+    const choice = v[key]
+    if (isBrowserOpenMode(choice) && (!declaration.browser_open_modes || declaration.browser_open_modes.includes(choice))) {
+      declaration[key] = choice
+    }
+  }
   for (const key of ['width', 'height', 'min_width', 'min_height'] as const) {
     const size = v[key]
     if (typeof size === 'number' && Number.isFinite(size) && size >= 1) declaration[key] = Math.round(size)

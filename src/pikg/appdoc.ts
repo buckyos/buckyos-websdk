@@ -1,4 +1,5 @@
 import * as ndn from '../ndn_types'
+import { isBrowserOpenMode, isBrowserOpenModes } from '../open_app'
 import { invalid as invalidAt, isPikgError, PikgError, usage } from './errors'
 import { sha256Hex } from './source'
 import { EXT_TOOLS_APP_TYPE, extToolsPlatformOfKey } from './ext_tools'
@@ -1092,8 +1093,8 @@ const APP_WINDOW_CHOICES: Record<string, readonly string[]> = {
   instance: ['single', 'multi'],
   default_mode: ['windowed', 'maximized'],
   mobile_header: ['immersive', 'standard'],
-  mobile_browser_open: ['desktop', 'tab'],
 }
+const APP_BROWSER_PREFERENCES = ['desktop_browser_open', 'mobile_browser_open']
 const APP_WINDOW_SIZES = ['width', 'height', 'min_width', 'min_height']
 const APP_WINDOW_FLAGS = ['resizable', 'allow_minimize', 'allow_maximize']
 const APP_WINDOW_MAX_SIZE = 16384
@@ -1101,11 +1102,21 @@ const APP_WINDOW_MAX_SIZE = 16384
 /** A field left out is the default and stays out: the declaration is part of the AppDoc ObjectId. */
 export function validateAppWindow(value: unknown, label: string): Record<string, unknown> {
   const window = expectObject(value, label)
-  assertKnownFields(window, [...Object.keys(APP_WINDOW_CHOICES), ...APP_WINDOW_SIZES, ...APP_WINDOW_FLAGS], label)
+  assertKnownFields(window, [...Object.keys(APP_WINDOW_CHOICES), ...APP_WINDOW_SIZES, ...APP_WINDOW_FLAGS, ...APP_BROWSER_PREFERENCES, 'browser_open_modes'], label)
   for (const [key, choices] of Object.entries(APP_WINDOW_CHOICES)) {
     if (window[key] !== undefined && !choices.includes(window[key] as string)) {
       throw invalid('appdoc', `${label}.${key} must be one of ${choices.join(', ')}`)
     }
+  }
+  const modes = window.browser_open_modes
+  if (modes !== undefined && !isBrowserOpenModes(modes)) {
+    throw invalid('appdoc', `${label}.browser_open_modes must be a non-empty array of unique values from desktop, tab`)
+  }
+  for (const key of APP_BROWSER_PREFERENCES) {
+    const choice = window[key]
+    if (choice === undefined) continue
+    if (!isBrowserOpenMode(choice)) throw invalid('appdoc', `${label}.${key} must be one of desktop, tab`)
+    if (modes && !modes.includes(choice)) throw invalid('appdoc', `${label}.${key} must be in browser_open_modes`)
   }
   for (const key of APP_WINDOW_SIZES) {
     const size = window[key]

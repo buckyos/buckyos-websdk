@@ -132,7 +132,17 @@ Desktop 使用 `links.app_icon_url`，支持 HTTPS 地址、小图片 data URL�
 
 `instance` 为 `single`（应用只有一个窗口）或 `multi`（按窗口路径多开）；`default_mode` 为 `windowed` 或 `maximized`；四个尺寸是 1 到 16384 的整数，没有缺省值，最小尺寸不能大于对应的尺寸；`resizable: false` 是固定大小；`mobile_header` 是手机上的标题行类型：`immersive`（全面屏，标题行浮在应用页面上，页面从屏幕顶边开始画）或 `standard`（标题行有整条底色，页面从它下方开始），见 [SDK 说明](../../SDK.md#移动端的-header)。未知字段和非法值会在 build 时拒绝。打开规则见 [SDK 说明](../../SDK.md#打开应用)。
 
-`mobile_browser_open` 只对手机浏览器里有独立站点的应用生效。`desktop` 使用 Desktop 的窗口和任务栏，站点须允许 Desktop 嵌入。用户可从标题栏菜单在新标签页打开站点。`tab` 或省略该字段时，点击应用会打开新标签页，无用户手势的链接在当前页跳转。省略的字段不会写入 AppDoc。
+有独立站点的应用可为浏览器声明以下三个可选字段，原生客户端忽略这三个字段。
+
+| 字段 | 含义 | 省略时 |
+| --- | --- | --- |
+| `browser_open_modes` | 支持的方式。数组非空，元素只能是 `"desktop"`（嵌入 Desktop）或 `"tab"`（独立网页），不能重复 | 两种方式都可用 |
+| `desktop_browser_open` | 电脑浏览器偏好 | 优先 `"desktop"` |
+| `mobile_browser_open` | 手机浏览器偏好 | 优先 `"tab"` |
+
+偏好只能取 `"desktop"` 或 `"tab"`，并且必须在声明的支持列表中。只列一种方式时，电脑和手机浏览器都使用该方式，无需填写偏好。例如，禁止 iframe 嵌入的站点只需写 `"window": { "browser_open_modes": ["tab"] }`。两种方式都支持、只希望电脑默认在新标签页打开的站点可写 `"window": { "desktop_browser_open": "tab" }`。选择嵌入的站点须允许 Desktop 嵌入，详见 [SDK 说明](../../SDK.md#在浏览器中打开应用站点)。
+
+数组顺序不影响打开方式，但会参与 AppDoc 的 ObjectId 计算。打包时保留原顺序，省略的字段不会写入 AppDoc。旧版 CLI 和安装器会拒绝未知字段，使用 `browser_open_modes` 或 `desktop_browser_open` 前请先确认打包工具和目标系统都已支持。
 
 ## 4. `dapp_meta/pikg.json`
 

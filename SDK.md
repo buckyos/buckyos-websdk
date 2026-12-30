@@ -413,11 +413,27 @@ if (!reply.ok) { /* reply.code: not_found | denied | unsupported */ }
 
 规则只有一份，在 `buckyos/open-app` 的 `resolveOpenApp`，宿主（Desktop 和客户端）都调它；`tests/open_app_vectors.json` 是它的用例。同一模块还有窗口 ID（`appWindowId`）、声明的宽容解析（`readAppWindowDeclaration`）和 `buckyos://app.open?v=1&zone=…&app=…` 的读写（`formatAppOpenUrl`、`parseAppOpenUrl`）。
 
+### 在浏览器中打开应用站点
+
+有独立站点的应用通过 AppDoc 的 `window` 声明支持的打开方式。站点的 CSP 或 X-Frame-Options 禁止 Desktop 嵌入时，写 `"window": { "browser_open_modes": ["tab"] }`。这样电脑和手机浏览器都直接打开独立网页。必须依赖 Desktop 窗口的应用可以只声明 `["desktop"]`。
+
+两种方式都支持时，省略 `browser_open_modes` 或列出两种方式。用 `desktop_browser_open` 和 `mobile_browser_open` 分别指定电脑和手机浏览器的偏好。例如，以下站点在电脑上默认独立打开，在手机上默认嵌入 Desktop，用户可以从手机窗口标题栏菜单在新标签页打开站点。
+
+```json
+{
+  "window": {
+    "browser_open_modes": ["desktop", "tab"],
+    "desktop_browser_open": "tab",
+    "mobile_browser_open": "desktop"
+  }
+}
+```
+
+两种方式都可用且没有偏好时，电脑浏览器默认在 Desktop 内打开，手机浏览器默认打开独立网页。手机浏览器在没有用户手势时会在当前页跳转。原生客户端忽略这些浏览器设置。独立网页没有 AppFrame 宿主，应用不会收到 `onInit`，`setHeader` 不起作用，标题由页面自己画。
+
+`readAppWindowDeclaration` 保留有效的声明和数组顺序，忽略无效的方式列表以及超出有效列表的偏好。打包时会严格校验，详见 [PIKG 模块](doc/modules/pikg.md)。
+
 ### 移动端的 Header
-
-在手机浏览器中，有独立站点的应用可在 AppDoc 里声明 `"window": { "mobile_browser_open": "desktop" }`。Desktop 会把站点放在桌面窗口中，用户可以从任务栏切回原页面。站点需要允许 Desktop 嵌入。用户随时可以从标题栏的“更多”菜单在新标签页打开站点。
-
-省略 `mobile_browser_open` 或设为 `"tab"` 时，用户点击应用会打开新标签页，无用户手势的链接在当前页跳转。独立标签页没有宿主，应用不会收到 `onInit`，`setHeader` 不起作用，标题由页面自己画。电脑桌面和原生手机客户端忽略该字段。
 
 在手机桌面窗口和原生手机客户端里，宿主绘制唯一的标题行。应用声明标题行的内容即可。电脑桌面窗口忽略这些标题声明。
 

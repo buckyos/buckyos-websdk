@@ -1,3 +1,9 @@
+function isBrowserOpenMode(value) {
+  return value === "desktop" || value === "tab";
+}
+function isBrowserOpenModes(value) {
+  return Array.isArray(value) && value.length > 0 && value.length <= 2 && new Set(value).size === value.length && [...value].every(isBrowserOpenMode);
+}
 function readAppWindowDeclaration(value) {
   const v = value && typeof value === "object" ? value : {};
   const declaration = {
@@ -8,8 +14,14 @@ function readAppWindowDeclaration(value) {
     allow_maximize: v.allow_maximize !== false,
     mobile_header: v.mobile_header === "standard" ? "standard" : "immersive"
   };
-  if (v.mobile_browser_open === "desktop" || v.mobile_browser_open === "tab")
-    declaration.mobile_browser_open = v.mobile_browser_open;
+  if (isBrowserOpenModes(v.browser_open_modes))
+    declaration.browser_open_modes = [...v.browser_open_modes];
+  for (const key of ["desktop_browser_open", "mobile_browser_open"]) {
+    const choice = v[key];
+    if (isBrowserOpenMode(choice) && (!declaration.browser_open_modes || declaration.browser_open_modes.includes(choice))) {
+      declaration[key] = choice;
+    }
+  }
   for (const key of ["width", "height", "min_width", "min_height"]) {
     const size = v[key];
     if (typeof size === "number" && Number.isFinite(size) && size >= 1)
@@ -155,6 +167,8 @@ export {
   appWindowId,
   formatAppOpenUrl,
   isAppPath,
+  isBrowserOpenMode,
+  isBrowserOpenModes,
   parseAppOpenUrl,
   parseAppWindowId,
   parseBuckyosUrl,

@@ -40,10 +40,10 @@ import { s as DID$1, N as NODE_IDENTITY_SCHEMA_V2, e as isBuckyOSLocalNodeIdenti
 import { m as AiWorkspaceClient, A as AIWORKSPACE_SERVICE_NAME, c7 as EVENT_ATTENDANCE, c8 as EVENT_MAX_EXDATE, c9 as EVENT_OBJECT_RESERVED_KEYS, ca as EVENT_STATUS, cb as FEED_ACTS, cc as FEED_COMMENT_TYPES, cd as FEED_KINDS, ce as FEED_MAX_INLINE_TEXT, cf as FEED_MAX_MEDIA_PARTS, cg as FEED_MAX_MENTIONS, ch as FEED_MAX_OBJECT_BYTES, ci as FEED_MAX_SOURCE_NAME, cj as FEED_MAX_STATUS_PRESET, ck as FEED_MAX_STATUS_TEXT, cl as FEED_MAX_TAG_CHARS, cm as FEED_NOUN_TYPES, cn as FEED_OBJECT_RESERVED_KEYS, co as FEED_TAG_LIMITS, cp as MAIL_MAX_ATTACHMENTS, cq as MAIL_MAX_HEADER, cr as MAIL_MAX_RECIPIENTS, cs as MAIL_MAX_REFERENCES, ct as MAIL_MAX_TEXT, cu as MAIL_OBJECT_RESERVED_KEYS, cv as OBJ_TYPE_EVENT, cw as OBJ_TYPE_FEED, cx as OBJ_TYPE_FOOTPRINT, cy as OBJ_TYPE_MAIL, cz as OBJ_TYPE_ORDER, cA as OBJ_TYPE_PRODUCT, cB as ORDER_CHARGE_KIND, cC as ORDER_DOCUMENT_KIND, cD as ORDER_FINAL_STATUS, cE as ORDER_MAX_ITEMS, cF as ORDER_MAX_QUANTITY, cG as ORDER_OBJECT_RESERVED_KEYS, cH as ORDER_SHIPMENT_STATUS, cI as ORDER_STATUS, cJ as PARTY_RSVP, cK as PRODUCT_AVAILABILITY, cL as PRODUCT_CONDITION, cM as PRODUCT_OBJECT_RESERVED_KEYS, cN as RECORD_MAX_IMAGES, cO as RECORD_MAX_OBJECT_BYTES, cP as RECORD_MAX_SAFE_INTEGER, cQ as RECORD_MAX_URL_CHARS, cR as RECORD_MAX_VARIANT_ITEMS, cS as RECORD_OBJ_TYPES, cT as buildFootprint, cU as cleanLine, cV as cleanPara, cW as currencyMinorUnits, cX as eventObjectFromJsonChecked, cY as feedChildObjs, cZ as feedCommentTarget, c_ as feedObjectFromJsonChecked, c$ as feedObjectId, d0 as feedTagDimension, d1 as feedTagValue, d2 as footprintChildObjs, d3 as footprintFromObjDataChecked, d4 as footprintIdentityKey, d5 as footprintObjectFromJsonChecked, d6 as gtinCheckDigitOk, d7 as isFileRef, d8 as isLocalDatetime, d9 as isRecordDate, da as isRecordSite, db as mailObjectFromJsonChecked, dc as moneyFromDecimal, dd as newFootprintVisitId, de as normalizeGtin, df as orderObjectFromJsonChecked, dg as productObjectFromJsonChecked, dh as pruneEmpty, di as recordChildObjs, dj as recordKey, dk as recordObjectFromJsonChecked, dl as recordObjectId, dm as recordSiteOf, dn as validateEventObject, dp as validateFeedMentions, dq as validateFeedObject, dr as validateFeedTags, ds as validateFeedUserStatus, dt as validateFootprintObject, du as validateMailObject, dv as validateOrderObject, dw as validateProductObject, dx as validateRecordObject, dy as verifyFootprintJwt, bS as verifyBundle, a9 as recordRefId, a5 as orderKeyBetween, a8 as recordRef, ab as setValuesOps, a4 as isOrderKey, a_ as parseRelativeInput, a7 as newRecordId, ac as insertRecordOp, ad as deleteRecordsOp, k as commitOverLimit, V as AIWS_PROTOCOL_VERSION, a as AiwsFailure, l as commitWithParts } from "./aiws_ext-dca7deef.mjs";
 import { sniffMagic, mediaTypeFromExtension, extensionOf, stripMediaTypeParams, heifImageSize, isoBoxes, ContentRegistryClient } from "./content.mjs";
 import { c as createHasher, o as oidNist, S as SHA256_IV, H as HashMD, C as Chi$1, a as clean, r as rotr$1, M as Maj$1, b as bytesToHex$4 } from "./_md-9f003b9a.mjs";
+import { isBrowserOpenModes, isBrowserOpenMode, parseAppOpenUrl, systemOpenAppUrl, isAppPath, parseSystemOpenApp, readAppOpenRequest } from "./open-app.mjs";
 import "./invoke.mjs";
 import { g as getBrowserIdentityRaw, c as clearBrowserUserInfo, s as saveBrowserIdentity, a as saveBrowserUserInfo, b as getBrowserUserInfo, d as clearBrowserIdentity, h as hashPassword, e as saveLocalAccountInfo, f as cleanLocalAccountInfo } from "./account-089abd2e.mjs";
 import { U as UserPreferencesStore, r as readUserPreferences, a as getRuntimeEnvironment, g as getBuckyApi } from "./user_preferences-1d49850a.mjs";
-import { parseAppOpenUrl, systemOpenAppUrl, isAppPath, parseSystemOpenApp, readAppOpenRequest } from "./open-app.mjs";
 import { a as objEventKey } from "./object_url-9f48e397.mjs";
 function ensureSSOEnvironment() {
   if (typeof window === "undefined" || typeof window.location === "undefined") {
@@ -32510,19 +32510,32 @@ function isUsageError(error) {
 const APP_WINDOW_CHOICES = {
   instance: ["single", "multi"],
   default_mode: ["windowed", "maximized"],
-  mobile_header: ["immersive", "standard"],
-  mobile_browser_open: ["desktop", "tab"]
+  mobile_header: ["immersive", "standard"]
 };
+const APP_BROWSER_PREFERENCES = ["desktop_browser_open", "mobile_browser_open"];
 const APP_WINDOW_SIZES = ["width", "height", "min_width", "min_height"];
 const APP_WINDOW_FLAGS = ["resizable", "allow_minimize", "allow_maximize"];
 const APP_WINDOW_MAX_SIZE = 16384;
 function validateAppWindow(value, label) {
   const window2 = expectObject(value, label);
-  assertKnownFields(window2, [...Object.keys(APP_WINDOW_CHOICES), ...APP_WINDOW_SIZES, ...APP_WINDOW_FLAGS], label);
+  assertKnownFields(window2, [...Object.keys(APP_WINDOW_CHOICES), ...APP_WINDOW_SIZES, ...APP_WINDOW_FLAGS, ...APP_BROWSER_PREFERENCES, "browser_open_modes"], label);
   for (const [key, choices] of Object.entries(APP_WINDOW_CHOICES)) {
     if (window2[key] !== void 0 && !choices.includes(window2[key])) {
       throw invalid("appdoc", `${label}.${key} must be one of ${choices.join(", ")}`);
     }
+  }
+  const modes = window2.browser_open_modes;
+  if (modes !== void 0 && !isBrowserOpenModes(modes)) {
+    throw invalid("appdoc", `${label}.browser_open_modes must be a non-empty array of unique values from desktop, tab`);
+  }
+  for (const key of APP_BROWSER_PREFERENCES) {
+    const choice = window2[key];
+    if (choice === void 0)
+      continue;
+    if (!isBrowserOpenMode(choice))
+      throw invalid("appdoc", `${label}.${key} must be one of desktop, tab`);
+    if (modes && !modes.includes(choice))
+      throw invalid("appdoc", `${label}.${key} must be in browser_open_modes`);
   }
   for (const key of APP_WINDOW_SIZES) {
     const size = window2[key];
@@ -35914,11 +35927,31 @@ function linkAt(src, i) {
   }
   if (j >= src.length || src[j + 1] !== "(")
     return null;
-  const m = /^\(\s*(?:<([^<>\n]*)>|((?:[^\s()]|\([^\s()]*\))*))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/.exec(src.slice(j + 1));
+  const m = /^\(\s*(?:<([^<>\n]*)>|((?:[^\s()]|\([^\s()]*\))*))(?:\s+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'))?\s*\)/.exec(src.slice(j + 1));
   if (!m)
     return null;
-  return { label: src.slice(i + 1, j), href: m[1] ?? m[2] ?? "", end: j + 1 + m[0].length };
+  return { label: src.slice(i + 1, j), href: m[1] ?? m[2] ?? "", title: (m[3] ?? m[4] ?? "").replace(/\\([!-/:-@[-`{-~])/g, "$1"), end: j + 1 + m[0].length };
 }
+const plainText = (label) => {
+  const nodes = [];
+  inline(label, [], nodes);
+  return nodes.map((n2) => n2.text ?? "").join("");
+};
+function blockAt(src, i) {
+  const link = linkAt(src, i + 1);
+  const address = link && /^(image|embed):(.+)$/.exec(link.href);
+  if (!link || !address || !ENTITY_ID.test(address[2]))
+    return null;
+  const ref = { entity_id: address[2] };
+  if (address[1] === "embed")
+    return { node: { type: "object_embed", attrs: { ref, label: plainText(link.label) } }, end: link.end };
+  const attrs = { ref, alt: plainText(link.label), caption: link.title };
+  const width = /^\{width=(\d+)%\}/.exec(src.slice(link.end));
+  if (!width || Number(width[1]) < 5 || Number(width[1]) > 100)
+    return { node: { type: "image", attrs }, end: link.end };
+  return { node: { type: "image", attrs: { ...attrs, width: Number(width[1]) } }, end: link.end + width[0].length };
+}
+const isBlockNode = (node) => node.type === "image" || node.type === "object_embed";
 function inline(src, marks, out) {
   let buf = "";
   const flush = () => {
@@ -35968,15 +36001,22 @@ function inline(src, marks, out) {
       i = close + run.length;
       continue;
     }
+    if (c === "!" && src[i + 1] === "[") {
+      const block = blockAt(src, i);
+      if (block) {
+        flush();
+        out.push(block.node);
+        i = block.end;
+        continue;
+      }
+    }
     if (c === "[" || c === "!" && src[i + 1] === "[") {
       const link = linkAt(src, c === "!" ? i + 1 : i);
       if (link) {
         flush();
         const entity = /^entity:(.+)$/.exec(link.href);
         if (entity && ENTITY_ID.test(entity[1])) {
-          const label = [];
-          inline(link.label, [], label);
-          out.push({ type: "object_link", attrs: { ref: { entity_id: entity[1] }, label: label.map((n2) => n2.text ?? "").join("") } });
+          out.push({ type: "object_link", attrs: { ref: { entity_id: entity[1] }, label: plainText(link.label) } });
         } else {
           const href = ALLOWED_HREF.test(link.href) && !/[\u0000-\u001f\u007f]/.test(link.href) ? link.href : null;
           inline(link.label, href ? [...marks.filter((m) => m.type !== "link"), { type: "link", attrs: { href } }] : marks, out);
@@ -36063,6 +36103,7 @@ function paragraphText(lines) {
     return `${t.trimEnd()} `;
   }).join("");
 }
+const inText = (content) => content.map((n2) => isBlockNode(n2) ? { type: "object_link", attrs: { ref: n2.attrs.ref, label: n2.attrs.alt || n2.attrs.caption || n2.attrs.label || "" } } : n2);
 class MarkdownBlocks {
   constructor(prefix) {
     this.prefix = prefix;
@@ -36073,15 +36114,51 @@ class MarkdownBlocks {
   }
   textblock(type, text, attrs = {}) {
     const node = { type, attrs: { block_id: this.id(), ...attrs } };
-    const content = inlineNodes(text);
+    const content = inText(inlineNodes(text));
     if (content.length)
       node.content = content;
     return node;
   }
+  /** A paragraph; pictures and embedded Blocks in it part it and stand between the parts. */
+  paragraph(text) {
+    const content = inlineNodes(text);
+    if (!content.some(isBlockNode))
+      return [this.textblock("paragraph", text)];
+    const out = [];
+    let part = [];
+    const blank = (n2) => n2 !== void 0 && (n2.type === "hard_break" || n2.type === "text" && !n2.text.trim());
+    const close = () => {
+      var _a2;
+      while (blank(part[0]))
+        part.shift();
+      while (blank(part[part.length - 1]))
+        part.pop();
+      if (((_a2 = part[0]) == null ? void 0 : _a2.type) === "text")
+        part[0] = { ...part[0], text: part[0].text.trimStart() };
+      const last = part[part.length - 1];
+      if ((last == null ? void 0 : last.type) === "text")
+        part[part.length - 1] = { ...last, text: last.text.trimEnd() };
+      if (part.length)
+        out.push({ type: "paragraph", attrs: { block_id: this.id() }, content: part });
+      part = [];
+    };
+    for (const n2 of content) {
+      if (!isBlockNode(n2)) {
+        part.push(n2);
+        continue;
+      }
+      close();
+      const { label: _label, ...attrs } = n2.attrs;
+      out.push({ type: n2.type, attrs: { block_id: this.id(), ...attrs } });
+    }
+    close();
+    return out;
+  }
   empty() {
     return { type: "paragraph", attrs: { block_id: this.id() } };
   }
-  blocks(lines) {
+  /** `nested`: inside a list item or a quote. */
+  blocks(lines, nested = false) {
     const out = [];
     let i = 0;
     while (i < lines.length) {
@@ -36129,7 +36206,7 @@ class MarkdownBlocks {
             break;
           i++;
         }
-        const content = this.blocks(inner).flatMap((b2) => b2.type === "blockquote" ? b2.content ?? [] : [b2]).filter((b2) => ["paragraph", "heading", "bullet_list", "ordered_list", "code_block"].includes(b2.type));
+        const content = this.blocks(inner, true).flatMap((b2) => b2.type === "blockquote" ? b2.content ?? [] : [b2]).filter((b2) => ["paragraph", "heading", "bullet_list", "ordered_list", "code_block"].includes(b2.type));
         out.push({ type: "blockquote", attrs: { block_id: id2 }, content: content.length ? content : [this.empty()] });
       } else if (listMarker(line)) {
         i = this.list(lines, i, out);
@@ -36140,7 +36217,7 @@ class MarkdownBlocks {
           type: "table_row",
           content: header.map((_, k) => {
             const cell = { type: "table_cell", ...head ? { attrs: { header: 1 } } : {} };
-            const content = inlineNodes(cells[k] ?? "");
+            const content = inText(inlineNodes(cells[k] ?? ""));
             if (content.length)
               cell.content = content;
             return cell;
@@ -36166,7 +36243,12 @@ class MarkdownBlocks {
             break;
           para.push(lines[i++]);
         }
-        out.push(level ? this.textblock("heading", paragraphText(para).replace(/\n/g, " "), level === 1 ? {} : { level }) : this.textblock("paragraph", paragraphText(para)));
+        if (level)
+          out.push(this.textblock("heading", paragraphText(para).replace(/\n/g, " "), level === 1 ? {} : { level }));
+        else if (nested)
+          out.push(this.textblock("paragraph", paragraphText(para)));
+        else
+          out.push(...this.paragraph(paragraphText(para)));
       }
     }
     return out;
@@ -36208,7 +36290,7 @@ class MarkdownBlocks {
     if (task)
       lines = [`${task[1] === " " ? "☐" : "☑"} ${lines[0].slice(task[0].length)}`, ...lines.slice(1)];
     const content = [];
-    for (const b2 of this.blocks(lines)) {
+    for (const b2 of this.blocks(lines, true)) {
       if (b2.type === "paragraph" || b2.type === "bullet_list" || b2.type === "ordered_list")
         content.push(b2);
       else if (b2.type === "heading" || b2.type === "code_block")
@@ -36473,4 +36555,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-39cc429a.mjs.map
+//# sourceMappingURL=aiws_write-982d1181.mjs.map

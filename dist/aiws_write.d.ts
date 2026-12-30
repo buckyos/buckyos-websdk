@@ -308,9 +308,12 @@ export interface RichTextNode {
  * GFM): ATX and setext headings (levels past 3 are 3), paragraphs with soft and hard breaks, bullet and ordered lists
  * (nested by indentation, task markers as ☐ / ☑), fenced code blocks with their language, block quotes, horizontal
  * rules, GFM pipe tables, and inline code, strong, emphasis, strike, links (http, https, mailto, `#`; `[label](entity:
- * <id>)` an object link; other destinations keep their text) and autolinks. Not covered: indented code blocks (their
- * text becomes a paragraph), reference-style links, HTML (kept as text), footnotes, embeds, and CommonMark's finer
- * delimiter and laziness rules. The service validates the result as for any other block.
+ * <id>)` an object link; other destinations keep their text) and autolinks. A picture of the Workspace is
+ * `![alt](image:<asset id> "caption"){width=60%}` (caption and width, a share of the text column, are optional), an
+ * embedded Block `![name](embed:<cell id>)`: blocks of their own between the text before and after them; inside a list,
+ * a quote, a heading or a table they become an object link. Not covered: indented code blocks (their text becomes a
+ * paragraph), reference-style links, HTML (kept as text), footnotes, pictures on the web (their text stays, linked),
+ * and CommonMark's finer delimiter and laziness rules. The service validates the result as for any other block.
  */
 export declare function markdownToBlocks(markdown: string, prefix?: string): RichTextNode[];
 //# sourceMappingURL=aiws_write.d.ts.map

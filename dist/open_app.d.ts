@@ -15,6 +15,9 @@ export interface OpenAppRequest {
     /** Defaults to `reuse`. `new` only applies to Apps that declare several windows. */
     mode?: 'reuse' | 'new';
 }
+export type BrowserOpenMode = 'desktop' | 'tab';
+export declare function isBrowserOpenMode(value: unknown): value is BrowserOpenMode;
+export declare function isBrowserOpenModes(value: unknown): value is BrowserOpenMode[];
 /** `window` of an AppDoc and of an entry in the system App list. */
 export interface AppWindowDeclaration {
     instance: 'single' | 'multi';
@@ -28,7 +31,10 @@ export interface AppWindowDeclaration {
     allow_maximize: boolean;
     /** The phone header: `immersive` (the default) floats over the App's page, which runs to the top of the screen; `standard` sits on its own ground above it. */
     mobile_header: 'immersive' | 'standard';
-    mobile_browser_open?: 'desktop' | 'tab';
+    /** Supported ways to open the site in a browser. Order does not imply a preference. */
+    browser_open_modes?: BrowserOpenMode[];
+    desktop_browser_open?: BrowserOpenMode;
+    mobile_browser_open?: BrowserOpenMode;
 }
 /** Reads a declaration leniently: a missing or invalid field takes its default. */
 export declare function readAppWindowDeclaration(value: unknown): AppWindowDeclaration;
