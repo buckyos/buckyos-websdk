@@ -150,6 +150,39 @@ export function contentRefsFromHtml(html: string | undefined): ZoneContent[] | u
   return items.length ? items : undefined
 }
 
+const HTML_BLOCKS = new Set(['address', 'article', 'aside', 'blockquote', 'body', 'dd', 'details', 'div', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'header', 'hr', 'html', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'summary', 'table', 'tbody', 'tfoot', 'thead', 'tr', 'ul'])
+
+/** The words a `text/html` holds beside its marked reference links (the words of a selection copied together with
+ * files): a line per block, a tab between the cells of a row. Empty when the files are all there is. */
+export function textBesideContentRefs(html: string | undefined): string {
+  if (!html || !html.includes(CONTENT_REF_ATTR)) return ''
+  let out = ''
+  let inRef = false
+  let pre = 0
+  let cells = 0
+  const newLine = () => { out = out.replace(/ +$/, ''); if (out && !out.endsWith('\n')) out += '\n' }
+  for (const token of tokenizeHtml(html)) {
+    if (typeof token === 'string') {
+      if (inRef) continue
+      const text = decodeHtmlEntities(token)
+      if (pre) { out += text; continue }
+      const words = text.replace(/[ \t\r\n\f]+/g, ' ')
+      out += /^ /.test(words) && /(^|[\s])$/.test(out) ? words.slice(1) : words
+      continue
+    }
+    if (token.name === 'a') { inRef = !token.close && CONTENT_REF_ATTR in token.attrs; continue }
+    if (inRef) continue
+    if (token.name === 'br') { out = out.replace(/ +$/, '') + '\n'; continue }
+    if (token.name === 'td' || token.name === 'th') { if (!token.close && cells++) out = out.replace(/ +$/, '') + '\t'; continue }
+    if (!HTML_BLOCKS.has(token.name)) continue
+    newLine()
+    if (token.name === 'tr') cells = 0
+    if (token.name === 'pre') pre = Math.max(0, pre + (token.close ? -1 : 1))
+  }
+  return out.replace(/\n{3,}/g, '\n\n').trim()
+}
+
 /** Everything one write of a Zone selection puts down (§2.2): the list, a name per line, an address per line and the
  * marked links. */
 export function contentRefsRepresentations(items: ZoneContent[]): TransferRepresentations {
@@ -465,8 +498,9 @@ export interface TransferReader {
   get(format: string): string | undefined
   /** The transfer handle: the dedicated MIME type, then the `text/html` embedding. */
   handle(): TransferHandle | undefined
-  /** The Zone reference list: the dedicated MIME type, then the marked links of `text/html`. */
-  contentRefs(): { items: ZoneContent[]; via: 'mime' | 'html' } | undefined
+  /** The Zone reference list: the dedicated MIME type, then the marked links of `text/html`. `text`: the words the
+   * `text/html` holds beside those links, copied together with the files (empty when files are all there is). */
+  contentRefs(): { items: ZoneContent[]; via: 'mime' | 'html'; text: string } | undefined
   /** The typed table of `text/html`. */
   typedTable(): TypedTable | undefined
   /** BuckyOS addresses: `text/uri-list`, then `text/plain`, when every line is one. */
@@ -486,9 +520,9 @@ export function transferReader(snapshot: TransferSnapshot): TransferReader {
     handle: once(() => readTransferHandle(get(TRANSFER_HANDLE_FORMAT)) ?? transferHandleFromHtml(get('text/html'))),
     contentRefs: once(() => {
       const mime = readContentRefs(get(CONTENT_REFS_FORMAT))
-      if (mime) return { items: mime, via: 'mime' as const }
+      if (mime) return { items: mime, via: 'mime' as const, text: textBesideContentRefs(get('text/html')) }
       const html = contentRefsFromHtml(get('text/html'))
-      return html ? { items: html, via: 'html' as const } : undefined
+      return html ? { items: html, via: 'html' as const, text: textBesideContentRefs(get('text/html')) } : undefined
     }),
     typedTable: once(() => readTypedTable(get('text/html'))),
     addresses: once(() => readBuckyosAddresses(get('text/uri-list'), { uriList: true }) ?? readBuckyosAddresses(get('text/plain'))),

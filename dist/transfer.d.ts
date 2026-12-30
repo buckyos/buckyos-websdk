@@ -36,6 +36,9 @@ export declare function contentRefsHtml(items: ZoneContent[]): string;
 /** The reference list a `text/html` carries as marked links, in order (addresses only: no `objId`; the link text as
  * the name). Undefined when there is no marked link or one of them is not valid. */
 export declare function contentRefsFromHtml(html: string | undefined): ZoneContent[] | undefined;
+/** The words a `text/html` holds beside its marked reference links (the words of a selection copied together with
+ * files): a line per block, a tab between the cells of a row. Empty when the files are all there is. */
+export declare function textBesideContentRefs(html: string | undefined): string;
 /** Everything one write of a Zone selection puts down (§2.2): the list, a name per line, an address per line and the
  * marked links. */
 export declare function contentRefsRepresentations(items: ZoneContent[]): TransferRepresentations;
@@ -129,10 +132,12 @@ export interface TransferReader {
     get(format: string): string | undefined;
     /** The transfer handle: the dedicated MIME type, then the `text/html` embedding. */
     handle(): TransferHandle | undefined;
-    /** The Zone reference list: the dedicated MIME type, then the marked links of `text/html`. */
+    /** The Zone reference list: the dedicated MIME type, then the marked links of `text/html`. `text`: the words the
+     * `text/html` holds beside those links, copied together with the files (empty when files are all there is). */
     contentRefs(): {
         items: ZoneContent[];
         via: 'mime' | 'html';
+        text: string;
     } | undefined;
     /** The typed table of `text/html`. */
     typedTable(): TypedTable | undefined;

@@ -2,7 +2,7 @@ import type { ZoneContent } from '../src/content'
 import {
   CONTENT_REFS_FORMAT, TRANSFER_HANDLE_FORMAT, buckyosAddressUri, contentRefsFromHtml, contentRefsRepresentations, embedTransferHandle,
   newOfferId, parseBuckyosAddress, readBuckyosAddresses, readContentRefs, readTransferHandle, readTypedTable, transferHandleFromHtml,
-  transferHandleValue, transferReader, typedTableRepresentations, type TypedTable,
+  textBesideContentRefs, transferHandleValue, transferReader, typedTableRepresentations, type TypedTable,
 } from '../src/transfer'
 
 const pdf: ZoneContent = { origin: 'zone', kind: 'file', source: { kind: 'cyfs-path', path: 'cyfs:///home/alice/My Docs/notes #1.pdf' }, objId: 'cyfile:abc123', hints: { name: 'notes #1.pdf', mime: 'application/pdf', size: 42 } }
@@ -71,6 +71,30 @@ describe('Zone content reference list', () => {
     const text = transferReader({ types: ['text/plain'], data: { 'text/plain': 'cyfs:///home/alice/a.pdf' }, files: [] })
     expect(text.contentRefs()).toBeUndefined()
     expect(text.addresses()).toEqual([{ kind: 'cyfs-path', path: 'cyfs:///home/alice/a.pdf' }])
+  })
+})
+
+describe('words copied together with files', () => {
+  const read = (data: Record<string, string>) => transferReader({ types: Object.keys(data), data, files: [] }).contentRefs()
+  const link = (item: ZoneContent) => contentRefsRepresentations([item])['text/html'].replace('<meta charset="utf-8">', '')
+
+  it('leaves no text for files alone, by the list and by the links', () => {
+    const reps = contentRefsRepresentations([pdf, folder, member])
+    expect(read(reps)).toMatchObject({ via: 'mime', text: '' })
+    expect(read({ 'text/html': reps['text/html'], 'text/plain': reps['text/plain'] })).toMatchObject({ via: 'html', text: '' })
+    const embedded = embedTransferHandle(reps['text/html'], newOfferId())
+    expect(read({ 'text/html': `<html><body>\r\n<!--StartFragment-->${embedded}<!--EndFragment-->\r\n</body></html>` })).toMatchObject({ via: 'html', text: '' })
+  })
+  it('gives the words beside the links, without the file names', () => {
+    const html = `<meta charset="utf-8"><p>${link(pdf)}</p><h2>Trip &amp; costs</h2><p>Two\n  lines<br>here</p><p>${link(member)}</p><table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>`
+    const refs = read({ 'text/html': html, 'text/plain': 'anything' })
+    expect(refs?.items.map((item) => item.hints.name)).toEqual(['notes #1.pdf', 'a b.txt'])
+    expect(refs?.text).toBe('Trip & costs\nTwo lines\nhere\na\tb\nc\td')
+    expect(read({ [CONTENT_REFS_FORMAT]: contentRefsRepresentations([pdf])[CONTENT_REFS_FORMAT], 'text/html': `<p>${link(pdf)}</p><p>See this</p>` })).toMatchObject({ via: 'mime', text: 'See this' })
+  })
+  it('does not take an ordinary page for references', () => {
+    expect(read({ 'text/html': '<p>See <a href="https://example.com/a.pdf">a.pdf</a></p>', 'text/plain': 'See a.pdf' })).toBeUndefined()
+    expect(textBesideContentRefs('<p>words</p>')).toBe('')
   })
 })
 
