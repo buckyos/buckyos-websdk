@@ -5,12 +5,15 @@ import {
   TASK_ERR_REVISION_CONFLICT,
   TaskControlAction,
   TaskDataScope,
+  type TaskEvent,
+  TaskEventType,
   TaskExecutorKind,
   TaskGrantScope,
   TaskManagerClient,
   TaskOutcome,
   TaskPhase,
   TaskWaitReasonKind,
+  taskEventProgressCounts,
   taskMgrErrorCode,
   taskMgrTaskEventPath,
   taskMgrTreeEventPath,
@@ -85,6 +88,18 @@ function makeSummary(overrides: Record<string, unknown> = {}) {
     created_at: 1700000000000,
     updated_at: 1700000000100,
     ...overrides,
+  }
+}
+
+function makeProgressEvent(payload: unknown, revision = 3): TaskEvent {
+  return {
+    event_id: `event-${revision}`,
+    task_id: 'task-01',
+    root_id: 'task-01',
+    task_revision: revision,
+    event_type: TaskEventType.ProgressReported,
+    payload,
+    created_at: 1700000000000,
   }
 }
 
@@ -367,6 +382,53 @@ describe('TaskManagerClient 2.0', () => {
     })
     await expect(client.addTaskNote({ task_id: 'task-01', content: 'hello' })).resolves.toMatchObject({ id: 1 })
     await expect(client.listTaskNotes('task-01')).resolves.toHaveLength(1)
+  })
+
+  it('reads only the reported counts at each revision from event history', async () => {
+    const events = [
+      makeProgressEvent({ message: 'done', progress: { completed: 1, total: 2, extra: 'ignored' } }, 3),
+      makeProgressEvent({ progress: { completed: 2, total: 2 } }, 4),
+    ]
+    const fetcher = jest.fn().mockResolvedValue(makeResponse({ events }, 54))
+    const client = new TaskManagerClient(new kRPCClient('/kapi/task-manager/', null, 54, { fetcher }))
+
+    const page = await client.listTaskEvents({ task_id: 'task-01' })
+    expect(page.events.map(event => [event.task_revision, taskEventProgressCounts(event)])).toEqual([
+      [3, { completed: 1, total: 2 }],
+      [4, { completed: 2, total: 2 }],
+    ])
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('accepts zero completed and the largest safe integer counts', () => {
+    for (const completed of [0, Number.MAX_SAFE_INTEGER]) {
+      const progress = { completed, total: Number.MAX_SAFE_INTEGER }
+      expect(taskEventProgressCounts(makeProgressEvent({ progress }))).toEqual(progress)
+    }
+  })
+
+  it('does not infer counts from messages or other event types', () => {
+    expect(taskEventProgressCounts(makeProgressEvent({ message: '1 / 2' }))).toBeNull()
+    const event = makeProgressEvent({ progress: { completed: 1, total: 2 } })
+    expect(taskEventProgressCounts({ ...event, event_type: TaskEventType.PhaseChanged })).toBeNull()
+  })
+
+  it('ignores missing, redacted and malformed progress snapshots', () => {
+    for (const payload of [
+      null, undefined, [], {}, { progress: null }, { progress: [] },
+      { progress: { completed: 1 } },
+      { progress: { total: 2 } },
+      { progress: { completed: '1', total: 2 } },
+      { progress: { completed: 1, total: '2' } },
+      { progress: { completed: -1, total: 2 } },
+      { progress: { completed: 0, total: 0 } },
+      { progress: { completed: 3, total: 2 } },
+      { progress: { completed: 0.5, total: 2 } },
+      { progress: { completed: 1, total: 2.5 } },
+      { progress: { completed: 1, total: Number.MAX_SAFE_INTEGER + 1 } },
+    ]) {
+      expect(taskEventProgressCounts(makeProgressEvent(payload))).toBeNull()
+    }
   })
 
   it('runnerStart and runnerComplete use fresh fencing snapshots', async () => {

@@ -382,6 +382,28 @@ export interface TaskEvent {
   created_at: number
 }
 
+export interface TaskProgressCounts {
+  completed: number
+  total: number
+}
+
+/** Counts at event.task_revision, or null for missing, redacted or invalid snapshots. */
+export function taskEventProgressCounts(event: TaskEvent): TaskProgressCounts | null {
+  if (event.event_type !== TaskEventType.ProgressReported || !isRecord(event.payload)) {
+    return null
+  }
+  const { progress } = event.payload
+  if (!isRecord(progress)) {
+    return null
+  }
+  const { completed, total } = progress
+  if (typeof completed !== 'number' || !Number.isSafeInteger(completed) || completed < 0 ||
+      typeof total !== 'number' || !Number.isSafeInteger(total) || total <= 0 || completed > total) {
+    return null
+  }
+  return { completed, total }
+}
+
 export interface TaskNote {
   id: TaskNoteId
   task_id: TaskId
@@ -704,15 +726,14 @@ export interface ListTaskNotesResult {
   notes: TaskNote[]
 }
 
-function asRecord(value: unknown, what: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new RPCError(`Expected ${what} in TaskMgr response`)
-  }
-  return value as Record<string, unknown>
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-function requiredField<T>(value: unknown, field: string, what: string): T {
-  const record = asRecord(value, what)
+function requiredField<T>(record: unknown, field: string, what: string): T {
+  if (!isRecord(record)) {
+    throw new RPCError(`Expected ${what} in TaskMgr response`)
+  }
   if (!(field in record)) {
     throw new RPCError(`Expected ${field} in TaskMgr response`)
   }

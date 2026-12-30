@@ -38,6 +38,31 @@ Task ID 是 TaskManager 分配的 URL-safe opaque string。CLI 不解析其格�
 `result`、`retry_of`、`parent_id`、`root_id`、`progress`、`phase` 和 `outcome` 均沿用 TaskMgr 2.0
 协议。`task get` 的 `task` 字段是权限裁剪后的完整 snapshot，`children` 是一个独立分页结果。
 
+#### 用 WebSDK 回看历史进度
+
+任务结束或客户端重连后，可通过 `listTaskEvents` 读取每次 `ProgressReported` 的计数。
+下面的示例假设 SDK 已初始化，`taskId` 为要查询的任务 ID。
+
+```ts
+import { getTaskManagerClient, taskEventProgressCounts } from 'buckyos'
+
+const client = getTaskManagerClient()
+let after: string | undefined
+do {
+  const page = await client.listTaskEvents({ task_id: taskId, after_event_id: after })
+  for (const event of page.events) {
+    const counts = taskEventProgressCounts(event)
+    if (counts) console.log(event.task_revision, counts.completed, counts.total)
+  }
+  after = page.next_cursor
+} while (after)
+```
+
+`taskEventProgressCounts` 仅从该修订的 `payload.progress` 提取 `completed` 和 `total`。
+两者必须是安全整数，满足 `0 <= completed <= total` 且 `total > 0`。其他事件、旧记录、
+仅有消息、权限裁剪或计数无效时返回 `null`。这时可展示该事件的可见消息，或单独标明
+`getTask` 的最新值。不要从文案推算计数，也不要用最新值填补历史记录。
+
 ### 3.2 LogEntry
 
 日志条目为结构化对象：`timestamp`、`level`、`message`、`service`、`file`、可选 `line`。
