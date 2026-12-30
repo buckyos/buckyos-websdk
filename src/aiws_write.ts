@@ -661,8 +661,8 @@ function closingRun(src: string, from: number, run: string): number {
   return -1
 }
 
-/** `[label](dest "title")` at `i` (`src[i] === "["`): the label, the destination and where it ends. */
-function linkAt(src: string, i: number): { label: string; href: string; end: number } | null {
+/** `[label](dest "title")` at `i` (`src[i] === "["`): the label, the destination, the title and where it ends. */
+function linkAt(src: string, i: number): { label: string; href: string; title: string; end: number } | null {
   let depth = 0
   let j = i
   for (; j < src.length; j++) {
@@ -671,10 +671,32 @@ function linkAt(src: string, i: number): { label: string; href: string; end: num
     else if (src[j] === ']' && --depth === 0) break
   }
   if (j >= src.length || src[j + 1] !== '(') return null
-  const m = /^\(\s*(?:<([^<>\n]*)>|((?:[^\s()]|\([^\s()]*\))*))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/.exec(src.slice(j + 1))
+  const m = /^\(\s*(?:<([^<>\n]*)>|((?:[^\s()]|\([^\s()]*\))*))(?:\s+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'))?\s*\)/.exec(src.slice(j + 1))
   if (!m) return null
-  return { label: src.slice(i + 1, j), href: m[1] ?? m[2] ?? '', end: j + 1 + m[0].length }
+  return { label: src.slice(i + 1, j), href: m[1] ?? m[2] ?? '', title: (m[3] ?? m[4] ?? '').replace(/\\([!-/:-@[-`{-~])/g, '$1'), end: j + 1 + m[0].length }
 }
+
+const plainText = (label: string): string => {
+  const nodes: RichTextNode[] = []
+  inline(label, [], nodes)
+  return nodes.map((n) => n.text ?? '').join('')
+}
+
+/** `![alt](image:<asset id> "caption"){width=60%}` and `![name](embed:<cell id>)` at `i`: a picture of the Workspace, an
+ * embedded Block. They stand between paragraphs; `MarkdownBlocks` takes them out of the text. */
+function blockAt(src: string, i: number): { node: RichTextNode; end: number } | null {
+  const link = linkAt(src, i + 1)
+  const address = link && /^(image|embed):(.+)$/.exec(link.href)
+  if (!link || !address || !ENTITY_ID.test(address[2])) return null
+  const ref = { entity_id: address[2] }
+  if (address[1] === 'embed') return { node: { type: 'object_embed', attrs: { ref, label: plainText(link.label) } }, end: link.end }
+  const attrs: Record<string, Json> = { ref, alt: plainText(link.label), caption: link.title }
+  const width = /^\{width=(\d+)%\}/.exec(src.slice(link.end))
+  if (!width || Number(width[1]) < 5 || Number(width[1]) > 100) return { node: { type: 'image', attrs }, end: link.end }
+  return { node: { type: 'image', attrs: { ...attrs, width: Number(width[1]) } }, end: link.end + width[0].length }
+}
+
+const isBlockNode = (node: RichTextNode) => node.type === 'image' || node.type === 'object_embed'
 
 /** Inline Markdown into text nodes (and hard breaks, object links): code spans, `**` / `__` strong, `*` / `_`
  * emphasis, `~~` strike, links (http, https, mailto, `#`; `entity:<id>` an object link; other destinations keep their
@@ -710,15 +732,17 @@ function inline(src: string, marks: RichTextMark[], out: RichTextNode[]): void {
       i = close + run.length
       continue
     }
+    if (c === '!' && src[i + 1] === '[') {
+      const block = blockAt(src, i)
+      if (block) { flush(); out.push(block.node); i = block.end; continue }
+    }
     if (c === '[' || (c === '!' && src[i + 1] === '[')) {
       const link = linkAt(src, c === '!' ? i + 1 : i)
       if (link) {
         flush()
         const entity = /^entity:(.+)$/.exec(link.href)
         if (entity && ENTITY_ID.test(entity[1])) {
-          const label: RichTextNode[] = []
-          inline(link.label, [], label)
-          out.push({ type: 'object_link', attrs: { ref: { entity_id: entity[1] }, label: label.map((n) => n.text ?? '').join('') } })
+          out.push({ type: 'object_link', attrs: { ref: { entity_id: entity[1] }, label: plainText(link.label) } })
         } else {
           const href = ALLOWED_HREF.test(link.href) && !/[\u0000-\u001f\u007f]/.test(link.href) ? link.href : null
           inline(link.label, href ? [...marks.filter((m) => m.type !== 'link'), { type: 'link', attrs: { href } }] : marks, out)
@@ -791,6 +815,10 @@ function paragraphText(lines: string[]): string {
   }).join('')
 }
 
+/** Where a block cannot stand (a heading, a list, a quote, a table cell), a picture or an embedded Block is a link to it. */
+const inText = (content: RichTextNode[]): RichTextNode[] => content.map((n) =>
+  (isBlockNode(n) ? { type: 'object_link', attrs: { ref: n.attrs!.ref, label: n.attrs!.alt || n.attrs!.caption || n.attrs!.label || '' } } : n))
+
 class MarkdownBlocks {
   private n = 0
   constructor(private readonly prefix: string) {}
@@ -801,16 +829,43 @@ class MarkdownBlocks {
 
   private textblock(type: string, text: string, attrs: Record<string, Json> = {}): RichTextNode {
     const node: RichTextNode = { type, attrs: { block_id: this.id(), ...attrs } }
-    const content = inlineNodes(text)
+    const content = inText(inlineNodes(text))
     if (content.length) node.content = content
     return node
+  }
+
+  /** A paragraph; pictures and embedded Blocks in it part it and stand between the parts. */
+  private paragraph(text: string): RichTextNode[] {
+    const content = inlineNodes(text)
+    if (!content.some(isBlockNode)) return [this.textblock('paragraph', text)]
+    const out: RichTextNode[] = []
+    let part: RichTextNode[] = []
+    const blank = (n: RichTextNode | undefined) => n !== undefined && (n.type === 'hard_break' || (n.type === 'text' && !n.text!.trim()))
+    const close = () => {
+      while (blank(part[0])) part.shift()
+      while (blank(part[part.length - 1])) part.pop()
+      if (part[0]?.type === 'text') part[0] = { ...part[0], text: part[0].text!.trimStart() }
+      const last = part[part.length - 1]
+      if (last?.type === 'text') part[part.length - 1] = { ...last, text: last.text!.trimEnd() }
+      if (part.length) out.push({ type: 'paragraph', attrs: { block_id: this.id() }, content: part })
+      part = []
+    }
+    for (const n of content) {
+      if (!isBlockNode(n)) { part.push(n); continue }
+      close()
+      const { label: _label, ...attrs } = n.attrs!
+      out.push({ type: n.type, attrs: { block_id: this.id(), ...attrs } })
+    }
+    close()
+    return out
   }
 
   empty(): RichTextNode {
     return { type: 'paragraph', attrs: { block_id: this.id() } }
   }
 
-  blocks(lines: string[]): RichTextNode[] {
+  /** `nested`: inside a list item or a quote. */
+  blocks(lines: string[], nested = false): RichTextNode[] {
     const out: RichTextNode[] = []
     let i = 0
     while (i < lines.length) {
@@ -848,7 +903,7 @@ class MarkdownBlocks {
           else break
           i++
         }
-        const content = this.blocks(inner).flatMap((b) => (b.type === 'blockquote' ? b.content ?? [] : [b]))
+        const content = this.blocks(inner, true).flatMap((b) => (b.type === 'blockquote' ? b.content ?? [] : [b]))
           .filter((b) => ['paragraph', 'heading', 'bullet_list', 'ordered_list', 'code_block'].includes(b.type))
         out.push({ type: 'blockquote', attrs: { block_id: id }, content: content.length ? content : [this.empty()] })
       } else if (listMarker(line)) {
@@ -860,7 +915,7 @@ class MarkdownBlocks {
           type: 'table_row',
           content: header.map((_, k) => {
             const cell: RichTextNode = { type: 'table_cell', ...(head ? { attrs: { header: 1 } } : {}) }
-            const content = inlineNodes(cells[k] ?? '')
+            const content = inText(inlineNodes(cells[k] ?? ''))
             if (content.length) cell.content = content
             return cell
           }),
@@ -879,7 +934,9 @@ class MarkdownBlocks {
           if (interrupts(lines[i])) break
           para.push(lines[i++])
         }
-        out.push(level ? this.textblock('heading', paragraphText(para).replace(/\n/g, ' '), level === 1 ? {} : { level }) : this.textblock('paragraph', paragraphText(para)))
+        if (level) out.push(this.textblock('heading', paragraphText(para).replace(/\n/g, ' '), level === 1 ? {} : { level }))
+        else if (nested) out.push(this.textblock('paragraph', paragraphText(para)))
+        else out.push(...this.paragraph(paragraphText(para)))
       }
     }
     return out
@@ -915,7 +972,7 @@ class MarkdownBlocks {
     const task = /^\[([ xX])\][ \t]+/.exec(lines[0] ?? '')
     if (task) lines = [`${task[1] === ' ' ? '☐' : '☑'} ${lines[0].slice(task[0].length)}`, ...lines.slice(1)]
     const content: RichTextNode[] = []
-    for (const b of this.blocks(lines)) {
+    for (const b of this.blocks(lines, true)) {
       if (b.type === 'paragraph' || b.type === 'bullet_list' || b.type === 'ordered_list') content.push(b)
       else if (b.type === 'heading' || b.type === 'code_block') content.push({ type: 'paragraph', attrs: { block_id: b.attrs!.block_id }, ...(b.content ? { content: b.content } : {}) })
       else if (b.type === 'blockquote') content.push(...(b.content ?? []).filter((c) => c.type === 'paragraph'))
@@ -931,9 +988,12 @@ class MarkdownBlocks {
  * GFM): ATX and setext headings (levels past 3 are 3), paragraphs with soft and hard breaks, bullet and ordered lists
  * (nested by indentation, task markers as ☐ / ☑), fenced code blocks with their language, block quotes, horizontal
  * rules, GFM pipe tables, and inline code, strong, emphasis, strike, links (http, https, mailto, `#`; `[label](entity:
- * <id>)` an object link; other destinations keep their text) and autolinks. Not covered: indented code blocks (their
- * text becomes a paragraph), reference-style links, HTML (kept as text), footnotes, embeds, and CommonMark's finer
- * delimiter and laziness rules. The service validates the result as for any other block.
+ * <id>)` an object link; other destinations keep their text) and autolinks. A picture of the Workspace is
+ * `![alt](image:<asset id> "caption"){width=60%}` (caption and width, a share of the text column, are optional), an
+ * embedded Block `![name](embed:<cell id>)`: blocks of their own between the text before and after them; inside a list,
+ * a quote, a heading or a table they become an object link. Not covered: indented code blocks (their text becomes a
+ * paragraph), reference-style links, HTML (kept as text), footnotes, pictures on the web (their text stays, linked),
+ * and CommonMark's finer delimiter and laziness rules. The service validates the result as for any other block.
  */
 export function markdownToBlocks(markdown: string, prefix?: string): RichTextNode[] {
   const b = new MarkdownBlocks(prefix ?? `m${Math.floor(Math.random() * 36 ** 8).toString(36).padStart(8, '0')}`)

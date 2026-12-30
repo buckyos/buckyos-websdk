@@ -242,6 +242,25 @@ describe('Markdown to rich text blocks', () => {
     expect(markdownToBlocks('- ', 'x')[0].content![0].content![0]).toEqual({ type: 'paragraph', attrs: { block_id: 'x-3' } })
   })
 
+  it('pictures and embedded Blocks stand between the paragraphs, as in the core converter', () => {
+    const types = (md: string) => markdownToBlocks(md, 'p').map((b) => [b.type, (b.content ?? []).map((n) => n.text ?? n.type).join('')])
+    expect(markdownToBlocks('![桥](image:pic-1 "清晨的 \\"桥\\""){width=60%}', 'p')).toEqual([
+      { type: 'image', attrs: { block_id: 'p-1', ref: { entity_id: 'pic-1' }, width: 60, alt: '桥', caption: '清晨的 "桥"' } },
+    ])
+    expect(types('one\n![](image:pic){width=40%}\n![](image:pic)\ntwo')).toEqual([['paragraph', 'one'], ['image', ''], ['image', ''], ['paragraph', 'two']])
+    expect(types('before ![](embed:cell-1) after')).toEqual([['paragraph', 'before'], ['object_embed', ''], ['paragraph', 'after']])
+    expect(markdownToBlocks('![](image:pic){width=400%}', 'p')).toEqual([
+      { type: 'image', attrs: { block_id: 'p-1', ref: { entity_id: 'pic' }, alt: '', caption: '' } },
+      { type: 'paragraph', attrs: { block_id: 'p-2' }, content: [{ type: 'text', text: '{width=400%}' }] },
+    ])
+    const link = { type: 'object_link', attrs: { ref: { entity_id: 'pic' }, label: 'Exit' } }
+    expect(markdownToBlocks('- ![Exit](image:pic)', 'p')[0].content![0].content![0].content).toEqual([link])
+    expect(markdownToBlocks('> ![Exit](image:pic)', 'p')[0].content![0].content).toEqual([link])
+    expect(types('![Exit](https://example.com/a.png)')).toEqual([['paragraph', 'Exit']])
+    const ids = JSON.stringify(markdownToBlocks('a ![](image:x) b ![](embed:y) c', 'p')).match(/"block_id":"[^"]+"/g)!
+    expect(new Set(ids).size).toBe(5)
+  })
+
   it('bare web addresses become links, as in the core converter', () => {
     const link = (href: string) => ({ type: 'link', attrs: { href } })
     // i18n-exempt: CJK punctuation right after an address is input
