@@ -2108,6 +2108,8 @@ export interface UsageQueryFilters {
     user_groups?: string[];
     /** Only usage served by a usecase's "when unavailable" policy. */
     fallback_only?: boolean;
+    /** Count only usage recorded in this Zone, excluding history imported from other Zones. */
+    local_only?: boolean;
 }
 /** `user_group` counts an event once per `type:*` / `group:*` subject (administrators only). */
 export type UsageQueryGroup = 'provider_model' | 'provider_instance_name' | 'request_model' | 'method' | 'capability' | 'caller_app_id' | 'user_id' | 'tenant_id' | 'user_group';

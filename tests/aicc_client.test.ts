@@ -395,6 +395,7 @@ describe('canonical AICC contract', () => {
 
     const usage: QueryUsageRequest = {
       time_range: { kind: 'last1d' }, group_by: ['provider_model'], group_limit: 50, group_offset: 100, sort_order: 'asc', cursor: 'c1',
+      filters: { local_only: true, provider_instance_names: ['openai-main'] },
     }
     await client.queryUsage(usage)
     expect(lastSent(fetcher).params).toEqual(usage)
