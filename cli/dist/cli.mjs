@@ -2247,9 +2247,15 @@ function displayValue(value) {
   return JSON.stringify(value);
 }
 const policy$1 = new Map([
-  ["system.info@1", "control-panel/system.buckyos_info.get"],
-  ["bucket.ls@1", "nfs-server/bucket.list_objects"],
-  ["task.get@1", "task-manager/get_task"],
+  ["system.info@1", {
+    kind: "krpc",
+    resource: "zone",
+    rpc: "control-panel/system.buckyos_info.get"
+  }],
+  ["bucket.ls@1", { kind: "krpc", resource: "bucket", rpc: "nfs-server/bucket.list_objects" }],
+  ["task.get@1", { kind: "krpc", resource: "task", rpc: "task-manager/get_task" }],
+  ["external.run@1", { kind: "external", resource: "external" }],
+  ["file.copy@1", { kind: "transfer", resource: "transfer" }],
   ...[
     "github.status",
     "github.issues",
@@ -2265,17 +2271,27 @@ const policy$1 = new Map([
     "github.review",
     "github.candidate",
     "coding.analyze",
+    "coding.project",
+    "coding.worktree",
     "coding.develop",
     "coding.verify",
     "coding.test"
-  ].map((id) => [`${id}@1`, "device"])
+  ].map((id) => [`${id}@1`, { kind: "job", resource: id.split(".")[0] }])
 ]);
 function admitted(command2) {
   const a = command2.aiws;
   if (!a || command2.module === "executor" || command2.access.mode !== "fixed" || !command2.requiresSession || command2.execution === "local" || command2.asyncMode === "stream")
     return false;
   const rule = policy$1.get(`${command2.module}.${command2.verb}@${a.version}`);
-  return !!rule && rule === "device" === !!a.device && Number.isSafeInteger(a.version) && [a.max_calls, a.timeout_ms, a.max_result_bytes].every(
+  if (!rule || rule.kind !== "krpc" !== !!a.device || a.resource_kind !== rule.resource) {
+    return false;
+  }
+  if (rule.kind !== "job") {
+    const expected = rule.kind === "krpc" ? "read" : rule.kind === "external" ? "execute" : "write";
+    if (a.effect !== expected)
+      return false;
+  }
+  return Number.isSafeInteger(a.version) && [a.max_calls, a.timeout_ms, a.max_result_bytes].every(
     (n) => Number.isSafeInteger(n) && n > 0
   ) && (a.effect === "read" || !a.triggers.includes("schedule"));
 }
@@ -3114,6 +3130,8 @@ async function callService(ctx, service, method, params) {
   try {
     return await ctx.clients.call(service, method, params, rpcOptions$2(ctx));
   } catch (error) {
+    if (ctx.aiws && error instanceof Error && error.name === "RPCError")
+      throw error;
     const message2 = error instanceof Error ? error.message : String(error);
     const stable = message2.match(/\b((?:TASK|AUDIT|DIAGNOSTIC|LOG)_[A-Z0-9_]+):/);
     if (stable)
@@ -4856,7 +4874,7 @@ async function readSkillDirectory(root, limit) {
   await walk(realRoot, "");
   return { files, ignored };
 }
-const PACKAGE_VERSION = "0.7.237";
+const PACKAGE_VERSION = "0.7.238";
 const TOOL_VERSION = PACKAGE_VERSION;
 const SDK_VERSION = PACKAGE_VERSION;
 const PROTOCOL_VERSION = "1";
@@ -13489,6 +13507,8 @@ async function call$3(ctx, method, params) {
     return await callService(ctx, SERVICE$2, method, params);
   } catch (error) {
     const message2 = error instanceof Error ? error.message : String(error);
+    if (ctx.aiws && error instanceof Error && error.name === "RPCError")
+      throw error;
     const code = BUCKET_ERROR_CODES.find((c) => message2.includes(`${c}: `));
     if (code)
       throw new ToolError(`BUCKET_${code.toUpperCase()}`, message2);
@@ -15706,7 +15726,7 @@ const tableCommand = {
 const textCommand = {
   verb: "text",
   summary: "Write a rich text by blocks from Markdown: `append <doc> --file <md>`, `replace <doc> <block_id> --file <md>`, `replace <doc> --all --file <md>`, `rm <doc> <block_id>[,…]`; <doc> may be a Block showing the rich text",
-  description: 'Markdown: headings, paragraphs, bullet / ordered / task lists, fenced code, quotes, rules, pipe tables, inline code, strong, emphasis, strike and links ([label](entity:<id>) links an entity). <doc> is the rich text or a Block (Cell) showing it: the ids `template create` answers (`ids["<role>"]`) fill their Blocks. Block ids are in the rich text as `doc.read` answers it (content.blocks) and in the selectors of `grep` hits; a replaced or removed block is expected at the version just read (REVISION_CONFLICT when it changed meanwhile). replace <block_id> keeps the block id for the first block of the Markdown and inserts the rest after it, so Markdown of several blocks (a blank line starts another) adds them again when run again. replace --all makes the whole rich text the Markdown in one Commit: its first block keeps its id (what is anchored there stays), the other blocks go; running it again gives the same text.',
+  description: 'Markdown: headings, paragraphs, bullet / ordered / task lists, fenced code, quotes, rules, pipe tables, inline code, strong, emphasis, strike and links ([label](entity:<id>) links an entity). A picture the workspace has (an asset-ref, readable by you) is a block between paragraphs: ![description](image:<asset id> "caption"){width=60%}, caption and width (percent of the text column) optional; an embedded Block is ![name](embed:<cell id>). `cat` writes both the same way. <doc> is the rich text or a Block (Cell) showing it: the ids `template create` answers (`ids["<role>"]`) fill their Blocks. Block ids are in the rich text as `doc.read` answers it (content.blocks) and in the selectors of `grep` hits; a replaced or removed block is expected at the version just read (REVISION_CONFLICT when it changed meanwhile). replace <block_id> keeps the block id for the first block of the Markdown and inserts the rest after it, so Markdown of several blocks (a blank line starts another) adds them again when run again. replace --all makes the whole rich text the Markdown in one Commit: its first block keeps its id (what is anchored there stays), the other blocks go; running it again gives the same text.',
   positionals: [
     { name: "action", description: "append | replace | rm", required: true },
     { name: "doc", description: `The rich text, or a Block showing it: ${PATH_HELP}`, required: true },
@@ -16737,7 +16757,7 @@ const names = (text2) => (text2 ?? "").split(",").map((p) => p.trim()).filter(Bo
 const macroCommand = {
   verb: "macro",
   summary: "Manage workspace command grants, publish a version of a background macro, preview and confirm runs, and inspect or recover operations",
-  description: "commands lists the platform catalog, requested commands and workspace grants. The workspace owner uses grant to replace the complete list at a revision. publish freezes the source, Agent, resource bindings and limits. open allows members to run that version. trial previews the owner draft and run previews the published version. Review the response, then pass its --confirm-token and --yes without parameters to execute that exact preview. schedule requires an explicit owner grant and a command that allows background collection. Use resume to reconcile an interrupted operation or retry-write to apply its saved results.",
+  description: "commands lists the catalog, requests and grants. bucket.ls and task.get need only a service binding. external.run pins a device profile with Exec, program, argv, cwd, env and limits. file.copy separately binds both devices, paths and a byte limit. Legacy jobs cannot import files. The workspace owner uses grant to replace the complete list at a revision. publish freezes the source, Agent, resource bindings and limits. open allows members to run that version. trial previews the owner draft and run previews the published version. Review the response, then pass its --confirm-token and --yes without parameters to execute that exact preview. schedule requires an explicit owner grant and a command that allows background collection. Use resume to reconcile an interrupted operation or retry-write to apply its saved results.",
   positionals: [
     { name: "action", description: MACRO_ACTIONS.join(" | "), required: true },
     { name: "wish", description: `The wish holding the macro: ${PATH_HELP}`, required: false }

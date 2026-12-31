@@ -318,6 +318,12 @@ export interface TaskEvent {
     payload: unknown;
     created_at: number;
 }
+export interface TaskProgressCounts {
+    completed: number;
+    total: number;
+}
+/** Counts at event.task_revision, or null for missing, redacted or invalid snapshots. */
+export declare function taskEventProgressCounts(event: TaskEvent): TaskProgressCounts | null;
 export interface TaskNote {
     id: TaskNoteId;
     task_id: TaskId;

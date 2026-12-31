@@ -248,6 +248,9 @@ export declare function buildFiles(nfsp: NfspClient, files: AiwsSourceFile[], up
 /** What another control declares (the `events` names of its component.json), `undefined` when it is not at hand:
  * whether a composite's slot children raise an event can be judged only then (otherwise the build judges it). */
 export type AiwsCellEvents = (ident: string) => string[] | undefined;
+/** Problems of an HTML control's `outputs` (manifest 5): `{ <name>: { type, title?, description?, from? } }`, what a
+ * front-end macro may read from this control by name; the service applies the same rules. */
+export declare function outputProblems(outputs: unknown): string[];
 /** A file name of a source folder: a relative path whose parts are non-empty and do not start with `.` (Q23). */
 export declare function isSourcePath(name: string): boolean;
 /**
