@@ -305,6 +305,18 @@ describe('aiws extension controls (shared drivers)', () => {
     expect(checkComponent(JSON.stringify({ ...JSON.parse(board['component.json']), on_bind: 'script' }), Object.keys(board), (n) => board[n]).map((d) => d.message).join('\n')).toContain('on_bind: at most 16 steps')
   })
 
+  it('v5: an HTML control declares the outputs a front-end macro reads', () => {
+    const files = controlSkeleton({ authorDid: 'did:bns:alice', name: 'platform', kind: 'html' })
+    const component = { ...JSON.parse(files['component.json']), manifest_version: 5 }
+    const errors = (doc: Record<string, unknown>) => checkComponent(JSON.stringify(doc), Object.keys(files)).filter((d) => d.severity === 'error').map((d) => d.message)
+    expect(errors({ ...component, outputs: { platform: { type: 'text', title: 'Platform', from: 'config.platform' }, row: { type: 'record' } } })).toEqual([])
+    expect(errors({ ...component, manifest_version: 4, outputs: {} })).toContain('outputs needs manifest_version 5 (raise it in component.json)')
+    expect(errors({ ...component, outputs: { 'a b': { type: 'text' } } })).toEqual(['outputs.a b: a name and { type, title?, description?, from? }'])
+    expect(errors({ ...component, outputs: { a: { type: 'dom' } } })).toEqual(['outputs.a: type is one of text, number, boolean, record, json'])
+    expect(errors({ ...component, outputs: { a: { type: 'text', from: 'document' } } })).toEqual(['outputs.a: title and description are texts, from is config.<key>'])
+    expect(errors({ ...component, outputs: { a: { type: 'text', run: 'x' } } })).toEqual(['outputs.a: unknown key run'])
+  })
+
   it('v5: a composite declares what it binds when placed (on_bind, on_init_control) and its bindings\' schema_id / many', () => {
     const vote = {
       manifest_version: 5, ident: { author_did: 'did:bns:alice', name: 'vote' }, kind: 'composite', title: 'Vote', entry: 'composition.json',
