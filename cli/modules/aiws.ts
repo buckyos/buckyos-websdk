@@ -1721,31 +1721,33 @@ const runRollbackCommand: CommandDefinition = {
   }),
 }
 
-const MACRO_ACTIONS = ['list', 'get', 'commands', 'grant', 'publish', 'open', 'stop', 'schedule', 'trial', 'run', 'cancel', 'resume', 'retry-write']
+const MACRO_ACTIONS = ['list', 'get', 'commands', 'set-commands', 'allow', 'publish', 'open', 'stop', 'schedule', 'trial', 'run', 'cancel', 'resume', 'retry-write']
 const RUN_ENDED = ['succeeded', 'failed', 'cancelled', 'interrupted']
 
 const names = (text: string | undefined) => (text ?? '').split(',').map((p) => p.trim()).filter(Boolean)
 
 const macroCommand: CommandDefinition = {
   verb: 'macro',
-  summary: 'Manage workspace command grants, publish a version of a background macro, preview and confirm runs, and inspect or recover operations',
-  description: 'commands lists the catalog, requests and grants. bucket.ls and task.get need only a service binding. external.run pins a device profile with Exec, program, argv, cwd, env and limits. file.copy separately binds both devices, paths and a byte limit. Legacy jobs cannot import files. The workspace owner uses grant to replace the complete list at a revision. publish freezes the source, Agent, resource bindings and limits. open allows members to run that version. trial previews the owner draft and run previews the published version. Review the response, then pass its --confirm-token and --yes without parameters to execute that exact preview. schedule requires an explicit owner grant and a command that allows background collection. Use resume to reconcile an interrupted operation or retry-write to apply its saved results.',
+  summary: 'The commands background macros of a workspace may use: look at them, change the table, allow them; publish, run and schedule the macros',
+  description: 'A background macro runs as an Agent of the owner, on the machines of that Agent. commands lists what the macros of the workspace ask for, each with its full command line, the level (2: BuckyOS commands; 3: programs on a machine, which needs the developer mode of BuckyOS), the Agent and the revision. set-commands replaces the table of custom commands ([{"name","line"}]; an empty line is the name). allow names the commands the owner allows from now on, at the revision that was looked at, and publishes the macros that wait for them; --names none takes all of it back. publish releases a changed macro; open lets members run it. run and trial show a preview first: pass its --confirm-token with --yes to start exactly that. trial runs the owner\'s draft and writes nothing. --runtime chooses the machine when the preview asks for one. resume checks an interrupted run by its operations, retry-write applies its kept results again.',
   positionals: [
     { name: 'action', description: MACRO_ACTIONS.join(' | '), required: true },
     { name: 'wish', description: `The wish holding the macro: ${PATH_HELP}`, required: false },
   ],
   options: [
     WORKSPACE_OPTION,
-    { name: 'grants', description: 'grant: complete JSON array of command grants. [] revokes every grant', type: 'string' },
-    { name: 'grants-file', property: 'grants_file', description: 'grant: file containing the complete grants array', type: 'string' },
-    { name: 'revision', description: 'Workspace revision from commands, required for grant and optional for publish or trial', type: 'string' },
+    { name: 'commands', description: 'set-commands: the whole table as a JSON array of { name, line }', type: 'string' },
+    { name: 'commands-file', property: 'commands_file', description: 'set-commands: file holding that array', type: 'string' },
+    { name: 'revision', description: 'set-commands, allow: the revision commands answered', type: 'string' },
+    { name: 'names', description: 'allow: every command allowed from now on, comma-separated, or none', type: 'string' },
+    { name: 'agent', description: 'allow: the Agent that runs the macros (needed when the owner has several and none is chosen yet)', type: 'string' },
     { name: 'draft-digest', property: 'draft_digest', description: 'publish, trial: reviewed source digest from get', type: 'string' },
     { name: 'limits', description: 'publish, trial: JSON limits such as {"max_concurrent":1}', type: 'string' },
-    { name: 'agent', description: 'publish, trial: the owner Agent matching the workspace grants', type: 'string' },
     { name: 'open-to', property: 'open_to', description: 'publish, open: everyone who may run it, comma-separated (a user id or @group), whoever is left out no longer may; nobody: only the owner', type: 'string' },
     { name: 'every', property: 'every', description: 'schedule: seconds between two runs, or off', type: 'string' },
     { name: 'params', property: 'params', description: 'run, trial, schedule: the macro\'s parameters as JSON', type: 'string' },
     { name: 'params-file', property: 'params_file', description: 'Path of a JSON file holding the parameters', type: 'string' },
+    { name: 'runtime', description: 'run, trial, schedule: the machine to run on, one of those the preview lists', type: 'string' },
     { name: 'confirm-token', property: 'confirm_token', description: 'run, trial: the exact confirm_token returned by the preview', type: 'string', secret: true },
     { name: 'yes', description: 'run, trial: start the reviewed preview with --confirm-token', type: 'boolean' },
     { name: 'no-wait', property: 'no_wait', description: 'run: do not wait for the end', type: 'boolean' },
@@ -1754,8 +1756,8 @@ const macroCommand: CommandDefinition = {
   ],
   inputSchema: workspaceInput({
     action: { type: 'string', enum: MACRO_ACTIONS }, wish: { type: 'string' },
-    grants: { type: 'string' }, grants_file: { type: 'string' }, revision: { type: 'string' },
-    draft_digest: { type: 'string' }, limits: { type: 'string' }, agent: { type: 'string' }, open_to: { type: 'string' }, every: { type: 'string' },
+    commands: { type: 'string' }, commands_file: { type: 'string' }, revision: { type: 'string' }, names: { type: 'string' }, agent: { type: 'string' }, runtime: { type: 'string' },
+    draft_digest: { type: 'string' }, limits: { type: 'string' }, open_to: { type: 'string' }, every: { type: 'string' },
     params: { type: 'string' }, params_file: { type: 'string' }, confirm_token: { type: 'string', secret: true },
     yes: { type: 'boolean' }, no_wait: { type: 'boolean' }, run_id: { type: 'string' }, overwrite: { type: 'boolean' },
   }, ['action']),
@@ -1766,7 +1768,8 @@ const macroCommand: CommandDefinition = {
   requiresSession: true,
   examples: [
     'buckyos aiws macro commands --workspace ws_abc',
-    'buckyos aiws macro grant --workspace ws_abc --revision rev_1 --grants-file grants.json',
+    `buckyos aiws macro set-commands --workspace ws_abc --revision rev_1 --commands '[{"name":"gh","line":""}]'`,
+    'buckyos aiws macro allow --workspace ws_abc --revision rev_2 --names bucket.ls,gh',
     'buckyos aiws macro publish /surfaces/reports/list --open-to @developers --workspace ws_abc',
     'buckyos aiws macro run /surfaces/reports/list --workspace ws_abc',
     'buckyos aiws macro run /surfaces/reports/list --confirm-token cf_1 --yes --workspace ws_abc',
@@ -1776,11 +1779,21 @@ const macroCommand: CommandDefinition = {
     const workspace_id = requiredInputString(input, 'workspace_id')
     const action = requiredInputString(input, 'action')
     if (action === 'list' || action === 'commands') return aiws(ctx, 'macro.' + action, { workspace_id })
-    if (action === 'grant') {
-      const revision = requiredInputString(input, 'revision')
-      const grants = await jsonInput(input, 'grants', 'grants_file', 'workspace command grants')
-      if (!Array.isArray(grants)) throw new UsageError('AIWS_USAGE', 'grants must be a JSON array')
-      return aiws(ctx, 'macro.grant', { workspace_id, revision, grants })
+    if (action === 'set-commands') {
+      const commands = await jsonInput(input, 'commands', 'commands_file', 'command table')
+      if (!Array.isArray(commands)) throw new UsageError('AIWS_USAGE', 'commands must be a JSON array of { name, line }')
+      return aiws(ctx, 'macro.set_commands', { workspace_id, revision: requiredInputString(input, 'revision'), commands })
+    }
+    if (action === 'allow') {
+      const asked = { workspace_id, revision: requiredInputString(input, 'revision'), ...given(input, { agent: 'agent' }) }
+      const allowed = names(requiredInputString(input, 'names'))
+      if (allowed.join() === 'none') return aiws(ctx, 'macro.grant', { ...asked, commands: [] })
+      const settings = await aiws(ctx, 'macro.commands', { workspace_id })
+      const lines = new Map((settings.commands as { name: string; line: string }[]).map((c) => [c.name, c.line]))
+      const commands = allowed.map((name) => ({ name, line: lines.get(name) ?? name }))
+      const macros = (settings.macros as { wish_id: string; draft_digest: string; release: unknown; draft: { missing: string[] } }[])
+        .filter((m) => !m.release || m.draft.missing.length).map(({ wish_id, draft_digest }) => ({ wish_id, draft_digest }))
+      return aiws(ctx, 'macro.grant', { ...asked, commands, macros })
     }
     if (action === 'cancel' || action === 'resume' || action === 'retry-write') {
       const run = { workspace_id, run_id: requiredInputString(input, 'run_id') }
@@ -1800,7 +1813,7 @@ const macroCommand: CommandDefinition = {
       return aiws(ctx, 'macro.open', { workspace_id, release_id: newest.release_id, subjects })
     }
     const review = {
-      ...given(input, { agent: 'agent', revision: 'revision', draft_digest: 'draft_digest' }),
+      ...given(input, { draft_digest: 'draft_digest' }),
       ...(input.limits ? { limits: jsonArg(requiredInputString(input, 'limits'), '--limits') } : {}),
     }
     if (action === 'publish') {
@@ -1810,7 +1823,7 @@ const macroCommand: CommandDefinition = {
     if (!confirm_token) {
       if (input.yes === true || ctx.confirmed) throw new UsageError('AIWS_USAGE', 'preview first and pass --confirm-token with --yes')
       const asked = {
-        ...base, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ...base, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...given(input, { runtime: 'runtime' }),
         ...(input.params || input.params_file ? { params: await jsonInput(input, 'params', 'params_file', 'parameters') } : {}),
       }
       if (action === 'schedule') {
@@ -1822,7 +1835,7 @@ const macroCommand: CommandDefinition = {
       return aiws(ctx, 'macro.prepare', { ...asked, ...(action === 'trial' ? { trial: review } : {}) })
     }
     if (!['run', 'trial'].includes(action) || !(input.yes === true || ctx.confirmed) ||
-      input.params !== undefined || input.params_file !== undefined || Object.keys(review).length) {
+      input.params !== undefined || input.params_file !== undefined || input.runtime !== undefined || Object.keys(review).length) {
       throw new UsageError('AIWS_USAGE', 'use run or trial with --confirm-token and --yes, without changing the preview')
     }
     const started = await aiws(ctx, 'proc.start', {
@@ -2717,7 +2730,7 @@ const selectNameCommand: CommandDefinition = {
 export function createAiwsModule(): CommandModule {
   return {
     name: 'aiws',
-    summary: 'AI Workspace: find a workspace by name or make it (ws-ensure), find and read a workspace by path (ls, find, grep, stat, cat, resolve, read) and the notes left on its canvases (notes), its permissions (acl, acl-edit), query its tables in SQL (sql), write tables, rich text and common properties (table, text, mv, rename, set-prop), make and delete folders, canvases and Blocks (new, add, rm), resolve conflicting workspace names (select-name), Block-controls (catalogue, import, export), extension controls (build, pull, export, library, import, upgrade), Workspace templates (list, create — a new Workspace or canvases in one you have —, export), execute wish runs as their executor (claim, heartbeat, report) or roll one back, and manage command grants and background macro releases (macro)',
+    summary: 'AI Workspace: find a workspace by name or make it (ws-ensure), find and read a workspace by path (ls, find, grep, stat, cat, resolve, read) and the notes left on its canvases (notes), its permissions (acl, acl-edit), query its tables in SQL (sql), write tables, rich text and common properties (table, text, mv, rename, set-prop), make and delete folders, canvases and Blocks (new, add, rm), resolve conflicting workspace names (select-name), Block-controls (catalogue, import, export), extension controls (build, pull, export, library, import, upgrade), Workspace templates (list, create — a new Workspace or canvases in one you have —, export), execute wish runs as their executor (claim, heartbeat, report) or roll one back, and manage the commands and releases of background macros (macro)',
     commands: [infoCommand, wsEnsureCommand, selectNameCommand, lsCommand, findCommand, grepCommand, notesCommand, statCommand, aclCommand, aclEditCommand, catCommand, resolveCommand, readCommand, dirCommand, sqlCommand, tableCommand, textCommand, newCommand, addCommand, rmCommand, mvCommand, renameCommand, setPropCommand, placeCommand, controlsCommand, importCommand, exportCommand, buildCommand, pullCommand, extExportCommand, libraryCommand, extImportCommand, extUpgradeCommand, templateCommand, runGetCommand, runClaimCommand, runHeartbeatCommand, runFilesCommand, runToolCommand, runExecCommand, runProgramCommand, runReportCommand, runRollbackCommand, runStartCommand, macroCommand],
   }
 }

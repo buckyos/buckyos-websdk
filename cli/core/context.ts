@@ -1,6 +1,6 @@
 import type { OutputFormat } from './argv.ts'
 import type { ConfigStore, ResolvedConfig } from './config.ts'
-import type { AiwsTrigger, RegisteredCommand } from './command.ts'
+import type { RegisteredCommand } from './command.ts'
 import type { ResolvedPrincipal, SessionController } from './auth.ts'
 import type { ServiceClientRegistry } from './runtime.ts'
 import { getHost } from '../runtime/host.ts'
@@ -26,14 +26,8 @@ export interface LocalConnection {
 }
 
 export interface CommandContext {
-  aiws?: {
-    workspace_id: string
-    run_id: string
-    operation_id: string
-    identity: string
-    trigger: AiwsTrigger
-    binding: Record<string, unknown>
-  }
+  /** Set in the AIWS command host: service errors reach the macro as they are. */
+  aiws?: boolean
   command: { module: string; verb: string }
   definition: RegisteredCommand
   connection: ResolvedConnection

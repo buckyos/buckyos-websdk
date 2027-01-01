@@ -100,150 +100,31 @@ A calendar list takes an offset-qualified `from` and `to`. An all-day event take
 `start_date` and an inclusive `end_date`. A resource owner can resolve a conflict between
 existing named workspaces with `buckyos aiws select-name schedule --workspace <workspace_id>`.
 
-### Workspace command grants
+### Commands of background macros
 
-The owner reviews the exact version, resource schema, execution Agent, trigger modes and limits with
-`buckyos aiws macro commands`. The command also returns the current `revision`. Preserve all desired
-grants when updating that revision. An empty array revokes every grant. For a workspace that only
-needs the installed version, the complete grants file might contain
-
-```json
-[{"id":"system.info","version":1,"resource":"zone","binding":{},"agent":"jarvis.example.com","max_calls":1,"schedule":false}]
-```
+A background macro names the commands it uses. The owner looks at them, with their full command lines, and allows them.
 
 ```bash
 buckyos aiws macro commands --workspace "$WS"
-buckyos aiws macro grant --workspace "$WS" --revision "$REV" --grants-file grants.json
-buckyos aiws macro publish macro-version --open-to alice --workspace "$WS"
-buckyos aiws macro run macro-version --workspace "$WS"
-buckyos aiws macro run macro-version --confirm-token "$CONFIRM_TOKEN" --yes --workspace "$WS"
+buckyos aiws macro set-commands --workspace "$WS" --revision "$REV" --commands '[{"name":"gh","line":""}]'
+buckyos aiws macro allow --workspace "$WS" --revision "$REV" --names bucket.ls,gh
+buckyos aiws macro run issues --workspace "$WS"
+buckyos aiws macro run issues --confirm-token "$CONFIRM_TOKEN" --yes --workspace "$WS"
 ```
 
-Use the `confirm_token` from the reviewed preview. A grant, source or input change can invalidate it.
-Start a new preview if it expires. The owner can use `trial` in place of `run` to test a draft.
-Only explicitly granted background collection may be scheduled. Use `resume` to check an interrupted
-operation and `retry-write` to apply the saved results again.
+`commands` answers the current `revision`, the level, the Agent, and each command with its line and the macros that use it.
+`allow` names every command allowed from now on and takes the revision that was looked at: when the table changed in the
+meantime it is refused. It also publishes the macros that were waiting for it. After a change of a macro's code only, use
+`publish`. `allow --names none` takes everything back.
 
-The AIWS section of `buckyos command describe bucket ls` documents listing one bound prefix. Bind
-`{"target":"obj://bucket/user/build/alice/project/releases/"}` or the equivalent bare bucket path.
-For media progress, bind `task.get` to `{"task_id":"t-parent","children":["t-child"]}`.
-A macro requesting resource `transcode` can read its progress with
-`await aiws.buckyos.command('task.get', { resource: 'transcode' })` and request the approved direct
-child by adding `child: 't-child'`. Results expose phase, outcome and progress. CLI management,
-session credentials, raw RPC and direct access to the host process are unavailable to background
-macros. These native commands use the delegated Agent session without any device operations. A bucket
-reference carries no authority. Reading it requires current permission on the underlying object.
+Names with a dot are BuckyOS commands: `system.info`, `bucket.ls`, `task.get`, `file.copy`. `buckyos command describe
+bucket ls` documents their arguments. The service that answers decides what the Agent may read. Other names come from
+the workspace's own table: a name and the command line it stands for. The macro's arguments are appended to that line
+and the program is started directly on a machine of the Agent, without a shell. These need the developer mode of BuckyOS.
 
-### External programs and file copies
-
-Grant `external.run` separately for each approved invocation template. A grant for a prepared
-development account could look like this.
-
-```json
-{
-  "id": "external.run",
-  "version": 1,
-  "resource": "dev",
-  "agent": "jarvis.example.com",
-  "max_calls": 1,
-  "schedule": false,
-  "binding": {
-    "runtime_id": "dev",
-    "executor_id": "builder-1",
-    "profile_id": "exec-builder",
-    "account": "builder",
-    "uid": 1002,
-    "root": "/home/builder",
-    "cwd": "work",
-    "program": "git",
-    "argv": ["clone", "--", "https://example.com/team/app.git", {"param":"directory","type":"id"}],
-    "env": {},
-    "timeout_ms": 600000,
-    "max_output_bytes": 65536
-  }
-}
-```
-
-Use `node_did` in place of `executor_id` on a Zone node. Set `account` to the OS account name and
-`uid` to the device-reported UID. Omit `uid` only on a device that reports none. The root must match
-an existing profile root. The relative working directory must already exist. Running a program grants
-access to that account's local files and credentials. Use an isolated account for candidate code and
-keep secrets off the command line and out of the grant. The profile needs Exec, Query and Cancel.
-Existing AIWS job profiles cannot provide these rights. Rebind, review and publish before running.
-
-The macro calls
-`await aiws.buckyos.command('external.run', {resource:'dev', directory:'checkout-1'})`.
-Each declared parameter fills exactly one argument. Use `id` for a short identifier,
-`{"param":"mode","type":"enum","values":["check","report"]}` for fixed choices or
-`{"param":"request","type":"json"}` for an object serialized as data to a trusted tool.
-The tool must validate its input and must never evaluate the argument as code. All other arguments
-are literal. An invocation starts one program with the selected environment overrides. Git handles
-the download on the device. An existing checkout can be tested by granting the test script directly.
-
-The receipt reports `state`, `exit_code`, `signal`, `duration_ms`, `stdout`, `stderr`, per-stream
-truncation flags, `store_id` and `op_id`. A nonzero exit is still an `exited` process. The macro decides
-whether that outcome is acceptable. Use `resume` to check an interrupted operation under its original
-IDs. Use `retry-write` for a result conflict.
-
-To transfer a file, grant `file.copy@1` on another resource. Bind the destination device with the
-same device identity fields and root, then add a `source` object with the corresponding source fields,
-`from` and `to` paths relative to those roots and `max_bytes` up to 256 MiB. A final `{sha256}`
-component can name the approved digest. Both parent directories must exist. The source needs Stat,
-Read and Query. The destination needs Stat, Write, Rename and Query. Call
-`await aiws.buckyos.command('file.copy', {resource:'signingInput', sha256, size})` with a lowercase
-SHA-256 digest and optional expected length. The source and received file are checked before
-completion. Continue only after a `completed` receipt. Running a second command never transfers
-files. A legacy plan that requires implicit imports now returns `COMMAND_REBIND_REQUIRED`. Existing
-in-flight receipts can still be checked.
-
-### Reading GitHub issues
-
-`github.issues@1` takes a repository in `repo` and an optional nonnegative safe integer `offset`
-that defaults to zero. Omit `since` to list open issues. Set `since` to a UTC timestamp such as
-`2026-01-01T00:00:00Z` to include changes to closed issues. Keep this filter unchanged during a scan.
-
-Each call reads one GitHub page of up to 100 rows in ascending update order. The result contains the
-repository `id`, `items` and `truncated`. While `truncated` is true, add `items.length` to `offset` and
-repeat the call. Count every row, including pull requests, before filtering. Pull requests have
-`pull: true` and an empty body. Issue bodies include up to 6,000 characters. The device may return
-part of a page to keep the UTF-8 receipt within 256 KiB. A full final page requires one more call,
-which returns an empty list and `truncated: false`.
-
-### AIWS project worktrees
-
-The Vibe Coding project tool in `cli/runtime/vibe.ts` is an optional program installed on a
-prepared device. Grant its invocation through `external.run`. Pin the role and absolute configuration
-path before the single JSON parameter. The device configuration identifies the account, workspace,
-allowed actions and local checkout paths with their approved branches. The tool handles Git,
-repository layout, isolation and locks. Preview the primary checkout, approve the prepare script
-at its exact commit, then sync and develop on the same device. Keep incomplete worktrees while
-reconciling interrupted calls. Authorize publishing, GitHub operations and file copies separately.
-
-The runner checks out the approved product commit in a temporary source directory. The executable
-reads a JSON object on stdin containing `phase`, `version`, `versionRoot`, `root`, `primary` and
-`repos`. Task calls add `task`, `worktree` and `description`, with the task name as the sole positional
-argument. During `plan`, print a JSON object such as
-
-```json
-{"cwd":".","repos":[{"name":"app","repo":"example/app","base":"main","role":"write"}]}
-```
-
-Choose `.` or a participating repository name for `cwd`. Task plans also specify a `branch` on each
-`write` entry. Use `read` for a detached dependency and `skip` to omit a tree. A product shell
-repository can omit itself. The runner mounts the prepared group for `apply` and checks the exit
-status and actual Git layout. The script runs in a private root with the approved checkout at
-`/source`, system tools and no network. Only task write repositories are writable.
-
-Use a non-root Linux execution account with Git, the chosen coding tool, and util-linux supporting
-`unshare --map-current-user --keep-caps`, `mount`, `setpriv` and `chroot`. The host must allow
-unprivileged user, mount, PID and network namespaces. The runner stops if it cannot enforce the
-write boundary. The tool keeps its workspace records under the approved working directory.
-Restore the original mount and workspace marker when identity checks fail. The workspace directory
-contains `git/`, `state/`, `versions/<version>/base/` and `versions/<version>/tasks/<task>/`.
-Changing the execution Agent requires a fresh grant.
-
-Run `deno test -A tests/aiws_project_test.ts` from `cli/` on a compatible host for the local Git
-and mount isolation tests. They use a scripted coding tool and local Git bundles.
+`run` first answers a preview with a `confirm_token`. When it lists `runtimes`, choose the machine with `--runtime`. Use
+`trial` for the owner's draft, `resume` to check an interrupted run by its operations and `retry-write` to apply its kept
+results again.
 
 ## Verification
 

@@ -608,9 +608,19 @@ Deno.test('a service failure becomes a tool error carrying its code', async () =
   assertEquals(code, 'RUN_REVOKED')
 })
 
-Deno.test('macro grants pin the revision and only the reviewed preview token starts a run', async () => {
+Deno.test('allowing commands pins the revision and only the reviewed preview token starts a run', async () => {
   const calls: RecordedCall[] = []
   const clients = clientsFor(calls, (method) => {
+    if (method === 'macro.commands') {
+      return {
+        ok: true, revision: 'rev_1', commands: [{ name: 'gh', line: 'gh' }, { name: 'tool', line: 'python3 tool.py' }],
+        macros: [
+          { wish_id: 'new', draft_digest: 'd1', release: null, draft: { missing: ['gh'] } },
+          { wish_id: 'more', draft_digest: 'd2', release: {}, draft: { missing: ['tool'] } },
+          { wish_id: 'done', draft_digest: 'd3', release: {}, outdated: true, draft: { missing: [] } },
+        ],
+      }
+    }
     if (method === 'macro.get') return { ok: true, versions: [{ release_id: 'mr_2', version: 2 }] }
     if (method === 'macro.prepare') return { ok: true, ready: true, confirm_token: 'cf_1', problems: [] }
     if (method === 'proc.start') return { ok: true, run_id: 'run_1', state: 'queued' }
@@ -620,28 +630,37 @@ Deno.test('macro grants pin the revision and only the reviewed preview token sta
   const parse = (...args: string[]) => parseCommandArgs(createRegistry().get('aiws', 'macro'), [...args, '--workspace', 'ws_a'], undefined).input
   const last = () => [calls.at(-1)?.method, calls.at(-1)?.params]
   const invoke = (...args: string[]) => run('macro', parse(...args), clients)
-  const grants = [{ id: 'system.info', version: 1, resource: 'zone', binding: {}, agent: 'jarvis', max_calls: 1, schedule: false }]
   await invoke('commands')
   assertEquals(last(), ['macro.commands', { workspace_id: 'ws_a' }])
-  await invoke('grant', '--revision', 'rev_1', '--grants', JSON.stringify(grants))
-  assertEquals(last(), ['macro.grant', { workspace_id: 'ws_a', revision: 'rev_1', grants }])
-  await invoke('publish', 'w', '--revision', 'rev_2', '--draft-digest', 'src', '--open-to', 'bob, @dev')
-  assertEquals(last(), ['macro.publish', { workspace_id: 'ws_a', wish_id: 'w', revision: 'rev_2', draft_digest: 'src', open: true, subjects: ['bob', '@dev'] }])
+  await invoke('set-commands', '--revision', 'rev_1', '--commands', '[{"name":"gh","line":""}]')
+  assertEquals(last(), ['macro.set_commands', { workspace_id: 'ws_a', revision: 'rev_1', commands: [{ name: 'gh', line: '' }] }])
+  await invoke('allow', '--revision', 'rev_1', '--names', 'gh, tool, bucket.ls', '--agent', 'jarvis')
+  assertEquals(last(), ['macro.grant', {
+    workspace_id: 'ws_a', revision: 'rev_1', agent: 'jarvis',
+    commands: [{ name: 'gh', line: 'gh' }, { name: 'tool', line: 'python3 tool.py' }, { name: 'bucket.ls', line: 'bucket.ls' }],
+    macros: [{ wish_id: 'new', draft_digest: 'd1' }, { wish_id: 'more', draft_digest: 'd2' }],
+  }])
+  await invoke('allow', '--revision', 'rev_1', '--names', 'none')
+  assertEquals(last(), ['macro.grant', { workspace_id: 'ws_a', revision: 'rev_1', commands: [] }])
+  await invoke('publish', 'w', '--draft-digest', 'src', '--open-to', 'bob, @dev')
+  assertEquals(last(), ['macro.publish', { workspace_id: 'ws_a', wish_id: 'w', draft_digest: 'src', open: true, subjects: ['bob', '@dev'] }])
   await invoke('publish', 'w', '--open-to', 'nobody')
   assertEquals((last()[1] as Record<string, unknown>).subjects, [])
   await invoke('open', 'w', '--open-to', 'bob')
   assertEquals(last(), ['macro.open', { workspace_id: 'ws_a', release_id: 'mr_2', subjects: ['bob'] }])
   await invoke('schedule', 'w', '--every', 'off')
   assertEquals(last(), ['macro.schedule', { workspace_id: 'ws_a', wish_id: 'w' }])
-  await invoke('trial', 'w', '--agent', 'jarvis', '--revision', 'rev_2')
-  assertEquals(calls.at(-1)?.params.trial, { agent: 'jarvis', revision: 'rev_2' })
-  const preview = await invoke('run', 'w', '--params', '{"todo":"t1"}')
-  assertEquals([calls.at(-1)?.method, calls.at(-1)?.params.params], ['macro.prepare', { todo: 't1' }])
+  await invoke('schedule', 'w', '--every', '900', '--runtime', 'rt_1')
+  assertEquals([calls.at(-1)?.method, calls.at(-1)?.params.every_secs, calls.at(-1)?.params.runtime], ['macro.schedule', 900, 'rt_1'])
+  await invoke('trial', 'w', '--draft-digest', 'src')
+  assertEquals(calls.at(-1)?.params.trial, { draft_digest: 'src' })
+  const preview = await invoke('run', 'w', '--params', '{"todo":"t1"}', '--runtime', 'rt_1')
+  assertEquals([calls.at(-1)?.method, calls.at(-1)?.params.params, calls.at(-1)?.params.runtime], ['macro.prepare', { todo: 't1' }, 'rt_1'])
   const before = calls.length
   for (const args of [
-    ['grant', '--grants', '[]'], ['publish', 'w', '--bindings', '{}'], ['devices'], ['targets', 'w'],
+    ['grant', '--grants', '[]'], ['allow', '--revision', 'rev_1'], ['set-commands', '--commands', '[]'], ['publish', 'w', '--bindings', '{}'], ['devices'], ['targets', 'w'],
     ['run', 'w', '--on', 'dev=rt_1'], ['run', 'w', '--yes'], ['run', 'w', '--confirm-token', 'cf_1'],
-    ['run', 'w', '--confirm-token', 'cf_1', '--yes', '--params', '{}'],
+    ['run', 'w', '--confirm-token', 'cf_1', '--yes', '--params', '{}'], ['run', 'w', '--confirm-token', 'cf_1', '--yes', '--runtime', 'rt_1'],
   ]) await assertRejects(() => invoke(...args))
   assertEquals(calls.length, before)
   const started = await invoke('run', 'w', '--confirm-token', String(preview.confirm_token), '--yes')
