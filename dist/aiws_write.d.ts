@@ -311,9 +311,13 @@ export interface RichTextNode {
  * <id>)` an object link; other destinations keep their text) and autolinks. A picture of the Workspace is
  * `![alt](image:<asset id> "caption"){width=60%}` (caption and width, a share of the text column, are optional), an
  * embedded Block `![name](embed:<cell id>)`: blocks of their own between the text before and after them; inside a list,
- * a quote, a heading or a table they become an object link. Not covered: indented code blocks (their text becomes a
- * paragraph), reference-style links, HTML (kept as text), footnotes, pictures on the web (their text stays, linked),
- * and CommonMark's finer delimiter and laziness rules. The service validates the result as for any other block.
+ * a quote, a heading or a table they become an object link. What Markdown has no syntax for is inline HTML, these tags
+ * and no others: `<u>…</u>` (underline), `<mark>…</mark>` (highlight; another colour than yellow `<mark style=
+ * "background:teal">`: yellow, orange, red, purple, blue, teal, green, gray) and `<span style="color:red">…</span>`
+ * (text colour: red, orange, ochre, green, blue, purple, gray); a CSS colour that is not one of the names is read as the
+ * closest of them. Not covered: indented code blocks (their text becomes a paragraph), reference-style links, other
+ * HTML (kept as text), footnotes, pictures on the web (their text stays, linked), and CommonMark's finer delimiter and
+ * laziness rules. The service validates the result as for any other block.
  */
 export declare function markdownToBlocks(markdown: string, prefix?: string): RichTextNode[];
 //# sourceMappingURL=aiws_write.d.ts.map

@@ -1,5 +1,5 @@
 import { SystemDialogError } from "./content.mjs";
-import { cY as importFiles, cZ as ensureUploaded, c_ as releaseImportSession } from "./aiws_write-3df3407d.mjs";
+import { cY as importFiles, cZ as ensureUploaded, c_ as releaseImportSession } from "./aiws_write-48f91b9e.mjs";
 async function ensureObjId(item, options = {}) {
   if (item.origin === "zone") {
     if (item.objId)
@@ -26,4 +26,4 @@ async function ensureObjId(item, options = {}) {
 export {
   ensureObjId as e
 };
-//# sourceMappingURL=content_objid-dce3a37b.mjs.map
+//# sourceMappingURL=content_objid-27f60be8.mjs.map

@@ -35965,6 +35965,115 @@ function blockAt(src, i) {
   return { node: { type: "image", attrs: { ...attrs, width: Number(width[1]) } }, end: link.end + width[0].length };
 }
 const isBlockNode = (node) => node.type === "image" || node.type === "object_embed";
+const INK = {
+  colors: [["red", 13706287], ["orange", 13918223], ["ochre", 10118912], ["green", 1736503], ["blue", 616922], ["purple", 8540383], ["gray", 7239553]],
+  hues: [[15, "red"], [45, "orange"], [70, "ochre"], [170, "green"], [250, "blue"], [345, "purple"]],
+  gray: 0.15
+};
+const FILL = {
+  colors: [["yellow", 16773836], ["orange", 16769734], ["red", 16767449], ["purple", 15981823], ["blue", 14412031], ["teal", 14021358], ["green", 14480342], ["gray", 15527148]],
+  hues: [[15, "red"], [40, "orange"], [70, "yellow"], [150, "green"], [190, "teal"], [250, "blue"], [345, "purple"]],
+  gray: 0.08
+};
+const CSS_COLORS = [
+  ["black", 0],
+  ["white", 16777215],
+  ["gray", 8421504],
+  ["grey", 8421504],
+  ["silver", 12632256],
+  ["red", 16711680],
+  ["maroon", 8388608],
+  ["orange", 16753920],
+  ["brown", 10824234],
+  ["gold", 16766720],
+  ["yellow", 16776960],
+  ["ochre", 10118912],
+  ["olive", 8421376],
+  ["lime", 65280],
+  ["green", 32768],
+  ["teal", 32896],
+  ["cyan", 65535],
+  ["aqua", 65535],
+  ["blue", 255],
+  ["navy", 128],
+  ["indigo", 4915330],
+  ["purple", 8388736],
+  ["violet", 15631086],
+  ["magenta", 16711935],
+  ["fuchsia", 16711935],
+  ["pink", 16761035]
+];
+function cssColor(value) {
+  var _a2;
+  if (value.startsWith("#")) {
+    const hex = value.slice(1);
+    if (!/^[0-9a-f]+$/.test(hex))
+      return null;
+    if (hex.length === 3 || hex.length === 4)
+      return parseInt([...hex.slice(0, 3)].map((d) => d + d).join(""), 16);
+    return hex.length === 6 || hex.length === 8 ? parseInt(hex.slice(0, 6), 16) : null;
+  }
+  const rgb = /^rgba?\((.*)\)$/.exec(value);
+  if (rgb) {
+    const parts = rgb[1].split(/[\s,/]+/).filter(Boolean).slice(0, 3);
+    if (parts.length !== 3 || !parts.every((part) => /^\d+(\.\d+)?$/.test(part)))
+      return null;
+    return parts.reduce((all, part) => all * 256 + Math.round(Math.min(255, Number(part))), 0);
+  }
+  return ((_a2 = CSS_COLORS.find(([name]) => name === value)) == null ? void 0 : _a2[1]) ?? null;
+}
+function paletteColor(palette, raw) {
+  var _a2;
+  const value = raw.trim().toLowerCase();
+  if (palette.colors.some(([name]) => name === value))
+    return value;
+  const rgb = cssColor(value);
+  if (rgb === null)
+    return null;
+  const own = palette.colors.find(([, shown]) => shown === rgb);
+  if (own)
+    return own[0];
+  const [r, g, b2] = [rgb >> 16, rgb >> 8 & 255, rgb & 255].map((n2) => n2 / 255);
+  const max = Math.max(r, g, b2);
+  const d = max - Math.min(r, g, b2);
+  if (max < 0.15 || d / max < palette.gray)
+    return "gray";
+  const hue = 60 * (max === r ? ((g - b2) / d % 6 + 6) % 6 : max === g ? (b2 - r) / d + 2 : (r - g) / d + 4);
+  return ((_a2 = palette.hues.find(([below]) => hue < below)) == null ? void 0 : _a2[1]) ?? "red";
+}
+function styleValue(attrs, properties) {
+  const style = /\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+  for (const declaration of ((style == null ? void 0 : style[1]) ?? (style == null ? void 0 : style[2]) ?? "").split(";")) {
+    const at = declaration.indexOf(":");
+    if (at > 0 && properties.includes(declaration.slice(0, at).trim().toLowerCase()))
+      return declaration.slice(at + 1);
+  }
+  return null;
+}
+function htmlAt(src, at) {
+  const open = /^<(u|mark|span)(\s[^<>]*)?>/i.exec(src.slice(at));
+  const attrs = (open == null ? void 0 : open[2]) ?? "";
+  if (!open || attrs.trimEnd().endsWith("/"))
+    return null;
+  const name = open[1].toLowerCase();
+  const color = name === "u" ? null : name === "mark" ? paletteColor(FILL, styleValue(attrs, ["background", "background-color"]) ?? "") ?? "yellow" : paletteColor(INK, styleValue(attrs, ["color"]) ?? "");
+  if (name === "span" && !color)
+    return null;
+  const mark = color ? { type: name === "mark" ? "highlight" : "text_color", attrs: { color } } : { type: "underline" };
+  const start = at + open[0].length;
+  const tags = new RegExp(`<(/?)${name}(\\s[^<>]*)?>`, "gi");
+  tags.lastIndex = start;
+  let depth = 1;
+  for (let tag = tags.exec(src); tag; tag = tags.exec(src)) {
+    if (src[tag.index - 1] === "\\" || (tag[2] ?? "").trimEnd().endsWith("/"))
+      continue;
+    if (!tag[1])
+      depth++;
+    else if (--depth === 0)
+      return { mark, inner: src.slice(start, tag.index), end: tag.index + tag[0].length };
+  }
+  return { mark, inner: src.slice(start), end: src.length };
+}
 function inline(src, marks, out) {
   let buf = "";
   const flush = () => {
@@ -36044,6 +36153,13 @@ function inline(src, marks, out) {
         flush();
         out.push(textNode(auto[1], [...marks.filter((m) => m.type !== "link"), { type: "link", attrs: { href: auto[1] } }]));
         i += auto[0].length;
+        continue;
+      }
+      const html = htmlAt(src, i);
+      if (html) {
+        flush();
+        inline(html.inner, [...marks.filter((m) => m.type !== html.mark.type), html.mark], out);
+        i = html.end;
         continue;
       }
     }
@@ -36569,4 +36685,4 @@ export {
   NOTIFY_DELIVERED_INTENT as y,
   NOTIFY_DATA_VERSION as z
 };
-//# sourceMappingURL=aiws_write-3df3407d.mjs.map
+//# sourceMappingURL=aiws_write-48f91b9e.mjs.map
