@@ -698,9 +698,96 @@ function blockAt(src: string, i: number): { node: RichTextNode; end: number } | 
 
 const isBlockNode = (node: RichTextNode) => node.type === 'image' || node.type === 'object_embed'
 
+/** The colours of a mark, as in the core's converter (aiworkspace core/src/markdown.rs): their names with the value each
+ * is shown in on a light page, and which of them a hue (degrees, below the bound) is read as; past the last bound it is
+ * red again. Below `gray` saturation it is gray. */
+interface Palette { colors: [string, number][]; hues: [number, string][]; gray: number }
+const INK: Palette = {
+  colors: [['red', 0xd1242f], ['orange', 0xd4600f], ['ochre', 0x9a6700], ['green', 0x1a7f37], ['blue', 0x0969da], ['purple', 0x8250df], ['gray', 0x6e7781]],
+  hues: [[15, 'red'], [45, 'orange'], [70, 'ochre'], [170, 'green'], [250, 'blue'], [345, 'purple']],
+  gray: 0.15,
+}
+const FILL: Palette = {
+  colors: [['yellow', 0xfff2cc], ['orange', 0xffe2c6], ['red', 0xffd9d9], ['purple', 0xf3dcff], ['blue', 0xdbe8ff], ['teal', 0xd5f2ee], ['green', 0xdcf3d6], ['gray', 0xececec]],
+  hues: [[15, 'red'], [40, 'orange'], [70, 'yellow'], [150, 'green'], [190, 'teal'], [250, 'blue'], [345, 'purple']],
+  gray: 0.08,
+}
+const CSS_COLORS: [string, number][] = [
+  ['black', 0x000000], ['white', 0xffffff], ['gray', 0x808080], ['grey', 0x808080], ['silver', 0xc0c0c0], ['red', 0xff0000], ['maroon', 0x800000],
+  ['orange', 0xffa500], ['brown', 0xa52a2a], ['gold', 0xffd700], ['yellow', 0xffff00], ['ochre', 0x9a6700], ['olive', 0x808000], ['lime', 0x00ff00],
+  ['green', 0x008000], ['teal', 0x008080], ['cyan', 0x00ffff], ['aqua', 0x00ffff], ['blue', 0x0000ff], ['navy', 0x000080], ['indigo', 0x4b0082],
+  ['purple', 0x800080], ['violet', 0xee82ee], ['magenta', 0xff00ff], ['fuchsia', 0xff00ff], ['pink', 0xffc0cb],
+]
+
+/** A CSS colour (`#rgb`, `#rrggbb`, `rgb(r, g, b)`, a name) as 0xRRGGBB. */
+function cssColor(value: string): number | null {
+  if (value.startsWith('#')) {
+    const hex = value.slice(1)
+    if (!/^[0-9a-f]+$/.test(hex)) return null
+    if (hex.length === 3 || hex.length === 4) return parseInt([...hex.slice(0, 3)].map((d) => d + d).join(''), 16)
+    return hex.length === 6 || hex.length === 8 ? parseInt(hex.slice(0, 6), 16) : null
+  }
+  const rgb = /^rgba?\((.*)\)$/.exec(value)
+  if (rgb) {
+    const parts = rgb[1].split(/[\s,/]+/).filter(Boolean).slice(0, 3)
+    if (parts.length !== 3 || !parts.every((part) => /^\d+(\.\d+)?$/.test(part))) return null
+    return parts.reduce((all, part) => all * 256 + Math.round(Math.min(255, Number(part))), 0)
+  }
+  return CSS_COLORS.find(([name]) => name === value)?.[1] ?? null
+}
+
+/** The colour of `palette` a CSS colour stands for: its own name or value, otherwise the closest by hue. */
+function paletteColor(palette: Palette, raw: string): string | null {
+  const value = raw.trim().toLowerCase()
+  if (palette.colors.some(([name]) => name === value)) return value
+  const rgb = cssColor(value)
+  if (rgb === null) return null
+  const own = palette.colors.find(([, shown]) => shown === rgb)
+  if (own) return own[0]
+  const [r, g, b] = [rgb >> 16, (rgb >> 8) & 0xff, rgb & 0xff].map((n) => n / 255)
+  const max = Math.max(r, g, b)
+  const d = max - Math.min(r, g, b)
+  if (max < 0.15 || d / max < palette.gray) return 'gray'
+  const hue = 60 * (max === r ? ((((g - b) / d) % 6) + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4)
+  return palette.hues.find(([below]) => hue < below)?.[1] ?? 'red'
+}
+
+/** The value of one of `properties` in a tag's `style="…"`. */
+function styleValue(attrs: string, properties: string[]): string | null {
+  const style = /\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs)
+  for (const declaration of (style?.[1] ?? style?.[2] ?? '').split(';')) {
+    const at = declaration.indexOf(':')
+    if (at > 0 && properties.includes(declaration.slice(0, at).trim().toLowerCase())) return declaration.slice(at + 1)
+  }
+  return null
+}
+
+/** `<u>`, `<mark>` or `<span style="color:…">` at `at`: the mark it gives, what it holds and where its closing tag ends
+ * (the end of the text when it has none). A `<span>` that gives no colour is not one. */
+function htmlAt(src: string, at: number): { mark: RichTextMark; inner: string; end: number } | null {
+  const open = /^<(u|mark|span)(\s[^<>]*)?>/i.exec(src.slice(at))
+  const attrs = open?.[2] ?? ''
+  if (!open || attrs.trimEnd().endsWith('/')) return null
+  const name = open[1].toLowerCase()
+  const color = name === 'u' ? null : name === 'mark' ? paletteColor(FILL, styleValue(attrs, ['background', 'background-color']) ?? '') ?? 'yellow' : paletteColor(INK, styleValue(attrs, ['color']) ?? '')
+  if (name === 'span' && !color) return null
+  const mark: RichTextMark = color ? { type: name === 'mark' ? 'highlight' : 'text_color', attrs: { color } } : { type: 'underline' }
+  const start = at + open[0].length
+  const tags = new RegExp(`<(/?)${name}(\\s[^<>]*)?>`, 'gi')
+  tags.lastIndex = start
+  let depth = 1
+  for (let tag = tags.exec(src); tag; tag = tags.exec(src)) {
+    if (src[tag.index - 1] === '\\' || (tag[2] ?? '').trimEnd().endsWith('/')) continue
+    if (!tag[1]) depth++
+    else if (--depth === 0) return { mark, inner: src.slice(start, tag.index), end: tag.index + tag[0].length }
+  }
+  return { mark, inner: src.slice(start), end: src.length }
+}
+
 /** Inline Markdown into text nodes (and hard breaks, object links): code spans, `**` / `__` strong, `*` / `_`
  * emphasis, `~~` strike, links (http, https, mailto, `#`; `entity:<id>` an object link; other destinations keep their
- * text only), autolinks and bare `http(s)://` addresses, backslash escapes; a `\n` is a hard break. */
+ * text only), autolinks and bare `http(s)://` addresses, backslash escapes; a `\n` is a hard break. Of HTML only
+ * `<u>`, `<mark>` and `<span style="color:…">` (underline, highlight, text colour). */
 function inline(src: string, marks: RichTextMark[], out: RichTextNode[]): void {
   let buf = ''
   const flush = () => {
@@ -754,6 +841,8 @@ function inline(src: string, marks: RichTextMark[], out: RichTextNode[]): void {
     if (c === '<') {
       const auto = /^<((?:https?|mailto):[^\s<>]+)>/.exec(src.slice(i))
       if (auto) { flush(); out.push(textNode(auto[1], [...marks.filter((m) => m.type !== 'link'), { type: 'link', attrs: { href: auto[1] } }])); i += auto[0].length; continue }
+      const html = htmlAt(src, i)
+      if (html) { flush(); inline(html.inner, [...marks.filter((m) => m.type !== html.mark.type), html.mark], out); i = html.end; continue }
     }
     if (c === '*' || c === '_' || c === '~') {
       const double = src[i + 1] === c
@@ -991,9 +1080,13 @@ class MarkdownBlocks {
  * <id>)` an object link; other destinations keep their text) and autolinks. A picture of the Workspace is
  * `![alt](image:<asset id> "caption"){width=60%}` (caption and width, a share of the text column, are optional), an
  * embedded Block `![name](embed:<cell id>)`: blocks of their own between the text before and after them; inside a list,
- * a quote, a heading or a table they become an object link. Not covered: indented code blocks (their text becomes a
- * paragraph), reference-style links, HTML (kept as text), footnotes, pictures on the web (their text stays, linked),
- * and CommonMark's finer delimiter and laziness rules. The service validates the result as for any other block.
+ * a quote, a heading or a table they become an object link. What Markdown has no syntax for is inline HTML, these tags
+ * and no others: `<u>…</u>` (underline), `<mark>…</mark>` (highlight; another colour than yellow `<mark style=
+ * "background:teal">`: yellow, orange, red, purple, blue, teal, green, gray) and `<span style="color:red">…</span>`
+ * (text colour: red, orange, ochre, green, blue, purple, gray); a CSS colour that is not one of the names is read as the
+ * closest of them. Not covered: indented code blocks (their text becomes a paragraph), reference-style links, other
+ * HTML (kept as text), footnotes, pictures on the web (their text stays, linked), and CommonMark's finer delimiter and
+ * laziness rules. The service validates the result as for any other block.
  */
 export function markdownToBlocks(markdown: string, prefix?: string): RichTextNode[] {
   const b = new MarkdownBlocks(prefix ?? `m${Math.floor(Math.random() * 36 ** 8).toString(36).padStart(8, '0')}`)

@@ -222,6 +222,30 @@ describe('Markdown to rich text blocks', () => {
     expect(new Set(ids).size).toBe(ids.length)
   })
 
+  it('underline, highlight and text colour are inline HTML; any other HTML stays text', () => {
+    const marks = (md: string) => (markdownToBlocks(md, 'p')[0].content ?? []).map((n) => [n.text, (n.marks ?? []).map((m) => `${m.type}${m.attrs?.color ? `=${String(m.attrs.color)}` : ''}`).join('+')])
+    expect(marks('a <u>b</u> <mark>c</mark> <mark style="background:teal">d</mark> <span style="color:red">e</span>')).toEqual([
+      ['a ', ''], ['b', 'underline'], [' ', ''], ['c', 'highlight=yellow'], [' ', ''], ['d', 'highlight=teal'], [' ', ''], ['e', 'text_color=red'],
+    ])
+    // a colour that is not of the palette is read as the closest one; the case of a tag and the quotes are free
+    expect(marks(`<SPAN STYLE='font-weight:bold; Color: #FF0000'>a</SPAN><span style="color:rgb(0, 0, 255)">b</span><span style="color:#ffa500">c</span><span style="color:yellow">d</span><span style="color:#333">e</span><span style="color:#9a6700">f</span>`)).toEqual([
+      ['a', 'text_color=red'], ['b', 'text_color=blue'], ['c', 'text_color=orange'], ['d', 'text_color=ochre'], ['e', 'text_color=gray'], ['f', 'text_color=ochre'],
+    ])
+    expect(marks('<mark style="background-color:#ffff00">a</mark><mark style="background:lightgoldenrod">b</mark><mark style="background:#00ffff">c</mark><mark style="background:pink">d</mark><mark style="background:#eee">e</mark>')).toEqual([
+      ['ab', 'highlight=yellow'], ['c', 'highlight=teal'], ['d', 'highlight=red'], ['e', 'highlight=gray'],
+    ])
+    // with Markdown's own marks; the inner of two colours counts; a tag left open holds to the end
+    expect(marks('<u>a **b** c</u> d')).toEqual([['a ', 'underline'], ['b', 'underline+strong'], [' c', 'underline'], [' d', '']])
+    expect(marks('<span style="color:red">a<span style="color:blue">b</span>c</span>d')).toEqual([['a', 'text_color=red'], ['b', 'text_color=blue'], ['c', 'text_color=red'], ['d', '']])
+    expect(marks('a <u>b')).toEqual([['a ', ''], ['b', 'underline']])
+    expect(marks('<b>a</b> <span>b</span> <span style="color:no">c</span> </u> <u/>')).toEqual([['<b>a</b> <span>b</span> <span style="color:no">c</span> </u> <u/>', '']])
+    expect(marks('`<u>a</u>` \\<u>b\\</u>')).toEqual([['<u>a</u>', 'code'], [' <u>b</u>', '']])
+    // what the service writes back is read as the same marks
+    expect(marks('<span style="color:red">红**粗**</span><span style="color:red"><u>线</u></span> 平 <mark>黄</mark><mark style="background:teal">[青](https://example.com)</mark>')).toEqual([
+      ['红', 'text_color=red'], ['粗', 'text_color=red+strong'], ['线', 'text_color=red+underline'], [' 平 ', ''], ['黄', 'highlight=yellow'], ['青', 'highlight=teal+link'],
+    ])
+  })
+
   it('inline marks, breaks, object links and degenerate inputs', () => {
     const [p] = markdownToBlocks('***x*** a_b_c _em_ line  \nnext [Sales](entity:sales)', 'p')
     expect(p.content).toEqual([
